@@ -81,6 +81,11 @@ export function knowledgeError(code: KnowledgeErrorCode, message: string, extra?
 	return new KnowledgeError({ code, message, ...(extra?.path ? { path: extra.path } : {}), ...(extra?.details ? { details: extra.details } : {}) });
 }
 
+export function knowledgeAbortError(signal: AbortSignal): Error {
+	const reason: unknown = signal.reason;
+	return reason instanceof Error ? reason : new DOMException('知识库任务已中止。', 'AbortError');
+}
+
 export type KnowledgeScope = { kind: 'vault' } | { kind: 'directory'; path: string };
 
 export interface KnowledgeScopeOptions {

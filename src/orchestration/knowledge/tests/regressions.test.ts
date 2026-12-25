@@ -1013,12 +1013,15 @@ void test('E: 绑定参数 batch/totalLimit/inputLimit 控制分批与输入截�
 	assert.ok(repaired.vectorStatus.every((item) => item.missing.length === 0 && item.present === item.expected));
 });
 
-void test('E: 建库限额/限速与前台查询、深度调用分开统计与限制，前台不被后台预算或队列误拦', async (t) => {
-	// 建库 Token 耗尽暂停后，前台快速与深度检索仍可执行且不计入建库额度。
-	const budget = await setupTestService(t);
+void test('建库、快速检索和深度检索共用一个月额度和请求频率，分类明细重启后仍与合计一致', async (t) => {
+	const budgetClock = manualClock();
+	const budget = await setupTestService(t, budgetClock);
 	await writeVaultFile(budget.root, 'notes/m0.md', '预算文档零 苹果 知识库。');
 	await writeVaultFile(budget.root, 'notes/m1.md', '预算文档一 香蕉 知识库。');
-	budget.gateway.completeHandler = (_request, context) => ({ content: context.defaultContent, usage: { inputTokens: 1000, outputTokens: 1000 } });
+	budget.gateway.completeHandler = (request, context) => ({
+		content: context.defaultContent,
+		usage: request.purpose === 'extract' ? { inputTokens: 1000, outputTokens: 1000 } : { inputTokens: 30, outputTokens: 20 },
+	});
 	await configureService(budget.service, { deepModel: DEEP_MODEL, limits: fastLimits({ concurrency: 1, monthlyTokens: 2800 }) });
 	await enableAndFlush(budget.service);
 	assert.equal(budget.service.getStatus().issue, 'budget');
@@ -1029,14 +1032,31 @@ void test('E: 建库限额/限速与前台查询、深度调用分开统计与�
 	const deepResult = await budget.service.search({ query: '预算文档零 苹果', mode: 'deep', limit: 5 });
 	assert.equal(deepResult.status, 'ok');
 	assert.ok(budget.gateway.embedCalls.some((call) => call.query), '前台检索应正常发嵌入请求');
-	assert.ok(budget.gateway.completeCalls.some((call) => call.purpose === 'query-entities'), '前台深度调用不应被建库预算拦住');
+	assert.ok(budget.gateway.completeCalls.some((call) => call.purpose === 'query-entities'), '剩余额度仍可供输入较短的前台请求使用');
 	const after = budget.service.getStatus();
-	assert.equal(after.usage.monthUsed, buildUsedBefore, '前台用量不得计入建库月度额度');
+	assert.ok(after.usage.monthUsed > buildUsedBefore && after.usage.monthUsed <= 2800);
+	const { total, initial, incremental, query, deep } = after.usage.month;
+	assert.equal(after.usage.monthUsed, total.inputTokens + total.outputTokens);
+	assert.equal(after.usage.monthUsed, [initial, incremental, query, deep].reduce((sum, row) => sum + row.inputTokens + row.outputTokens, 0));
+	assert.equal(after.usage.monthReserved, 0);
 	assert.ok(after.usage.month.query.calls > 0);
 	assert.ok(after.usage.month.deep.calls > 0);
 	assert.equal(after.issue, 'budget');
 
-	// 建库每分钟限速队列不阻塞前台查询。
+	await budget.service.updateConfig({ limits: fastLimits({ monthlyTokens: after.usage.monthUsed }) });
+	budget.service.dispose();
+	const reopened = await openKnowledgeService({
+		vaultRoot: budget.root, gateway: budget.gateway, deviceId: TEST_DEVICE_ID, now: budgetClock.now, sleep: budgetClock.sleep,
+	});
+	assert.equal(reopened.status, 'ready');
+	t.after(() => reopened.service.dispose());
+	assert.deepEqual(reopened.service.getUsageSummary().month, after.usage.month);
+	assert.equal(reopened.service.getUsageSummary().monthUsed, after.usage.monthUsed);
+	budget.gateway.resetCounters();
+	await searchText(reopened.service, '预算文档零 苹果');
+	await reopened.service.search({ query: '预算文档零 苹果', mode: 'deep', limit: 5 });
+	assert.equal(budget.gateway.embedCalls.length + budget.gateway.completeCalls.length, 0, '额度用完后，前台也不得继续发送');
+
 	const clock = manualClock();
 	const rate = await setupTestService(t, { now: clock.now, sleep: clock.sleep });
 	await writeVaultFile(rate.root, 'notes/r.md', '限速队列隔离 知识库 苹果。');
@@ -1044,10 +1064,10 @@ void test('E: 建库限额/限速与前台查询、深度调用分开统计与�
 	await enableAndFlush(rate.service);
 	rate.gateway.resetCounters();
 	clock.waits.length = 0;
-	const isolated = await searchText(rate.service, '限速队列隔离');
-	assert.equal(isolated.status, 'ok');
+	const result = await searchText(rate.service, '限速队列隔离');
+	assert.equal(result.status, 'ok');
 	assert.equal(rate.gateway.embedCalls.length, 1);
-	assert.equal(clock.waits.length, 0, '前台查询不应等待后台建库的限速队列');
+	assert.deepEqual(clock.waits, [60_000], '前台查询与上一条后台请求仍须间隔一分钟');
 });
 
 void test('E: 深度重排发送前再次核验调用方权限/文档范围/版本，被排除文档不进入重排请求', async (t) => {

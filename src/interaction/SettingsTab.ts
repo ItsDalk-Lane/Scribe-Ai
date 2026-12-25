@@ -33,8 +33,8 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 	private navigatePage?: (section: SettingsSection) => void;
 	selectPage(page: 'knowledge' | 'notes' | 'chats' | 'advanced' | 'models' | 'personalization') {
 		// 旧 notes 入口保留兼容，实际落到新的「本地知识库」页。
-		const target = page === 'notes' ? 'knowledge' : page;
-		const source = target === 'knowledge' || target === 'chats';
+		const target = page === 'notes' ? 'knowledge' : page === 'chats' ? 'personalization' : page;
+		const source = target === 'knowledge';
 		if (source) {
 			selectServiceTab(target);
 			if (this.activeSection === 'services') {
@@ -68,18 +68,18 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 		const settingsPage: SettingDefinitionRender = {
 			name: this.plugin.manifest.name,
 			aliases: [
-				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), tr('automation-location'), tr('browser-mode'), text.confirmChatRemoval,
+				text.generalTab, text.chatLocation, tr('annotations-view-location'), tr('usage-view-location'), tr('automation-location'), tr('browser-mode'), text.confirmChatRemoval, tr('chat-delete-ask'),
 				tr('smooth-caret'),
 				text.personalizationTab, text.customInstructions,
 				tr('long-term-memory'), tr('memory-center-title'), tr('memory-settings-title'),
-				tr('service-knowledge'), tr('service-chats'), tr('source-model'), tr('builtin-group'),
+				tr('service-knowledge'), tr('source-model'), tr('builtin-group'),
 				text.modelsTab, text.models, tr('model-providers'),
 				tr('services'), tr('media-settings'), tr('document-analysis'), tr('file-analysis'),
 				tr('video-analysis'), tr('pdf-analysis'), tr('web-search'), tr('context-compression'),
 				tr('media-generation-and-speech'), tr('media-output-folders'),
 				tr('skills'), subagents.tab, subagents.roles, 'MCP',
 				text.advancedTab, text.proxyUrl, tr('prompt-cache-section'), tr('prompt-cache-retention'), tr('prompt-cache-warming'), text.dataDirectory, text.clearCache,
-				tr('current-plugin-version'),
+				tr('trace-retention'), tr('trace-clear'), tr('current-plugin-version'),
 			],
 			render: ({ settingEl, controlEl }) => {
 				settingEl.addClass('scribe-settings-host');
@@ -181,15 +181,22 @@ export class ScribeAiSettingTab extends PluginSettingTab {
 					);
 			}
 
-			new Setting(generalGroup)
-				.setName(text.confirmChatRemoval)
-				.setDesc(text.confirmChatRemovalDescription)
-				.addToggle((toggle) =>
-						toggle.setValue(settings.confirmChatRemoval).onChange(async (value) => {
-							settings.confirmChatRemoval = value;
-							await this.plugin.saveSettings();
-						}),
-				);
+			for (const [field, name, description] of [
+				['confirmChatRemoval', text.confirmChatRemoval, text.confirmChatRemovalDescription],
+				['confirmChatDeletion', tr('chat-delete-ask'), tr('chat-delete-ask-help')],
+			] as const) {
+				new Setting(generalGroup).setName(name).setDesc(description)
+					.addToggle(toggle => toggle.setValue(settings[field]).onChange(async value => {
+						const previous = settings[field];
+						settings[field] = value;
+						try { await this.plugin.saveSettings(); }
+						catch {
+							settings[field] = previous;
+							toggle.setValue(previous);
+							new Notice(text.saveFailed);
+						}
+					}));
+			}
 			new Setting(generalGroup)
 				.setName(tr('smooth-caret'))
 				.setDesc(tr('smooth-caret-description'))

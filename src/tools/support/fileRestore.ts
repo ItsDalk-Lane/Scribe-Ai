@@ -7,7 +7,9 @@ import { fileBackupParts, localBackupPath, scribeConversationPaths } from '../..
 import type { ToolContext } from '../../types';
 import { checkFileCommit, recheckToolPath, sameVersion } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { backupFilename, recordBackupOnly, saveFileBackup, sourceFingerprint } from './fileBackups';
+import { backupFilename, recordBackupOnly, saveFileBackup } from './fileBackups';
+import { allowFileDiff, fileVersionForChange, MAX_TEXT_BYTES } from './fileAccess';
+import { captureFileDiff, type FileDiffHunk } from '../../fileDiff';
 
 export interface BackupContent {
 	checkpoint: string;
@@ -43,6 +45,7 @@ export async function readBackup(ctx: ToolContext, backupPath: string, target: R
 }
 
 export interface RestoreOutcome {
+	diff?: FileDiffHunk[];
 	result: 'restored' | 'unchanged';
 	bytes: number;
 	previousBytes?: number;
@@ -57,7 +60,9 @@ export interface RestoreOutcome {
  */
 export async function restoreBackup(ctx: ToolContext, target: ResolvedToolPath, backup: BackupContent): Promise<RestoreOutcome> {
 	const current = await recheckToolPath(ctx, target, 'write', { allowMissing: true });
-	const existing = current.stat?.isFile() ? await sourceFingerprint(ctx, current) : undefined;
+	const keepText = allowFileDiff(ctx, current) && backup.bytes.length <= MAX_TEXT_BYTES;
+	const previous = current.stat?.isFile() ? await fileVersionForChange(ctx, current, keepText) : undefined;
+	const existing = previous?.fingerprint;
 	const verify = async () => {
 		const final = await recheckToolPath(ctx, current, 'write', { allowMissing: true });
 		if (target.stat && (!final.stat || !sameVersion(final.stat, target.stat))) {
@@ -87,6 +92,13 @@ export async function restoreBackup(ctx: ToolContext, target: ResolvedToolPath, 
 	}
 	if (ctx.completion) ctx.completion.fileCommitted = true;
 	ctx.readFiles.delete(current.absolutePath);
+	let diff: FileDiffHunk[] | undefined;
+	if (keepText && (!previous || previous.text !== undefined)) {
+		try {
+			const after = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(backup.bytes);
+			diff = captureFileDiff(previous?.text, after);
+		} catch { /* 非 UTF-8 备份仅记录操作。 */ }
+	}
 	return { result: 'restored', bytes: backup.bytes.length, previousBytes: current.stat?.size,
-		previousHash: existing, ...(undo && { undo }) };
+		previousHash: existing, ...(undo && { undo }), ...(diff && { diff }) };
 }

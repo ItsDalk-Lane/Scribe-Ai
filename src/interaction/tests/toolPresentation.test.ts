@@ -13,6 +13,12 @@ import { createWebSearchService } from '../../tools/external/webTools';
 import { dominantSegmentIcon, summarizeProcessSegment } from '../processSegments';
 import { categoryPhrase, toolPresentation } from '../toolPresentation';
 
+void test('历史名称、外部服务和未知工具各自使用对应的展示分类', () => {
+	assert.deepEqual(toolPresentation('HistorySearch'), ['search', 'search']);
+	assert.deepEqual(toolPresentation('mcp__example__lookup'), ['plug', 'mcp']);
+	assert.deepEqual(toolPresentation('UnlistedTool'), ['wrench', 'other']);
+});
+
 void test('生产注册的每种内置工具都必须有专用图标和带计数的展示分类，包括按需工具', async t => {
 	const { app, cwd } = await fixture(t);
 	Object.assign(app, {

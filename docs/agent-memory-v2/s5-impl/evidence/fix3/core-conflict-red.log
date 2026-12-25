@@ -1,0 +1,27 @@
+✔ S5-FIX3-D 完整表达语境 转述 (45.736625ms)
+✔ S5-FIX3-D 完整表达语境 限制 (27.327167ms)
+✔ S5-FIX3-D 完整表达语境 完整 (29.593292ms)
+✔ S5-FIX3-I 本机推理暂时不可用仍清理已删除来源的向量 (41.807292ms)
+✖ S5-FIX3-R 撤销一次冲突按新版本同时恢复旧事实并停用新候选 (61.714542ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 284.760167
+
+✖ failing tests:
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-QpLFlK/orchestration/memoryV2/tests/s5Fix3Boundary.test.cjs:49047:35
+✖ S5-FIX3-R 撤销一次冲突按新版本同时恢复旧事实并停用新候选 (61.714542ms)
+  Error [MemoryV2Error]: 该操作已撤销、已失效或不可撤销。
+      at undoOperation (<tmp>/scribe-memv2-s3-tests-QpLFlK/orchestration/memoryV2/tests/s5Fix3Boundary.test.cjs:8410:64)
+      at async Object.undo (<tmp>/scribe-memv2-s3-tests-QpLFlK/orchestration/memoryV2/tests/s5Fix3Boundary.test.cjs:48467:19)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-QpLFlK/orchestration/memoryV2/tests/s5Fix3Boundary.test.cjs:49062:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'undo-invalid',
+    details: undefined
+  }

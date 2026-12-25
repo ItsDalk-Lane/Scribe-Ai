@@ -1,0 +1,193 @@
+✖ S5-BG M18：获准完成任务入队提取，固定两段请求，候选写入工作区且非人工锁定 (22.11975ms)
+✔ S5-BG M18：普通对话与计划即使两种完成态也不入队；明确拒绝与缺授权分开 (36.558208ms)
+✔ S5-BG M18：同源重复任务不重复写入；临时要求与引用指令不固化 (11.559792ms)
+✖ S5-BG M18/M19：后台不得覆盖手工更新；与人工锁定项冲突只隔离候选 (18.651042ms)
+✖ S5-BG M19：来源撤回后在途与排队任务失效，重新提炼同源被屏蔽 (11.065667ms)
+✖ S5-BG 配额：后台四项共用日限额，耗尽进入等待额度，未派发归还可重试 (18.997583ms)
+✖ S5-BG 重启恢复：未派发 running 重新入队，已派发未知保留占用不重试 (9.601208ms)
+✖ S5-BG 暂停与取消：暂停后不再派发，取消未派发任务归还额度 (11.158ms)
+✖ S5-BG M19：忘记后同源内容再提炼被屏蔽，不复活 (11.146792ms)
+✔ S5-BG M18：方法候选缺少已核验回执不升级为验证经验 (10.785333ms)
+✖ S5-WIRE DREAM：整理建议只进待审核派生视图，不改写记录或调整顺序 (19.937625ms)
+✖ S5-WIRE WIKI：主题按版本重建，引用越界与虚构日期不落库，空集合撤下 (6.391333ms)
+✖ S5-WIRE 历史提炼：预览→单次明示授权→入队→提取，接收方与额度受控 (42.941125ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (1.31875ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (4.335666ms)
+✔ S5-WIRE 用量：后台四类用途分别记账，缺失用量不当零 (13.470959ms)
+✔ S5-IMPORT M20：新装空库预览不扫描旧对话，无旧文件时为零 (8.97475ms)
+✔ S5-IMPORT M20：旧三类与旧主题只读预览，普通文件不受影响，旧文件摘要不变 (16.679042ms)
+✔ S5-IMPORT M20：旧主题超过 100 份全部列出，不以首批为全部 (66.548125ms)
+✔ S5-IMPORT M20：批次导入原子提交，重复跨批去重，未确认共享与未映射工作区跳过 (21.690375ms)
+✔ S5-IMPORT M20：撤销批次只影响该批次，后续手工编辑受保护不被覆盖 (19.963958ms)
+✔ S5-IMPORT M20：已删除不复活、停用不激活、待确认保持待确认 (10.03725ms)
+✔ S5-IMPORT M20/M23：总开关关闭时拒绝导入，不假保存 (5.29ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 13
+ℹ fail 10
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 231.329625
+
+✖ failing tests:
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45299:35
+✖ S5-BG M18：获准完成任务入队提取，固定两段请求，候选写入工作区且非人工锁定 (22.11975ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45310:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45385:35
+✖ S5-BG M18/M19：后台不得覆盖手工更新；与人工锁定项冲突只隔离候选 (18.651042ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    ok(isolated)
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45409:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45413:35
+✖ S5-BG M19：来源撤回后在途与排队任务失效，重新提炼同源被屏蔽 (11.065667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45424:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45431:35
+✖ S5-BG 配额：后台四项共用日限额，耗尽进入等待额度，未派发归还可重试 (18.997583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45439:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45443:35
+✖ S5-BG 重启恢复：未派发 running 重新入队，已派发未知保留占用不重试 (9.601208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45449:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45455:35
+✖ S5-BG 暂停与取消：暂停后不再派发，取消未派发任务归还额度 (11.158ms)
+  TypeError: Cannot read properties of undefined (reading 'id')
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45464:60)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7)
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45470:35
+✖ S5-BG M19：忘记后同源内容再提炼被屏蔽，不复活 (11.146792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5Background.test.cjs:45483:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5BackgroundWiring.test.cjs:45604:35
+✖ S5-WIRE DREAM：整理建议只进待审核派生视图，不改写记录或调整顺序 (19.937625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5BackgroundWiring.test.cjs:45614:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5BackgroundWiring.test.cjs:45620:35
+✖ S5-WIRE WIKI：主题按版本重建，引用越界与虚构日期不落库，空集合撤下 (6.391333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5BackgroundWiring.test.cjs:45636:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp-bundle>/orchestration/memoryV2/tests/s5BackgroundWiring.test.cjs:45639:35
+✖ S5-WIRE 历史提炼：预览→单次明示授权→入队→提取，接收方与额度受控 (42.941125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp-bundle>/orchestration/memoryV2/tests/s5BackgroundWiring.test.cjs:45652:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

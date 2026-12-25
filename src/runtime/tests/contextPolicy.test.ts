@@ -38,14 +38,14 @@ async function preferences(cwd: string) {
 	return initializeLocalState(paths.state, { secretStorage: testSecretStorage(), loadLocalStorage: () => null, saveLocalStorage: () => {} }, []);
 }
 
-void test('本地检索和本轮历史只读并发，准备后撤权时一并阻止，不再注册主题记忆工具', async t => {
+void test('会话内查询只读并发，准备后撤权时一并阻止，旧跨会话工具已注销', async t => {
 	const { app, cwd } = await fixture(t);
 	let enabled = true;
 	const task = createTask({ conversationId: 'memory', instruction: '核对', refs: [] });
 	const run = await createRunContext(task, { cwd, signal: new AbortController().signal, observer: {},
 		model: { providerId: 'p', model: 'm' } }, app.vault.configDir, () => enabled, false, 'auto-review');
 	const registry = createToolRegistry([memoryTools]);
-	assert.deepEqual(registry.all().map(t => t.name), ['SearchChatHistory', 'SearchLocal', 'SearchMemory', 'WriteMemory']);
+	assert.deepEqual(registry.all().map(t => t.name), ['SearchChatHistory', 'SearchMemory', 'WriteMemory']);
 	const executor = createToolExecutor(registry);
 	const searches: string[] = [];
 	const ctx = { ...run, app, historySearch(query: string) { searches.push(query); return query; },
@@ -53,7 +53,8 @@ void test('本地检索和本轮历史只读并发，准备后撤权时一并阻
 			binding: () => ({ recipient: '', workspace: '', reading: { at: 0, recipient: '' } }),
 			replayLines: async () => ({ lines: [] }),
 			project: async (messages: Message[]) => ({ messages, context: undefined, hasEvidence: false, trace: [], memoryWrite: undefined, dispatched() {}, valid: async () => enabled }) } };
-	const local = { name: 'SearchLocal', id: 'read', input: { query: '原话', intent: '搜索' } };
+	assert.equal(registry.lookup!('SearchLocal'), undefined);
+	const local = { name: 'SearchChatHistory', id: 'read', input: { query: '原话', intent: '搜索' } };
 	const search = { name: 'SearchChatHistory', id: 'search', input: { query: '  引用  ', offset: 3, i: '检索' } };
 	const group = await executor.prepareConcurrentGroup!([local, search], ctx);
 	assert.ok(group);

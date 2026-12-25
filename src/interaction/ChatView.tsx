@@ -80,6 +80,7 @@ export class ChatView extends ItemView {
 
 	override async onClose(): Promise<void> {
 		this.plugin.setActiveChatWorkspace?.(undefined);
+		this.plugin.setActiveChatConversation?.(undefined, undefined);
 		this.openTab = undefined;
 		this.toggleHistory = undefined;
 		for (const item of this.waiting.splice(0)) item.failed(new Error(tr('the-chat-window-was-closed')));

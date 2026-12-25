@@ -1,0 +1,38 @@
+$ D='<audit>'; python3 - "$D" <<'PY'
+import sys,pathlib,json,hashlib
+d=pathlib.Path(sys.argv[1]); meta=json.loads((d/'x1graph-copy/output-metafile.json').read_text())
+assert list(meta)==['main.js']
+for file in ['main.js','styles.css','manifest.json']:
+ a=(d/'x1graph-copy'/file).read_bytes()
+ b=(d/'x1build-copy'/file).read_bytes()
+ print(file,'bytes',len(a),'sha256',hashlib.sha256(a).hexdigest(),'equal_to_normal_build',a==b)
+ assert a==b
+inputs=meta['main.js']['inputs']
+kept={name:n['bytesInOutput'] for name,n in inputs.items() if '/memory/' in name and n['bytesInOutput']}
+print('All /memory/ inputs with nonzero output bytes')
+for name,v in sorted(kept.items()): print(name,v)
+assert set(kept)=={'src/orchestration/memory/'+f+'.ts' for f in ['textTokens','userText','paths','types','settings','sources','legacyImport','grant','skillPort','markdown']}|{'src/interaction/memory/'+f for f in ['memoryCommon.ts','MemoryDialogs.tsx','MemoryV2WritePreview.tsx']}
+print('V2 input modules incl. UI',len([1 for s,n in inputs.items() if '/memoryV2/' in s and n['bytesInOutput']]))
+for f in ['service','quickEngine','deepOps']:
+ assert inputs['src/orchestration/memoryV2/'+f+'.ts']['bytesInOutput']>0
+PY
+main.js bytes 11057587 sha256 a8db67e31544dcf84d4f9e9fa9ffba361ca92fe9d88f678eadad89557d4afbdc equal_to_normal_build True
+styles.css bytes 475325 sha256 12ccf58fc37bdcfbc2f3d599ac7bbc52a419bb59ca190e8e656b4509d62029ca equal_to_normal_build True
+manifest.json bytes 328 sha256 f1085f9b7ebf5f13ad5c5fbf1f88c6e348516f59f3f22c7859002a536a786257 equal_to_normal_build True
+All /memory/ inputs with nonzero output bytes
+src/interaction/memory/MemoryDialogs.tsx 299
+src/interaction/memory/MemoryV2WritePreview.tsx 3517
+src/interaction/memory/memoryCommon.ts 548
+src/orchestration/memory/grant.ts 84
+src/orchestration/memory/legacyImport.ts 5
+src/orchestration/memory/markdown.ts 5159
+src/orchestration/memory/paths.ts 2715
+src/orchestration/memory/settings.ts 2143
+src/orchestration/memory/skillPort.ts 4227
+src/orchestration/memory/sources.ts 1523
+src/orchestration/memory/textTokens.ts 1185
+src/orchestration/memory/types.ts 108
+src/orchestration/memory/userText.ts 5221
+V2 input modules incl. UI 78
+
+exit 0

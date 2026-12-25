@@ -1,0 +1,98 @@
+{
+  "ok": true,
+  "memoryIsolation": {
+    "alphaResidentIds": [
+      "fixture-dec-alpha",
+      "fixture-pref-global"
+    ],
+    "betaResidentIds": [
+      "fixture-dec-beta",
+      "fixture-pref-global"
+    ],
+    "alphaRecallIds": [
+      "fixture-exp-alpha"
+    ],
+    "betaRecallIds": [
+      "fixture-exp-beta"
+    ],
+    "alphaListIds": [
+      "fixture-dec-alpha",
+      "fixture-exp-alpha",
+      "fixture-pref-global"
+    ],
+    "betaListIds": [
+      "fixture-dec-beta",
+      "fixture-exp-beta",
+      "fixture-pref-global"
+    ],
+    "alphaRequestHasBeta": false,
+    "betaRequestHasAlpha": false,
+    "alphaProjectionHasBeta": false,
+    "workspaceScopedPreferenceRejected": {
+      "rejected": true,
+      "code": "invalid"
+    },
+    "globalDecisionRejected": {
+      "rejected": true,
+      "code": "invalid"
+    }
+  },
+  "dialogLearningEligible": true,
+  "sessions": {
+    "mainAlpha": {
+      "status": "done",
+      "searchMemory": true,
+      "writeMemory": true,
+      "residentBlocks": 1,
+      "tailBlocks": 0
+    },
+    "mainBeta": {
+      "status": "done",
+      "searchMemory": true,
+      "writeMemory": true,
+      "residentBlocks": 1,
+      "tailBlocks": 0
+    },
+    "dialogAlpha": {
+      "status": "done",
+      "searchMemory": false,
+      "writeMemory": true,
+      "residentBlocks": 1,
+      "tailBlocks": 0
+    },
+    "dialogBeta": {
+      "status": "done",
+      "searchMemory": false,
+      "writeMemory": true,
+      "residentBlocks": 1,
+      "tailBlocks": 0
+    },
+    "sideAlpha": {
+      "status": "done",
+      "searchMemory": false,
+      "writeMemory": false,
+      "residentBlocks": 0,
+      "tailBlocks": 0
+    },
+    "sideBeta": {
+      "status": "done",
+      "searchMemory": false,
+      "writeMemory": false,
+      "residentBlocks": 0,
+      "tailBlocks": 0
+    },
+    "subagentAlpha": {
+      "searchMemory": false,
+      "writeMemory": false,
+      "residentBlocks": 0,
+      "tailBlocks": 0
+    },
+    "subagentBeta": {
+      "searchMemory": false,
+      "writeMemory": false,
+      "residentBlocks": 0,
+      "tailBlocks": 0
+    }
+  },
+  "evidence": "docs/agent-memory-v2/s1-impl/evidence/old-implementation-baseline.json"
+}

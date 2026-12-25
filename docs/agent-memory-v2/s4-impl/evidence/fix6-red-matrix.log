@@ -1,0 +1,207 @@
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 未经授权不得转发附件 (566.520667ms)
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 内部草稿不得外发 (518.4735ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 同义否定对照 (575.346834ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 普通规则对照 (537.038959ms)
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件后置宾语 (482.355834ms)
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 例外前置宾语 (486.129459ms)
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 前置对象对照 (461.871625ms)
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件包含处置式 (453.937584ms)
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 两个业务对象 (453.921125ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 当前材料 (387.731667ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 对象省略 (403.538167ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 条件下的当前对象 (374.0045ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 附件上的指示词 (378.596791ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 业务限制在前 (333.851458ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 业务限制在后 (366.776666ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 不明确的接收方 (347.687333ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 宾语是当前材料 (372.980458ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 转交限制没有业务对象 (383.635625ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 同句存在其他限制 (382.7425ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 另一字段的要求 (379.668167ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 并列范围 (394.364375ms)
+✔ S4-FIX6-C：深度请求原话与问题中的保密指令优先于获准的业务规则 (566.24025ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 15
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9772.2965
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 未经授权不得转发附件 (566.520667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 内部草稿不得外发 (518.4735ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件后置宾语 (482.355834ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 例外前置宾语 (486.129459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 前置对象对照 (461.871625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件包含处置式 (453.937584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192801:38
+✖ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 两个业务对象 (453.921125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'empty',
+  +   'unavailable',
+  +   'empty'
+  -   'ok',
+  -   'ok',
+  -   'ok'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-JK3U3N/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192814:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'empty', 'unavailable', 'empty' ],
+    expected: [ 'ok', 'ok', 'ok' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

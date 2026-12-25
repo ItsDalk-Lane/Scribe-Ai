@@ -178,6 +178,7 @@ export interface MemoryRetrospectiveService {
 	feedback(conversationId?: string): Promise<RetrospectiveFeedbackEntry[]>;
 	subscribe(listener: (change?: { kind?: 'feedback' | 'status'; conversationId?: string }) => void): () => void;
 	dispose(): void;
+	whenStopped?(): Promise<void>;
 }
 
 interface FrozenReceiver {
@@ -422,9 +423,9 @@ class MemoryRetrospectiveServiceImpl implements MemoryRetrospectiveService {
 
 	private async persist(): Promise<void> {
 		const state = this.state;
-		if (!state) return;
+		if (!state || this.disposed) return;
 		const snapshot = structuredClone(pruneRetrospectiveState(state));
-		const task = this.persistChain.then(() => this.stateStore.save(snapshot)).catch(() => undefined);
+		const task = this.persistChain.then(() => this.disposed ? undefined : this.stateStore.save(snapshot)).catch(() => undefined);
 		this.persistChain = task;
 		await task;
 	}
@@ -1842,6 +1843,8 @@ class MemoryRetrospectiveServiceImpl implements MemoryRetrospectiveService {
 		this.listeners.add(listener);
 		return () => { this.listeners.delete(listener); };
 	}
+
+	whenStopped(): Promise<void> { return this.persistChain; }
 
 	dispose(): void {
 		if (this.disposed) return;

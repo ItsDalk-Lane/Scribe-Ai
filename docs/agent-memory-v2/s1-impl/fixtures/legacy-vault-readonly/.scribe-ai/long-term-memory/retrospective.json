@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "usage": {
+    "day": "2026-01-01",
+    "dayCalls": 0,
+    "month": "2026-01",
+    "monthCalls": 0
+  },
+  "queue": [],
+  "processed": {},
+  "diagnostics": [],
+  "feedback": []
+}

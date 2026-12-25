@@ -1,0 +1,140 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix3Import.test.ts
+✖ S5-FIX3-I01 旧决定和写有测试通过的经验缺少来源时均保持待核 (30.557208ms)
+ℹ {"imported":2,"states":["active","active"]}
+✖ S5-FIX3-I02 其他身份旧主题只计数量及跳过原因 (7.8445ms)
+✖ S5-FIX3-I03 未确认及已确认的预览都不留标题、摘要、条件或正文，清除后仍不可恢复 (17.687167ms)
+ℹ {"previews":2,"retained":2}
+✖ S5-FIX3-I04 只改证据版本、正文不变也应使旧预览失效 (11.442333ms)
+✖ S5-FIX3-I05 嵌套根事务变化按完整目录重核且不能半批导入 (13.847375ms)
+✖ S5-FIX3-I06 已核验的其他工作区也不能替换首次确认的目标 (12.810459ms)
+✖ S5-FIX3-I07 第二批撤销产生第三版，下次导入产生第四版，保留历史及来源关联 (16.227541ms)
+ℹ {"restored":1,"versions":[1,2],"sources":[1,2]}
+✔ S5-FIX3-I08 并发确认同一预览只有一次成功且不产生重复批次 (10.322ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 1
+ℹ fail 7
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 187.328417
+
+✖ failing tests:
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39441:35
+✖ S5-FIX3-I01 旧决定和写有测试通过的经验缺少来源时均保持待核 (30.557208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'active',
+  +   'active'
+  -   'pending',
+  -   'pending'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39455:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'pending', 'pending' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39458:35
+✖ S5-FIX3-I02 其他身份旧主题只计数量及跳过原因 (7.8445ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /ignore-title|separate-identity|示例不公开正文|不可见摘要/u. Input:
+  
+  '{"token":"li_376ae27bb9dd2df062913bcc","items":[{"legacyKey":"3f99749b3fcd491e652662d6","format":"topic","category":"topic","title":"ignore-title","summary":"","body":"","conditions":"","scopeType":"personal","status":"pending","pinned":false,"contentVersion":"27b2448a7bc72be064d31eee02c5a8bff8d6b9e7475fec329357fbc1d568df6b","reason":"identity-mismatch","identity":"separate-identity","sourcePath":".scribe-ai/memory/separate-identity/ignore-title.txt"}],"skipped":[],"counts":{"markdown":0,"topics":1,"total":1,"ownIdentityTopics":0,"unprocessed":0}}'
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39464:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '{"token":"li_376ae27bb9dd2df062913bcc","items":[{"legacyKey":"3f99749b3fcd491e652662d6","format":"topic","category":"topic","title":"ignore-title","summary":"","body":"","conditions":"","scopeType":"personal","status":"pending","pinned":false,"contentVersion":"27b2448a7bc72be064d31eee02c5a8bff8d6b9e7475fec329357fbc1d568df6b","reason":"identity-mismatch","identity":"separate-identity","sourcePath":".scribe-ai/memory/separate-identity/ignore-title.txt"}],"skipped":[],"counts":{"markdown":0,"topics":1,"total":1,"ownIdentityTopics":0,"unprocessed":0}}',
+    expected: /ignore-title|separate-identity|示例不公开正文|不可见摘要/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39468:35
+✖ S5-FIX3-I03 未确认及已确认的预览都不留标题、摘要、条件或正文，清除后仍不可恢复 (17.687167ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /样本独立摘要873|虚构标题873|仅测试条件873|虚构正文873/u. Input:
+  
+  '[{"payload_json":"{\\"token\\":\\"li_78a067274920698223d54155\\",\\"items\\":[{\\"legacyKey\\":\\"8d93f06bd419e0a1e91a33f2\\",\\"format\\":\\"markdown\\",\\"category\\":\\"decision\\",\\"title\\":\\"虚构标题873\\",\\"summary\\":\\"样本独立摘要873\\",\\"body\\":\\"\\",\\"conditions\\":\\"仅测试条件873\\",\\"scopeType\\":\\"workspace\\",\\"workspaceId\\":\\"ws-704e4762f3f70a580c2526f2fe734043\\",\\"targetWorkspaceKey\\":\\"77b8ba01f03c290d0aeabe84e7f7b282a99f06d029343f6c18e88511ac46fdac\\",\\"status\\":\\"active\\",\\"pinned\\":false,\\"contentVersion\\":\\"066d93aad13c492ac6714014cfcd27962783341ef1da5798366dac7d0df9e7f3\\",\\"sourcePath\\":\\"Scribe 记忆/工作区/ws-704e4762f3f70a580c2526f2fe734043/项目决定/purge-test.md\\"}],\\"skipped\\":[],\\"counts\\":{\\"markdown\\":1,\\"topics\\":0,\\"total\\":1,\\"ownIdentityTopics\\":0,\\"unprocessed\\":0}}"},{"payload_json":"{\\"token\\":\\"li_4630f20d802b0c95f057a04a\\",\\"items\\":[{\\"legacyKey\\":\\"8d93f06bd419e0a1e91a33f2\\",\\"format\\":\\"markdown\\",\\"category\\":\\"decision\\",\\"title\\":\\"虚构标题873\\",\\"summary\\":\\"样本独立摘要873\\",\\"body\\":\\"\\",\\"conditions\\":\\"仅测试条件873\\",\\"scopeType\\":\\"workspace\\",\\"workspaceId\\":\\"ws-704e4762f3f70a580c2526f2fe734043\\",\\"targetWorkspaceKey\\":\\"77b8ba01f03c290d0aeabe84e7f7b282a99f06d029343f6c18e88511ac46fdac\\",\\"status\\":\\"active\\",\\"pinned\\":false,\\"contentVersion\\":\\"066d93aad13c492ac6714014cfcd27962783341ef1da5798366dac7d0df9e7f3\\",\\"sourcePath\\":\\"Scribe 记忆/工作区/ws-704e4762f3f70a580c2526f2fe734043/项目决定/purge-test.md\\"}],\\"skipped\\":[],\\"counts\\":{\\"markdown\\":1,\\"topics\\":0,\\"total\\":1,\\"ownIdentityTopics\\":0,\\"unprocessed\\":0}}"}]'
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39490:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"payload_json":"{\\"token\\":\\"li_78a067274920698223d54155\\",\\"items\\":[{\\"legacyKey\\":\\"8d93f06bd419e0a1e91a33f2\\",\\"format\\":\\"markdown\\",\\"category\\":\\"decision\\",\\"title\\":\\"虚构标题873\\",\\"summary\\":\\"样本独立摘要873\\",\\"body\\":\\"\\",\\"conditions\\":\\"仅测试条件873\\",\\"scopeType\\":\\"workspace\\",\\"workspaceId\\":\\"ws-704e4762f3f70a580c2526f2fe734043\\",\\"targetWorkspaceKey\\":\\"77b8ba01f03c290d0aeabe84e7f7b282a99f06d029343f6c18e88511ac46fdac\\",\\"status\\":\\"active\\",\\"pinned\\":false,\\"contentVersion\\":\\"066d93aad13c492ac6714014cfcd27962783341ef1da5798366dac7d0df9e7f3\\",\\"sourcePath\\":\\"Scribe 记忆/工作区/ws-704e4762f3f70a580c2526f2fe734043/项目决定/purge-test.md\\"}],\\"skipped\\":[],\\"counts\\":{\\"markdown\\":1,\\"topics\\":0,\\"total\\":1,\\"ownIdentityTopics\\":0,\\"unprocessed\\":0}}"},{"payload_json":"{\\"token\\":\\"li_4630f20d802b0c95f057a04a\\",\\"items\\":[{\\"legacyKey\\":\\"8d93f06bd419e0a1e91a33f2\\",\\"format\\":\\"markdown\\",\\"category\\":\\"decision\\",\\"title\\":\\"虚构标题873\\",\\"summary\\":\\"样本独立摘要873\\",\\"body\\":\\"\\",\\"conditions\\":\\"仅测试条件873\\",\\"scopeType\\":\\"workspace\\",\\"workspaceId\\":\\"ws-704e4762f3f70a580c2526f2fe734043\\",\\"targetWorkspaceKey\\":\\"77b8ba01f03c290d0aeabe84e7f7b282a99f06d029343f6c18e88511ac46fdac\\",\\"status\\":\\"active\\",\\"pinned\\":false,\\"contentVersion\\":\\"066d93aad13c492ac6714014cfcd27962783341ef1da5798366dac7d0df9e7f3\\",\\"sourcePath\\":\\"Scribe 记忆/工作区/ws-704e4762f3f70a580c2526f2fe734043/项目决定/purge-test.md\\"}],\\"skipped\\":[],\\"counts\\":{\\"markdown\\":1,\\"topics\\":0,\\"total\\":1,\\"ownIdentityTopics\\":0,\\"unprocessed\\":0}}"}]',
+    expected: /样本独立摘要873|虚构标题873|仅测试条件873|虚构正文873/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39493:35
+✖ S5-FIX3-I04 只改证据版本、正文不变也应使旧预览失效 (11.442333ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39504:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39507:35
+✖ S5-FIX3-I05 嵌套根事务变化按完整目录重核且不能半批导入 (13.847375ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39515:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39518:35
+✖ S5-FIX3-I06 已核验的其他工作区也不能替换首次确认的目标 (12.810459ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39525:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.IXk8tt/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39528:35
+✖ S5-FIX3-I07 第二批撤销产生第三版，下次导入产生第四版，保留历史及来源关联 (16.227541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 3
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-2nGM7A/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39548:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+exit 1

@@ -1,4 +1,4 @@
-import { Notice, type MarkdownView, type TFile } from 'obsidian';
+import { Notice, type FileView, type TFile } from 'obsidian';
 import { useState } from 'react';
 import { mergeSummary } from '../orchestration/conversationVersion';
 import type ScribeAiPlugin from '../main';
@@ -8,7 +8,7 @@ import ChatNavigation, { type HistoryTrigger } from './components/ChatNavigation
 import { confirmHistoryAction } from './confirmHistoryAction';
 import { uiText } from './uiText';
 
-export function openNoteHistory(plugin: ScribeAiPlugin, view: MarkdownView, button: HTMLElement, file: TFile,
+export function openNoteHistory(plugin: ScribeAiPlugin, view: FileView, button: HTMLElement, file: TFile,
 	select: (id: string) => void) {
 	const host = view.containerEl.createDiv();
 	const root = createHostContentRoot(host, { root: host, keyboard: { keymap: plugin.app.keymap, parentScope: view.scope ?? plugin.app.scope } });

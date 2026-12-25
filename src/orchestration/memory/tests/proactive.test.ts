@@ -229,7 +229,7 @@ void test('运行时显式操作只读取已提交记录中的真实用户指令
 	await assert.rejects(deniedRun.explicit({ action: 'remember', category: 'preference', title: '偏好', summary: '被排除来源' }), /未授权/u);
 });
 
-void test('主 Agent 工具链在明确用户请求下写入偏好与项目决定，普通对话也可保存，未授权时隐藏', async (t) => {
+void test('旧服务存在时，主聊天与普通对话均不再向旧库写入，更不会借旧授权公开工具', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const host = memoryDrive();
 	const store = createConversationStore(join(cwd, 'transcripts'));
@@ -250,20 +250,16 @@ void test('主 Agent 工具链在明确用户请求下写入偏好与项目决�
 	}, {}, undefined, { executionMode: 'ask' }).result;
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 2);
-	assert.ok(requests[0]!.tools.some(tool => tool.name === 'WriteMemory'), '主聊天明确获授权时可见 WriteMemory');
+	assert.ok(!requests[0]!.tools.some(tool => tool.name === 'WriteMemory'));
 	const entries = await (await service.storeFor(cwd)).list({ statuses: ['active'] });
-	assert.equal(entries.length, 1);
-	assert.equal(entries[0]?.category, 'decision');
-	assert.equal(entries[0]?.summary, '项目统一使用 pnpm');
+	assert.equal(entries.length, 0);
 	const toolMessage = requests[1]!.messages.find(message => message.role === 'tool' && message.toolCallId === 'mem-write');
 	assert.ok(toolMessage && toolMessage.role === 'tool');
-	assert.equal(toolMessage.isError, false);
-	assert.match(toolMessage.content, /"status":"active"/u);
-	const receipt = JSON.parse(toolMessage.content) as { operationId?: unknown; versions?: Record<string, number> };
-	assert.equal(typeof receipt.operationId, 'string');
-	assert.equal(receipt.versions?.[entries[0].id], entries[0].version, '写入回执可用于精确版本撤销');
+	assert.equal(toolMessage.isError, true);
+	assert.match(toolMessage.content, /stale/u);
+	assert.doesNotMatch(toolMessage.content, /operationId|versions/u);
 	assert.doesNotMatch(toolMessage.content, /项目决定：pnpm|项目统一使用 pnpm/u, '工具回执不重复携带标题与摘要副本');
-	// 普通 dialog 对话同样可以保存明确请求。
+	// 普通对话同样保持旧库只读。
 	const dialogRequests: ModelRequest[] = [];
 	const dialogStream = modelStream(dialogRequests, (request) => {
 		const tool = request.messages.find(message => message.role === 'tool' && message.toolName === 'WriteMemory');
@@ -279,7 +275,7 @@ void test('主 Agent 工具链在明确用户请求下写入偏好与项目决�
 		conversationId: dialogId, conversationKind: 'dialog', instruction: '记住我的偏好是简洁回答', refs: [],
 	}, {}, undefined, { executionMode: 'ask' }).result;
 	assert.equal(dialogState.status, 'done', dialogState.error);
-	assert.ok((await (await service.storeFor(cwd)).list({ statuses: ['active'], categories: ['preference'] })).some(entry => entry.title === '偏好：简洁'));
+	assert.equal((await (await service.storeFor(cwd)).list({ statuses: ['active'], categories: ['preference'] })).length, 0);
 
 	// 关闭长期记忆后工具不可见、不可执行。
 	const offSettings = normalizeSettings({ providerId: 'p', model: 'm' });
@@ -510,8 +506,8 @@ void test('未授权 memoryGrant.allowed=false 的插话不注入记忆且隐藏
 	const steeringOk = { ...taskMessage({ ...request, instruction: '补充问题', memoryGrant: { allowed: true, recipient } }), id: 'steer:2', steerAt: Date.now() };
 	const ctx2 = { ...ctx, task: task2, memory: run2 } as typeof ctx;
 	const built2 = await builder.build(ctx2, [taskMessage(request), steeringOk], 100_000);
-	assert.match(built2.messages.map(message => message.content + JSON.stringify(message.promptSections ?? [])).join('\n'), /湖蓝色/u);
-	assert.equal(ctx2.memoryAuthorized, true);
+	assert.doesNotMatch(built2.messages.map(message => message.content + JSON.stringify(message.promptSections ?? [])).join('\n'), /湖蓝色/u);
+	assert.equal(ctx2.memoryAuthorized, false);
 	run2.dispose();
 });
 

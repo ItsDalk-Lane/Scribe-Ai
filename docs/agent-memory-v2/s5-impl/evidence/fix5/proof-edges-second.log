@@ -1,0 +1,50 @@
+✔ S5-FIX5-C 自述边界 明确日期与谓语分开 (64.870916ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-01-02","status":"success"}
+✔ S5-FIX5-C 自述边界 引文替换日期 (24.592958ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 否定与完成不是同一事项 (31.181375ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2026-06-02","status":"success"}
+✔ S5-FIX5-C 自述边界 同一动作出现两次相互矛盾 (25.528584ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 条件中的完成 (25.686833ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 真实申请 (34.031125ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 自述边界 需求是对象 (30.886375ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2026-06-02","status":"success"}
+✔ S5-FIX5-C 自述边界 未来时间和真日期分开 (43.162792ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-02-29","status":"success"}
+✔ S5-FIX5-C 自述边界 命令有明确日期 (57.031ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 完整调用与数字结果 (61.348125ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 数字仅共享后缀 (22.766084ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 一个回执中有执行通过和未开始 (42.453209ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 检查完成和业务待办不共享状态 (47.228292ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 未完成在前的另一件事 (214.375375ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 未完成及真实检查 (232.73375ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 真实检查后附未完成 (220.826708ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 状态有否定后缀 (191.361166ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执引用另一个命令 (181.831209ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执有未执行步骤 (167.352125ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执文本里的步骤不等于本次操作 (165.699459ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 仅通用条件与不相干动作相同 (122.099625ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+ℹ tests 21
+ℹ suites 0
+ℹ pass 21
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2079.828542

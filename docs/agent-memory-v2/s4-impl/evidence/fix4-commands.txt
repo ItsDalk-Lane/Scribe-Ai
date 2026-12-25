@@ -1,0 +1,196 @@
+S4-FIX4 本地测试与证据命令
+相对独立副本根目录执行。每个编号对应 fix4-<编号>.log 和 fix4-<编号>.exit。
+按执行开始时间排列。有重叠的范围不叠加计数。历史失败记录保留当时版本和退出状态。
+运行环境使用 zsh -f、Node.js v24.16.0、已安装依赖。临时文件位于获准副本内单独创建的目录。
+
+export TMPDIR="$(mktemp -d "$PWD/.s4-fix4-XXXXXXXX")"
+export npm_config_offline=true npm_config_cache="$TMPDIR/npm-cache"
+
+中断前留存的历史失败记录
+
+[red-tests] 退出码 1  tests=15 pass=0 fail=15 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4.test.ts src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+以下为接手后运行
+
+[handoff] 退出码 1  tests=15 pass=14 fail=1 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx && node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/toolSurface.test.ts src/runtime/tests/{taskListRestart,receiptFoldRestart,recallReplayRestart,skillsRestart}.test.ts
+
+[handoff-tools] 退出码 0  tests=78 pass=78 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/toolSurface.test.ts src/runtime/tests/{taskListRestart,receiptFoldRestart,recallReplayRestart,skillsRestart}.test.ts
+
+[handoff-tsc] 退出码 2
+node_modules/.bin/tsc -noEmit -skipLibCheck
+
+[codex-red] 退出码 1  tests=19 pass=14 fail=5 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[handoff-sessions] 退出码 0  tests=133 pass=131 fail=0 cancelled=0 skipped=2
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/sessionController.test.ts
+
+[codex-retest1] 退出码 0  tests=19 pass=19 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[tsc1] 退出码 0
+node_modules/.bin/tsc -noEmit -skipLibCheck
+
+[merged1] 退出码 1  tests=265 pass=262 fail=3 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/*.test.ts src/runtime/tests/s[34]*.test.ts src/interaction/tests/memoryV2*.test.ts*
+
+[eslint1] 退出码 1
+node_modules/.bin/eslint src/communication/{providers,modelRequestConfirmation,auxiliaryStreamAudit,piConversation}.ts src/interaction/memoryV2/DeepMemoryPanel.tsx src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/context/{contextBuilder,runSummary,conversationHistory}.ts src/orchestration/memoryV2/{db,deepOps,recordWrite,sanitize,service,writeOps}.ts src/orchestration/memoryV2/tests/{s4Fix3,s4Fix4,s4Fix4Wiring}.test.ts src/orchestration/{sessionController,storage/taskStore,tests/sessionController.test,tests/toolSurface.test}.ts src/runtime/{agentLoop,modelCoordinator,toolCoordinator}.ts src/runtime/tests/{deliveryFixture,receiptFoldRestart.test,taskListRestart.test}.ts src/tools/{toolInvocation,memoryV2Tools}.ts src/types.ts src/ui/tests/renderInDom.ts*
+
+[retest2] 退出码 0  tests=33 pass=33 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/memoryV2/tests/{s4ReceiptWiring,s4ToolWiring,s4WriteOps}.test.ts src/interaction/tests/memoryV2Center.test.tsx
+
+[codex-red2] 退出码 1  tests=21 pass=19 fail=2 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[retest3] 退出码 0  tests=21 pass=21 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[check2] 退出码 0
+node_modules/.bin/tsc -noEmit -skipLibCheck && node_modules/.bin/eslint src/communication/{providers,modelRequestConfirmation,auxiliaryStreamAudit,piConversation}.ts src/interaction/memoryV2/DeepMemoryPanel.tsx src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/context/{contextBuilder,runSummary,conversationHistory}.ts src/orchestration/memoryV2/{db,deepOps,recordWrite,sanitize,service,writeOps}.ts src/orchestration/memoryV2/tests/{s4Fix3,s4Fix4,s4Fix4Wiring}.test.ts src/orchestration/{sessionController,storage/taskStore,tests/sessionController.test,tests/toolSurface.test}.ts src/runtime/{agentLoop,modelCoordinator,toolCoordinator}.ts src/runtime/tests/{deliveryFixture,receiptFoldRestart.test,taskListRestart.test}.ts src/tools/{toolInvocation,memoryV2Tools}.ts src/types.ts src/ui/tests/renderInDom.ts* src/orchestration/meteredService.ts
+
+[test-agent1] 退出码 1  tests=2358 pass=2349 fail=1 cancelled=1 skipped=7
+npm run test:agent
+
+[codex-red3] 退出码 1  tests=21 pass=19 fail=2 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[codex-red4] 退出码 1  tests=22 pass=18 fail=4 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[codex-red5] 退出码 1  tests=22 pass=18 fail=4 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[retest4] 退出码 0  tests=22 pass=22 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[codex-red6] 退出码 1  tests=155 pass=152 fail=1 cancelled=0 skipped=2
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/tests/sessionController.test.ts
+
+[codex-red7] 退出码 1  tests=9 pass=8 fail=1 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts
+
+[merged2] 退出码 0  tests=268 pass=268 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/*.test.ts src/runtime/tests/s[34]*.test.ts src/interaction/tests/memoryV2*.test.ts*
+
+[tsc2] 退出码 0
+node_modules/.bin/tsc -noEmit -skipLibCheck
+
+[eslint2] 退出码 0
+node_modules/.bin/eslint src/communication/{providers,modelRequestConfirmation,auxiliaryStreamAudit,piConversation}.ts src/interaction/memoryV2/DeepMemoryPanel.tsx src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/context/{contextBuilder,runSummary,conversationHistory}.ts src/orchestration/memoryV2/{db,deepOps,recordWrite,sanitize,service,writeOps}.ts src/orchestration/memoryV2/tests/{s4Fix3,s4Fix4,s4Fix4Wiring}.test.ts src/orchestration/{sessionController,storage/taskStore,tests/sessionController.test,tests/toolSurface.test}.ts src/runtime/{agentLoop,modelCoordinator,toolCoordinator}.ts src/runtime/tests/{deliveryFixture,receiptFoldRestart.test,taskListRestart.test}.ts src/tools/{toolInvocation,memoryV2Tools}.ts src/types.ts src/ui/tests/renderInDom.ts* src/orchestration/meteredService.ts src/orchestration/memoryV2/toolReceipts.ts src/interaction/tests/memoryV2Center.test.tsx src/tools/toolWindow.ts
+
+[tools] 退出码 0  tests=78 pass=78 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/toolSurface.test.ts src/runtime/tests/{taskListRestart,receiptFoldRestart,recallReplayRestart,skillsRestart}.test.ts
+
+[codex-red8] 退出码 1  tests=9 pass=8 fail=1 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts
+
+[warm] 退出码 0  tests=34 pass=34 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/runtime/tests/prefixWarmingRestart.test.ts src/orchestration/tests/subagentSkills.test.ts
+
+[retest5] 退出码 0  tests=22 pass=22 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix4*.test.ts src/interaction/tests/memoryV2S4Fix4Ui.test.tsx
+
+[windows] 退出码 0  tests=45 pass=45 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/runtime/tests/{toolWindowSession,toolWindowRestart,toolScheduling,requestRecord,streamPersistence}.test.ts
+
+[old] 退出码 0  tests=212 pass=212 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memory/tests/*.test.ts src/orchestration/tests/longTermMemory.test.ts src/interaction/tests/memory*.test.tsx
+
+[sessions] 退出码 0  tests=133 pass=131 fail=0 cancelled=0 skipped=2
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/sessionController.test.ts
+
+[tsc-final] 退出码 0
+node_modules/.bin/tsc -noEmit -skipLibCheck
+
+[eslint-final] 退出码 0
+node_modules/.bin/eslint src/communication/{providers,modelRequestConfirmation,auxiliaryStreamAudit,piConversation}.ts src/interaction/memoryV2/DeepMemoryPanel.tsx src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/context/{contextBuilder,runSummary,conversationHistory}.ts src/orchestration/memoryV2/{db,deepOps,recordWrite,sanitize,service,writeOps}.ts src/orchestration/memoryV2/tests/{s4Fix3,s4Fix4,s4Fix4Wiring}.test.ts src/orchestration/{sessionController,storage/taskStore,tests/sessionController.test,tests/toolSurface.test}.ts src/runtime/{agentLoop,modelCoordinator,toolCoordinator}.ts src/runtime/tests/{deliveryFixture,receiptFoldRestart.test,taskListRestart.test}.ts src/tools/{toolInvocation,memoryV2Tools}.ts src/types.ts src/ui/tests/renderInDom.ts* src/orchestration/meteredService.ts src/orchestration/memoryV2/toolReceipts.ts src/interaction/tests/memoryV2Center.test.tsx src/tools/toolWindow.ts
+
+[check-ui] 退出码 0
+npm run check:ui
+
+[check-release] 退出码 0
+npm run check:release
+
+[prompts] 退出码 0
+node docs/agent-memory-v2/prompts/check.mjs
+
+[build] 退出码 0
+node scripts/memory-v2-s4/build-isolated.mjs
+
+[hashes] 退出码 0
+sed -n '4,$p' docs/agent-memory-v2/s4-impl/evidence/fix4-start-protected.sha256 | shasum -a 256 -c -
+
+[subagent-session] 退出码 0  tests=18 pass=18 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/subagentSession.test.ts
+
+[communication] 退出码 0  tests=255 pass=255 fail=0 cancelled=0 skipped=0
+node scripts/test-bundle.mjs communication
+
+[merged-final] 退出码 0  tests=268 pass=268 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/*.test.ts src/runtime/tests/s[34]*.test.ts src/interaction/tests/memoryV2*.test.ts*
+
+[npm-test] 退出码 1  tests=78 pass=78 fail=0 cancelled=0 skipped=0 tests=2614 pass=2606 fail=0 cancelled=1 skipped=7
+npm test
+
+[full-c3] 退出码 0  tests=78 pass=78 fail=0 cancelled=0 skipped=0 tests=2614 pass=2607 fail=0 cancelled=0 skipped=7
+set -o pipefail
+node --test scripts/*.test.mjs && sed -e "s|from '\\./|from './scripts/|g" -e "s|'--test', \\.\\.\\.bundles|'--test', '--test-concurrency=3', ...bundles|" scripts/test-bundle.mjs | node --input-type=module - all
+
+[lint-src-scripts] 退出码 2
+node_modules/.bin/eslint src scripts
+
+[diff-check] 退出码 0
+git diff --check -- src/communication/{providers,modelRequestConfirmation,auxiliaryStreamAudit,piConversation}.ts src/interaction/memoryV2/DeepMemoryPanel.tsx src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/context/{contextBuilder,runSummary,conversationHistory}.ts src/orchestration/memoryV2/{db,deepOps,recordWrite,sanitize,service,writeOps}.ts src/orchestration/memoryV2/tests/{s4Fix3,s4Fix4,s4Fix4Wiring}.test.ts src/orchestration/{sessionController,storage/taskStore,tests/sessionController.test,tests/toolSurface.test}.ts src/runtime/{agentLoop,modelCoordinator,toolCoordinator}.ts src/runtime/tests/{deliveryFixture,receiptFoldRestart.test,taskListRestart.test}.ts src/tools/{toolInvocation,memoryV2Tools}.ts src/types.ts src/ui/tests/renderInDom.ts* src/orchestration/meteredService.ts src/orchestration/memoryV2/toolReceipts.ts src/interaction/tests/memoryV2Center.test.tsx src/tools/toolWindow.ts
+
+[lint-src] 退出码 0
+node_modules/.bin/eslint src
+
+[hashes-final] 退出码 0
+sed -n '4,$p' docs/agent-memory-v2/s4-impl/evidence/fix4-start-protected.sha256 | shasum -a 256 -c -
+
+[verify-delivery] 退出码 0
+python3 - <<'PY'
+import csv, re
+from pathlib import Path
+
+folder = Path('docs/agent-memory-v2/s4-impl')
+evidence = folder / 'evidence'
+with (folder / 's4-mapping.csv').open() as f:
+    rows = list(csv.reader(f))
+assert all(len(row) == 5 for row in rows)
+assert {row[0] for row in rows if row[0].startswith('S4-FIX4-G')} == {'S4-FIX4-G'+str(i) for i in range(1,9)}
+assert {f'M{i:02}' for i in range(1,25)} <= {row[0] for row in rows}
+assert len({row[0] for row in rows}) == len(rows)
+print('mapping: 24 acceptance rows, 8 fix groups, 5 columns, no duplicate keys')
+from collections import Counter
+def titles(run):
+    out=(evidence/f'fix4-{run}.log').read_text().split('✖ failing tests:')[0]
+    return Counter(re.findall(r'^\s*[✔✖﹣] (.+?) \([\d.]+ms\)',out,re.M))
+default=titles('npm-test')
+reduced=titles('full-c3')
+assert sum(default.values()) == 78+2614 and default == reduced
+print('full test comparison: identical 2692 named test occurrences including skips and cancellation')
+sets=[]
+for run in ('retest5','merged-final','npm-test','full-c3'):
+    log=(evidence/f'fix4-{run}.log').read_text()
+    titles=re.findall(r'^✔ (S4-FIX4-[^：]+)：',log,re.M)
+    assert len(titles) == len(set(titles)) == 22, (run,len(titles))
+    sets.append(set(titles))
+    print(run,'22 unique S4-FIX4 tests passed')
+assert all(keys==sets[0] for keys in sets)
+for log in evidence.glob('fix4-*.log'):
+    if log.name=='fix4-verify-delivery.log': continue
+    assert log.with_suffix('.exit').read_text().strip() in ('0','1','2')
+    assert '['+log.stem.removeprefix('fix4-')+']' in (evidence/'fix4-commands.txt').read_text()
+print('evidence: each previous run has a log, an exit code and an indexed command')
+for file in ['src/orchestration/context/contextBuilder.ts','src/types.ts','src/runtime/tests/deliveryFixture.ts']:
+    assert 'predeclaredTools' not in Path(file).read_text()
+print('test-only predeclaration path absent')
+PY
+
+[check-evidence] 退出码 0
+node scripts/memory-v2-s4/check-evidence.mjs

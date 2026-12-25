@@ -1,0 +1,33 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/{s7Save,s4Fix3Wiring}.test.ts
+✔ S4-FIX3-3a：中性输入下未声明的共享待办工具不得执行，合法发现后仍可创建 (401.109083ms)
+✔ S4-FIX3-3b：35 个工具只搜索 Extra1 后，未声明的 ListConversations 不得经 call_tool 执行 (169.24825ms)
+✔ S4-FIX3-8b：真实会话中非对象与嵌套敏感记忆参数不进入会话文件与关闭记忆后的历史 (225.256541ms)
+✔ S4-FIX3-4c：真实会话中途关闭原文许可后，来源查询与深度发送均不再外发原文 (250.2995ms)
+✔ S4-FIX3-4b：真实服务装配在关闭当前原文许可后不得放行来源摘录 (38.92025ms)
+✔ S4-FIX3-9：真实签名协议转换中混合记忆批次整批省略且普通正文与结果保留 (153.390709ms)
+✔ S4-FIX3-10：同一任务暂停并重启恢复时仍按原引用还原工具回执 (214.148ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true direct (86.597792ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true unnamed (88.575583ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true mismatch (83.887292ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true indirect (84.105084ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true alias (86.697708ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false direct (87.078875ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false unnamed (85.937458ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false mismatch (81.139625ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false indirect (84.705917ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false alias (89.817375ms)
+✔ S7 M05 设置队列与接收方撤权 save (118.118042ms)
+✔ S7 M05 设置队列与接收方撤权 catalog (26.705542ms)
+✔ S7 M05 设置队列与接收方撤权 restart (18.839083ms)
+✔ S7 M05 设置队列与接收方撤权 both (30.8605ms)
+✔ S7 M05 设置界面与真实保存队列衔接，授权、撤销、写错接收方和选项 (14.343084ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2598.454959
+
+exit 0

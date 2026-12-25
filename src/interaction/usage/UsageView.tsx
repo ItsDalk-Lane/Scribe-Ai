@@ -14,6 +14,7 @@ import { UsageBarChart, UsageHeatmap } from './UsageCharts';
 import { UsageDateFilter } from './UsageDateFilter';
 import { UsageHoverProvider } from './UsageHoverCard';
 import { UsageLocaleProvider, useUsageLocale } from './usageLocale';
+import { MemoryUsage } from './MemoryUsage';
 import { UsageMetrics } from './UsageMetrics';
 import { UsageTrace } from './UsageTrace';
 import { UsageModelFilter, type UsageChoice } from './UsageModelFilter';
@@ -79,6 +80,7 @@ function UsagePage({ ledger, traces, app, providerLabel, currentBootId }: {
 					selection={selection} onSelection={setSelection} onDrill={drill} />
 				: <UsageBarChart buckets={full.buckets} granularity={window.granularity} metric={metric} />}
 		</section>}
+		<MemoryUsage records={records} filter={{...scope,...selectedWindow}} />
 		{traces && <UsageTrace app={app} traces={traces} revision={records} providerLabel={providerLabel} ledgerTokens={shown.tokens}
 			currentBootId={currentBootId}
 			filter={{ ...scope, ...(range.preset === 'all' && !selectedWindow && { start: 0 }), ...selectedWindow }} />}

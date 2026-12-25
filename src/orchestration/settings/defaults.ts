@@ -15,6 +15,7 @@ import { normalizeEmbeddingLimits } from '../../communication/embeddingLimits';
 import { DEFAULT_KNOWLEDGE_RETRIEVAL_SETTINGS, normalizeKnowledgeRetrievalSettings } from '../knowledgeSettings';
 import { embeddingOptions } from '../../communication/embeddingProfiles';
 import { DEFAULT_MEMORY_SETTINGS, normalizeMemorySettings } from '../memory/settings';
+import { DEFAULT_MEMORY_V2_SETTINGS, normalizeMemoryV2Settings } from '../memoryV2/settings';
 import { mediaFields, mediaOptions } from '../../communication/mediaApi';
 import { modelMediaAdapters } from '../../communication/mediaRegistry';
 import { arkMediaModelType, CONFIGURED_MODEL_TYPES, configuredModelType, normalizeMediaSettings,
@@ -54,14 +55,17 @@ export const DEFAULT_SETTINGS: ScribeSettings = {
 	browserMode: 'headless',
 	toolConcurrency: 4,
 	confirmChatRemoval: true,
+	confirmChatDeletion: true,
 	smoothCaret: false,
 	logRetentionDays: 30,
+	standaloneTraceRetentionDays: 0,
 	conversationArchiveDays: 1,
 	spillCleanupDays: 30,
 	subagents: DEFAULT_SUBAGENT_SETTINGS,
 	skillSettings: normalizeSkillSettings(),
 	knowledge: { ...DEFAULT_KNOWLEDGE_RETRIEVAL_SETTINGS },
 	memory: { ...DEFAULT_MEMORY_SETTINGS },
+	memoryV2: { ...DEFAULT_MEMORY_V2_SETTINGS },
 	mcp: normalizeMcpSettings(undefined),
 	webSearch: normalizeWebSearchSettings(),
 	completion: normalizeCompletionSettings(),
@@ -271,10 +275,14 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		confirmChatRemoval: typeof stored.confirmChatRemoval === 'boolean'
 			? stored.confirmChatRemoval
 			: DEFAULT_SETTINGS.confirmChatRemoval,
+		confirmChatDeletion: stored.confirmChatDeletion !== false,
 		smoothCaret: typeof stored.smoothCaret === 'boolean' ? stored.smoothCaret : DEFAULT_SETTINGS.smoothCaret,
 		logRetentionDays: typeof stored.logRetentionDays === 'number' && Number.isSafeInteger(stored.logRetentionDays) && stored.logRetentionDays >= 0
 			? stored.logRetentionDays
 			: DEFAULT_SETTINGS.logRetentionDays,
+		standaloneTraceRetentionDays: typeof stored.standaloneTraceRetentionDays === 'number'
+			&& Number.isSafeInteger(stored.standaloneTraceRetentionDays) && stored.standaloneTraceRetentionDays >= -1
+			? stored.standaloneTraceRetentionDays : DEFAULT_SETTINGS.standaloneTraceRetentionDays,
 		conversationArchiveDays: typeof stored.conversationArchiveDays === 'number'
 			&& Number.isSafeInteger(stored.conversationArchiveDays) && stored.conversationArchiveDays >= 0
 			? stored.conversationArchiveDays
@@ -288,6 +296,7 @@ export function normalizeSettings(raw: Partial<ScribeSettings> | null): ScribeSe
 		skillSettings: normalizeSkillSettings(stored.skillSettings),
 		knowledge: normalizeKnowledgeRetrievalSettings(stored.knowledge),
 		memory: normalizeMemorySettings(stored.memory),
+		memoryV2: normalizeMemoryV2Settings(stored.memoryV2),
 		mcp: normalizeMcpSettings(stored.mcp),
 		webSearch: normalizeWebSearchSettings(stored.webSearch),
 		completion: normalizeCompletionSettings(stored.completion),

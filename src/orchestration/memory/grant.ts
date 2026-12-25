@@ -1,3 +1,4 @@
+import { selectedMemoryPipeline } from '../memoryV2/runtime';
 import type { QueuedModelDestination, ScribeSettings, TaskMemoryGrant, TaskRequest } from '../../types';
 
 /** 绑定聊天接收方身份：模型、确认后的目的地与读取快照接收方；不包含可变推理档位。 */
@@ -17,12 +18,12 @@ export function memoryRecipientBinding(input: {
 
 /** 在提交、入队或插话时冻结长期记忆授权与聊天接收方；之后只与实时开关和接收方取交集。 */
 export function freezeMemoryGrant(
-	settings: Pick<ScribeSettings, 'memory' | 'providerId' | 'model'>,
+	settings: Pick<ScribeSettings, 'memory' | 'memoryV2' | 'providerId' | 'model'>,
 	request: TaskRequest,
 	options: { providerId?: string; model?: string; destination?: QueuedModelDestination } = {},
 ): TaskMemoryGrant {
 	return {
-		allowed: settings.memory?.enabled === true,
+		allowed: selectedMemoryPipeline(settings) === 'legacy' && settings.memory?.enabled === true && !request.memoryV2Grant && !request.memoryV2Disabled,
 		recipient: memoryRecipientBinding({
 			providerId: options.providerId ?? options.destination?.providerId ?? settings.providerId,
 			model: options.model ?? options.destination?.model ?? settings.model,

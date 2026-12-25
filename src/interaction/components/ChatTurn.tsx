@@ -15,7 +15,9 @@ import type { McpRestoreReason, RunStep, SavedRun, SkillRegistry, SubagentSnapsh
 import { isToolNotApproved } from '../../tools/support/approvalDecision';
 import type { SkillReadReceipt } from '../../skills/readReceipt';
 import { abbreviatedNumber, completedMessages, messageTime, runUsage } from '../chatMetrics';
-import { chatTurnContent, turnChangedFiles } from '../chatTurnContent';
+import { chatTurnContent } from '../chatTurnContent';
+import { turnFileChanges } from '../turnFileChanges';
+import { TurnFileSummary } from './FileActivity';
 import { conversationReceipt, createConversationTool, isConversationSend } from '../conversationPresentation';
 import { ConversationSourceLabel, CreatedConversationCard, SentConversationActivity } from './ConversationCards';
 import type { NoticeRow, SteerRow, TimelineItem } from '../chatTimeline';
@@ -271,7 +273,7 @@ function lastStepLabel(step: RunStep, items: readonly TimelineItem[]): string {
 export default memo(function ChatTurn({
 	app, skills, execution, live, request, step, model, editing, onEdit, onFork, expanded, toggleExpanded, readOnly, automaticReview,
 	completedActivity, subagentReport, submissions, inspectSubagent, subagentNames, childChat = false, parentAgentId = 'root',
-	editingSteerId, onSteerEdit, knowledgeHost, memoryActions, memoryFeedback: externalMemoryFeedback,
+	editingSteerId, onSteerEdit, knowledgeHost, memoryActions, memoryFeedback: externalMemoryFeedback, legacyMemoryReadOnly = false,
 }: {
 	app: App; skills: SkillRegistry; execution: ChatExecution; live?: boolean; request?: SubmittedPrompt; step?: RunStep;
 	model?: SavedRun['model']; editing?: boolean; onEdit?: () => void; onFork?: () => void; readOnly?: boolean; automaticReview?: boolean;
@@ -284,6 +286,7 @@ export default memo(function ChatTurn({
 	knowledgeHost?: KnowledgeHost;
 	memoryActions?: MemoryChatActions;
 	memoryFeedback?: ReadonlyMap<string, readonly MemoryFeedbackEntry[]>;
+	legacyMemoryReadOnly?: boolean;
 }) {
 	const text = uiText();
 	const { state, modelRetry } = execution;
@@ -309,7 +312,10 @@ export default memo(function ChatTurn({
 		return receipt ? [receipt.id] : [];
 	}))], [execution.items]);
 	const memoryFeedback = useMemo(() => {
-		const entries = [...(state?.taskId ? externalMemoryFeedback?.get(state.taskId) ?? [] : []), ...memoryFeedbackFromTimeline(execution.items)];
+		const persisted = state?.taskId ? externalMemoryFeedback?.get(state.taskId) ?? [] : [];
+		// 旧格式可用于回看。V2 的变更只从核实过的本地操作读出，工具输出不再单独生成保存提示。
+		const liveEntries = memoryFeedbackFromTimeline(execution.items).filter(entry => entry.legacy);
+		const entries = [...persisted,...liveEntries];
 		const seen = new Set<string>();
 		return entries.filter(entry => { if (seen.has(entry.key)) return false; seen.add(entry.key); return true; });
 	}, [execution.items, externalMemoryFeedback, state?.taskId]);
@@ -347,7 +353,10 @@ export default memo(function ChatTurn({
 	}).length, [execution.items]);
 	// 成功的文件工具（含删除、恢复、库外）与命令观测到的改动都计入，按绝对位置去重。
 	const turnRoot = request?.workspace?.path ?? (app.vault.adapter as FileSystemAdapter).getBasePath();
-	const changedFiles = useMemo(() => turnChangedFiles(execution.items, turnRoot), [execution.items, turnRoot]);
+	const changes = useMemo(() => turnFileChanges(execution.items, turnRoot, execution.fileChanges),
+		[execution.items, execution.fileChanges, turnRoot]);
+	const changedFiles = changes.files.length;
+	const showChanges = !running && status !== 'idle' && changedFiles > 0;
 	const counts = [
 		failedTools > 0 && text.chatProcessFailed.replace('{failed}', abbreviatedNumber(failedTools)),
 		changedFiles > 0 && text.chatProcessFiles.replace('{files}', abbreviatedNumber(changedFiles)),
@@ -433,7 +442,7 @@ export default memo(function ChatTurn({
 								status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
 								expanded={expanded.has(item.id)} onToggle={() => toggleExpanded(item.id)}
 								knowledgeHost={knowledgeHost} request={request} />
-							: <ToolActivityRow key={item.id} app={app} workspaceRoot={request?.workspace?.mode === 'directory' ? turnRoot : undefined}
+							: <ToolActivityRow key={item.id} app={app} changes={changes.byRow.get(item.id)} workspaceRoot={request?.workspace?.mode === 'directory' ? turnRoot : undefined}
 								call={item.call} result={item.result} skipped={item.skipped} resolved={item.resolved}
 									shellOutput={showShellOutput && showRows ? item.shellOutput : undefined}
 								status={status} statusLabel={running ? statusLabel : text.chatInterrupted}
@@ -467,13 +476,13 @@ export default memo(function ChatTurn({
 					onToggle={() => toggleExpanded(`notice:${notice.id}`)} />
 				: (request?.instruction || user) && <UserMessage app={app} request={request} source={source} content={request?.instruction || user}
 					timestamp={state?.createdAt} editing={editing} onEdit={onEdit} readOnly={readOnly || Boolean(request?.selection)} />}
-			{!editing && (hasProcess || hasReply || showActivity || usage || memoryFeedback.length > 0 || Boolean(generatedMedia.length || videoJobs.length || createdConversations.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
+			{!editing && (hasProcess || hasReply || showActivity || showChanges || usage || memoryFeedback.length > 0 || Boolean(generatedMedia.length || videoJobs.length || createdConversations.length)) && <div className="scribe-assistant-turn" role="group" aria-label={text.chatAssistant}>
 				{hasProcess && (foldProcess
 					? <TurnProcess key={running ? 'live' : 'finished'} summary={summary} initiallyOpen={running} render={renderTimeline} />
 					: renderTimeline())}
 				{hasReply && <AnswerContent app={app} content={answer} views={running ? 'pending' : 'ready'} />}
 				{!editing && <MemoryFeedbackRow entries={memoryFeedback} workspacePath={turnRoot}
-					actions={memoryActions} canUndo={!readOnly && !running} />}
+					actions={memoryActions} canUndo={!readOnly && !running} legacyReadOnly={legacyMemoryReadOnly} />}
 				{Boolean(generatedMedia.length) && <GeneratedMedia app={app} media={generatedMedia} />}
 				{videoJobs.map((id) => <GeneratedVideoJobCard key={id} app={app} id={id} />)}
 				{showActivity && <WorkingRow key={state.taskId} state={state}
@@ -489,6 +498,7 @@ export default memo(function ChatTurn({
 						aria-label={text.chatCopyReply} title={text.chatCopyReply}
 						onClick={() => void copyReply(copyText)} />}
 				</div>}
+				{showChanges && <TurnFileSummary files={changes.files} totals={changes.totals} />}
 			</div>}
 			{!editing && subagentReport && <div className="scribe-assistant-turn scribe-subagent-report" role="group"
 				aria-label={text.chatSubagentReport}>

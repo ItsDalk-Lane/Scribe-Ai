@@ -222,8 +222,8 @@ void test('长期记忆设置：根目录安全切换与历史排除、召回预
 	assert.equal(stored.some(entry => entry.title === 'legacy-topic' && entry.status === 'pending'), true);
 	assert.equal(await readFile(legacyFile, 'utf8'), legacyText, '旧版主题文件保持不动');
 	dispatchInDom(() => fireEvent.click(within(importModal).getByRole('button', { name: 'Close' })));
-	// 原话检索保持独立开关入口。
-	dispatchInDom(() => fireEvent.click(within(container).getByRole('button', { name: 'Open history search settings' })));
+	// 旧版原话设置入口指向 V2 记忆设置。
+	dispatchInDom(() => fireEvent.click(within(container).getByRole('button', { name: 'Open memory settings' })));
 	await waitFor(() => assert.equal(historySettingsOpened, 1));
 });
 

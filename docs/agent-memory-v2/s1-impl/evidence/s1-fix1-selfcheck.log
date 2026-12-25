@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "sanitizedManifestFileSha256": "8a006163a717fcb109a3eed12fa074f48554b192cc85e16dda0ea073f90465fd",
+  "retainedEntries": 5577,
+  "aggregatedEntries": 107,
+  "retainedWorkspace": {
+    "checked": 5577,
+    "matched": 5577
+  },
+  "fixture": {
+    "fileCount": 18,
+    "aggregate": "93dba77a087b56235aeb1532b7a8bb72876f7b1f4ddc13ead7d0ead7e068f42e"
+  },
+  "scannedFiles": 74,
+  "checklist": {
+    "rows": 47,
+    "regressions": 7
+  }
+}

@@ -434,3 +434,80 @@ void test('generating an annotation sends the request, the selection and the not
 	assert.equal(annotationNote('短笔记', '短', 0, 1), '⟦短⟧笔记');
 	assert.equal(annotationNote('短笔记', '不在', 0, 2), '短笔记');
 });
+
+void test('不同实例同时新增批注，后续单独编辑和删除不会覆盖另一端的改动', async t => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-annotation-merge-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, 'annotations.json');
+	const [a, b, reopened] = [createAnnotationStore(file), createAnnotationStore(file), createAnnotationStore(file)];
+	t.after(() => { a.dispose(); b.dispose(); reopened.dispose(); });
+	await Promise.all([a.load(), b.load()]);
+	const first = a.add(make({ path: 'a.md', body: 'first' }));
+	const second = b.add(make({ path: 'b.md', body: 'second' }));
+	await Promise.all([a.flush(), b.flush()]);
+	assert.equal(a.recordsOf('a.md')[0], first);
+	assert.equal(b.recordsOf('b.md')[0], second);
+	first.body = 'updated';
+	a.commit();
+	await a.flush();
+	assert.equal(a.recordsOf('b.md')[0]?.body, 'second');
+	b.remove(second);
+	await b.flush();
+	assert.equal(await reopened.load(), true);
+	assert.deepEqual(reopened.all().map(({ body }) => body), ['updated']);
+});
+
+void test('同条批注冲突保留两个版本，删除和编辑冲突保留编辑，通知受影响的视图', async t => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-annotation-conflict-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	for (const mode of ['edit', 'remove-local', 'remove-disk']) {
+		const file = path.join(dir, mode + '.json');
+		await writeFile(file, JSON.stringify({ version: 1, annotations: [make()] }));
+		const open = () => createAnnotations({} as App, normalizeSettings(null), file);
+		const a = open(), b = open(), reopened = open();
+		t.after(() => { a.dispose(); b.dispose(); reopened.dispose(); });
+		await Promise.all([a.load(), b.load()]);
+		const warnings: string[] = [], changes: string[] = [];
+		b.onStorageIssue(issue => warnings.push(issue));
+		const first = a.list()[0]!, second = b.list()[0]!;
+		if (mode === 'remove-disk') a.remove(first);
+		else a.save(first, '甲');
+		if (mode === 'remove-local') b.remove(second);
+		else b.save(second, '乙');
+		b.subscribe(note => changes.push(note));
+		await a.flush();
+		await b.flush();
+		await reopened.load();
+		const kept = reopened.list();
+		assert.deepEqual(kept.map(item => item.body).sort(), mode === 'edit' ? ['乙', '甲'] : mode === 'remove-local' ? ['甲'] : ['乙']);
+		assert.equal(new Set(kept.map(item => item.id)).size, kept.length);
+		assert.deepEqual(warnings, ['annotations-conflict']);
+		if (mode !== 'remove-disk') assert.deepEqual(changes, ['note.md']);
+	}
+});
+
+void test('已加载后文件损坏时拒绝覆盖、提示错误，恢复后仍可重试未保存的改动', async t => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-annotation-retry-'));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const file = path.join(dir, 'annotations.json');
+	const original = JSON.stringify({ version: 1, annotations: [{ kind: 'remark', path: 'old.md', original: '旧记录' }] });
+	await writeFile(file, original);
+	const service = createAnnotations({} as App, normalizeSettings(null), file);
+	t.after(() => service.dispose());
+	assert.equal(await service.load(), true);
+	const issues: string[] = [];
+	service.onStorageIssue(issue => issues.push(issue));
+	const old = service.list()[0]!;
+	service.save(old, 'local');
+	await writeFile(file, 'broken');
+	await assert.rejects(service.flush());
+	assert.deepEqual(issues, ['annotations-write-failed']);
+	assert.equal(await readFile(file, 'utf8'), 'broken');
+	await writeFile(file, original);
+	await service.flush();
+	const saved = JSON.parse(await readFile(file, 'utf8')) as { annotations: Annotation[] };
+	assert.equal(saved.annotations.length, 1);
+	assert.equal(saved.annotations[0]?.body, 'local');
+	assert.equal(saved.annotations[0]?.id, old.id);
+	assert.equal(service.list()[0], old);
+});

@@ -1,0 +1,20 @@
+<repo>/node_modules/esbuild/lib/main.js:1463
+  let error = new Error(text);
+              ^
+
+Error: Build failed with 12 errors:
+src/interaction/tests/memoryV2Center.test.tsx:15:42: ERROR: Could not resolve "../memoryV2/MemoryV2Center"
+src/orchestration/memoryV2/tests/fixtures.ts:8:89: ERROR: Could not resolve "../service"
+src/orchestration/memoryV2/tests/grants.test.ts:3:30: ERROR: Could not resolve "../types"
+src/orchestration/memoryV2/tests/grants.test.ts:4:79: ERROR: Could not resolve "../grants"
+src/orchestration/memoryV2/tests/grants.test.ts:5:32: ERROR: Could not resolve "../scope"
+...
+    at failureErrorWithLog (<repo>/node_modules/esbuild/lib/main.js:1463:15)
+    at <repo>/node_modules/esbuild/lib/main.js:924:25
+    at <repo>/node_modules/esbuild/lib/main.js:1341:9
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  errors: [Getter/Setter],
+  warnings: [Getter/Setter]
+}
+
+Node.js v24.16.0

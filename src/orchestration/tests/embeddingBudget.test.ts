@@ -47,6 +47,25 @@ void test('配额不足、欠费、限流和权限拒绝分别处理，避免错
 	await assert.rejects(checkEmbeddingResponse(new Response(null, { status: 403 })), EmbeddingHttpError);
 });
 
+void test('嵌入限速从交给发送方起算，预留耗时不抵扣间隔，发送方实报的较晚时间优先', async t => {
+	const budget = new EmbeddingBudget(() => limits);
+	let now = Date.UTC(2026, 0, 15);
+	t.mock.method(Date, 'now', () => now);
+	for (const reported of [false, true]) {
+		const account = reported ? 'reported' : 'fallback';
+		const ready = now + 200;
+		await budget.control(account)(['text'], signal, () => {
+			if (budget.status(account)?.estimated) now = ready;
+		}, async meter => {
+			assert.equal(now, ready);
+			meter.dispatched = true;
+			if (reported) meter.sentAt = now + 50;
+			now += 500;
+		});
+		assert.equal(budget.status(account)?.last, ready + (reported ? 50 : 0));
+	}
+});
+
 void test('一个凭据限速、串行预留、独立凭据互不影响，按实际用量结算并跨进程状态恢复', async t => {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-budget-')));
 	t.after(() => rm(root, { recursive: true, force: true }));

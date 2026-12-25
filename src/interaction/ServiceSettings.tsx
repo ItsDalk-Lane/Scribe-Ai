@@ -1,4 +1,3 @@
-import { SourcePanel } from './SourceSettings';
 import { KnowledgeSettings } from './KnowledgeSettings';
 import { tr } from './locales/translate';
 import { Setting } from 'obsidian';
@@ -20,14 +19,14 @@ import { mcpSegments } from './mcpSettingsControls';
 import { errorText } from './skills/dialog';
 import { uiText } from './uiText';
 
-const serviceTabs = ['media', 'documents', 'search', 'knowledge', 'chats', 'completion', 'quick-actions', 'annotations'] as const;
+const serviceTabs = ['media', 'documents', 'search', 'knowledge', 'completion', 'quick-actions', 'annotations'] as const;
 type ServiceTab = typeof serviceTabs[number];
 const navigationKeys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const tabId = (tab: ServiceTab) => 'scribe-ai-service-tab-' + tab;
 const panelId = (tab: ServiceTab) => 'scribe-ai-service-' + tab;
 // 离开服务页再回来时恢复上次选中的子标签。
 let activeTab: ServiceTab = 'media';
-export function selectServiceTab(tab: 'knowledge' | 'notes' | 'chats') { activeTab = tab === 'notes' ? 'knowledge' : tab; }
+export function selectServiceTab(tab: 'knowledge' | 'notes') { activeTab = tab === 'notes' ? 'knowledge' : tab; }
 
 export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin): () => void {
 	const host = panel.createDiv({ cls: 'scribe-service-settings' });
@@ -39,7 +38,6 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 		documents: tr('document-analysis'),
 		search: tr('service-settings-web-search'),
 		knowledge: tr('service-knowledge'),
-		chats: tr('service-chats'),
 		completion: tr('auto-completion'),
 		'quick-actions': tr('quick-actions'),
 		annotations: tr('annotations-settings-tab'),
@@ -75,8 +73,6 @@ export function renderServiceSettings(panel: HTMLElement, plugin: ScribeAiPlugin
 				keepMounted hidden={selected !== tab} tabIndex={-1}
 				className="scribe-settings-panel">
 				{tab === 'knowledge' && selected === tab && <KnowledgeSettings plugin={plugin} />}
-				{tab === 'chats' && selected === tab && plugin.services.retrieval
-					&& <SourcePanel plugin={plugin} source={tab} />}
 			</TabPanel>)}
 		</Tabs>,
 	);

@@ -1,7 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { requestProvenance } from '../communication/requestProvenance';
+import { redactModelError } from '../communication/requestSnapshot';
 import { diagnostics } from '../communication/diagnostics';
 import type { RequestCapture } from '../communication/diagnostics';
+import { sanitizeMemoryToolInput } from '../orchestration/memoryV2/sanitize';
 import { reportGoalToolName } from '../interaction/chatGoal';
 import { contextUsage } from '../orchestration/context/promptContext';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -187,6 +189,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 				const recordRequest = ctx.recordRequest;
 				const capture: RequestCapture | undefined = recordRequest ? { taskId: ctx.task.id, requestId: messageId, attempt: attemptIndex,
 					audit: ctx.recordAudit, record: recordRequest, groups: ctx.modelLogGroups,
+					...(input.containsMemoryEvidence && { containsLocalEvidence: true as const }),
 					sources: requestProvenance(input),
 					retrievalTrace: input.retrievalTrace, memoryTrace: input.memoryTrace, memoryWrite: input.memoryWrite,
 					contextCompactionId: input.contextCompactionId,
@@ -197,7 +200,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					...input, diagnosticOwner, requestCapture: capture,
 					...(ctx.prefixStability && {
 						prefixDiagnostic: ctx.prefixStability,
-						revalidateForWarming: async (address: string) => {
+						revalidateForWarming: async (address: string, search?: string) => {
 							// 依赖一次性交互式恢复确认（resumeReview）或已中止的请求不可静默保温，避免触发 UI 或绕过一次性授权。
 							if (ctx.signal.aborted || review) return false;
 							try {
@@ -206,7 +209,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 								ctx.checkModel?.();
 								await ctx.checkWorkspace?.();
 								if (input.revalidateForWarming) {
-									if (!await input.revalidateForWarming(address)) return false;
+									if (!await input.revalidateForWarming(address, search)) return false;
 								}
 								if (ctx.signal.aborted || !ctx.permissions.canSendOutbound()) return false;
 								ctx.checkModel?.();
@@ -225,11 +228,11 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					onDispatch: async (address, send) => {
 						await usage.transmitted(address, ctx.signal, send);
 						sentNow = transmitted = true;
-						await input.onDispatch?.(address, send);
+						await input.onDispatch?.(address, send, { requestId: messageId, attempt: attemptIndex });
 						await input.commitTools?.();
 					},
 					maxRetries: 0,
-					beforeSend: async (address: string, destinationFingerprint?: string) => {
+					beforeSend: async (address: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => {
 						actualFingerprint = destinationFingerprint;
 						const waitingAt = performance.now();
 						const mayWaitForUser = Boolean(review || ctx.destinationCheck);
@@ -238,7 +241,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 							ctx.checkModel?.();
 							await review?.beforeSend(address);
 							await ctx.destinationCheck?.(input, address, destinationFingerprint);
-							await input.beforeSend?.(address, destinationFingerprint);
+							await input.beforeSend?.(address, destinationFingerprint, routeFingerprint, search);
 							ctx.checkModel?.();
 							await ctx.checkWorkspace?.();
 							ctx.signal.throwIfAborted();
@@ -374,7 +377,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						if (event.type === 'done') rawStopReason = event.rawStopReason;
 						if (part) note(kind, part.contentIndex, part.delta);
 						if (event.type === 'toolcall_end' && !seen.has(`tool-input:${event.contentIndex}`)) {
-							note('tool-input', event.contentIndex, JSON.stringify(event.call.input));
+							note('tool-input', event.contentIndex, JSON.stringify(sanitizeMemoryToolInput(event.call.name, event.call.input)));
 						}
 						// 有的协议整段一次给出，没有增量；结束时补记，避免审计里缺内容。
 						if (event.type === 'text_end' && !seen.has(`text:${event.contentIndex}`)) note('text', event.contentIndex, event.content);
@@ -501,10 +504,14 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					ctx.resumeEvidence?.accept(request.messages);
 					await ctx.promptContext?.acceptNotes(request.messages);
 					await ctx.skillRun?.accept(request.messages);
-					const offeredNames = new Set(request.tools.map(({ name }) => name));
-					for (const message of request.messages) {
-						for (const name of message.toolsRemoved ?? []) offeredNames.delete(name);
-						for (const tool of message.toolsAdded ?? []) offeredNames.add(tool.name);
+					const offeredNames = request.toolExecutionAllowList
+						? new Set(request.toolExecutionAllowList)
+						: new Set(request.tools.map(({ name }) => name));
+					if (!request.toolExecutionAllowList) {
+						for (const message of request.messages) {
+							for (const name of message.toolsRemoved ?? []) offeredNames.delete(name);
+							for (const tool of message.toolsAdded ?? []) offeredNames.add(tool.name);
+						}
 					}
 					const deliveredResults = new Set((ctx.inbox?.() ?? []).flatMap((note) => {
 						if (note.kind !== 'result' || note.review?.status !== 'passed') return [];
@@ -515,11 +522,13 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1),
 						deliveredResults, toolsAvailable: request.tools.length > 0,
 						...(request.calculationDelivery && { calculationDelivery: true as const }),
-						...(request.focusedTools && { offeredTools: offeredNames }),
+						offeredTools: offeredNames,
 						goalReportRequired: [...offeredNames].includes(reportGoalToolName) ? true : undefined };
 				} catch (error) {
 					const { response: http } = attempt.capture ?? {};
 					delete attempt.capture;
+					const safeError = request.containsMemoryEvidence === true || request.containsLocalEvidence === true
+						? redactModelError(error, http?.status) : error;
 					const budgetLeft = !confirmedReconnect && retries < reconnectDelays.length;
 					const access = error instanceof SkillAccessChangedError && !visibleText && !visibleThinking && accessRetries < 3
 						&& (!sentNow || budgetLeft);
@@ -530,12 +539,12 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					const confirm = network && !budgetLeft ? ctx.observer.retryConnection : undefined;
 					const retryable = !ctx.signal.aborted && (access || overflow || waitMs !== undefined || Boolean(confirm));
 					// 失败先结构化落盘，再决定重试；错误码、状态与等待时长都留证。
-					const rawCode = error instanceof Error ? (error as Error & { code?: unknown }).code : undefined;
+					const rawCode = safeError instanceof Error ? (safeError as Error & { code?: unknown }).code : undefined;
 					await ctx.recordFailure?.({
 						requestId: messageId, attempt: requested - 1, at: Date.now(), retryable,
 						phase: error instanceof ContextOverflowError ? 'context' : error instanceof SkillAccessChangedError ? 'skill-access' : 'model',
-						message: error instanceof Error ? error.message : String(error),
-						...(error instanceof Error && { code: typeof rawCode === 'string' ? rawCode : error.constructor.name }),
+						message: safeError instanceof Error ? safeError.message : String(safeError),
+						...(safeError instanceof Error && { code: typeof rawCode === 'string' ? rawCode : safeError.constructor.name }),
 						...(http?.status !== undefined && { httpStatus: http.status }),
 						...(http?.providerRequestId && { providerRequestId: http.providerRequestId }),
 						...(waitMs !== undefined && { retryDelayMs: waitMs }),
@@ -642,7 +651,7 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						const latestModelCal = readCalibration(modelCalibrations, modelKey, Date.now());
 						throw formatOverflowFailure(error, hasConfiguredWindow ? contextWindow : undefined, latestModelCal?.observedWindowTokens);
 					}
-					if (!(error instanceof RetryableModelError)) throw error;
+					if (!(error instanceof RetryableModelError)) throw safeError;
 					transmitted = true;
 					// 同一轮只重新请求模型，前面已经保存的工具结果继续作为输入。
 					if (waitMs !== undefined) {

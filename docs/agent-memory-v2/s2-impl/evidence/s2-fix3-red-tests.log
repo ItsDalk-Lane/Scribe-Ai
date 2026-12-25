@@ -1,0 +1,225 @@
+✖ S2-FIX3 修复4：真实表单给已验证经验勾选常驻可保存；修改结论自动取消常驻并提示真实原因；手工认知经历可保存 (8125.461ms)
+✖ S2-FIX3 修复2a：不同工作区独立会话相同任务编号与内容登记来源互不串用；屏蔽来源先校验范围权限 (34.860667ms)
+✖ S2-FIX3 修复2b：已提交快照引用授权编号必须核对数据库实际决定与完整事件绑定；历史预览与旧记录区分 (43.464ms)
+✖ S2-FIX3 修复3a：共享来源排除传播到全部引用记录、派生与依赖并跨重启保持 (20.331875ms)
+✖ S2-FIX3 修复3b：停用后权限收窄不得直接恢复；依赖未就绪也不能恢复 (14.380042ms)
+✖ S2-FIX3 修复3c：彻底清除上游保留无正文失效事实，下游复核与多级依赖不能绕过 (10.001666ms)
+✖ S2-FIX3 修复4：已常驻验证经验仅改常驻不丢验证；修改结论取消验证并自动取消常驻 (13.384625ms)
+✖ S2-FIX3 修复5：去重覆盖主体主题等全部持久化内容；跨范围取代重复确认只落一次且版本变化冲突 (5.10875ms)
+✖ S2-FIX3 修复1a：授权判定不能由调用方入口、任务、会话、目标或总开关声明覆盖可信上下文 (4.175042ms)
+✖ S2-FIX3 修复1b：插话收窄持久作用于整条任务授权链；后续插话与父链判定不能恢复 (5.484666ms)
+✖ S2-FIX3 修复1c：连续两次插话（先允许后本轮禁用）收窄整个任务链并跨重启保持，重启后学习与后续插话不能恢复 (2988.842292ms)
+✖ S2-FIX3 修复1d：预捕获直接提交补齐绑定后核对实际输入与模型，已禁用或换模型不得保存旧允许快照 (533.852791ms)
+✖ S2-FIX3 修复3d：真实会话编辑改写原话、分叉与会话删除触发来源和依赖复核 (5079.1455ms)
+✖ S2-FIX3 修复3e：真实来源排除事件触发记忆 V2 来源与记录失效 (3106.256875ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 0
+ℹ fail 14
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11914.457583
+
+✖ failing tests:
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/interaction/tests/memoryV2Fix3.test.cjs:148483:36
+✖ S2-FIX3 修复4：真实表单给已验证经验勾选常驻可保存；修改结论自动取消常驻并提示真实原因；手工认知经历可保存 (8125.461ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at <tmp>/scribe-memv2-tests-g2ZvfG/interaction/tests/memoryV2Fix3.test.cjs:148517:49
+      at async until (<tmp>/scribe-memv2-tests-g2ZvfG/interaction/tests/memoryV2Fix3.test.cjs:148458:7)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/interaction/tests/memoryV2Fix3.test.cjs:148517:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25799:35
+✖ S2-FIX3 修复2a：不同工作区独立会话相同任务编号与内容登记来源互不串用；屏蔽来源先校验范围权限 (34.860667ms)
+  AssertionError [ERR_ASSERTION]: 不同工作区独立会话的来源必须拥有各自来源编号
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25825:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'src_b3a9d4411d4341c160bfbbb2',
+    expected: 'src_b3a9d4411d4341c160bfbbb2',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25843:35
+✖ S2-FIX3 修复2b：已提交快照引用授权编号必须核对数据库实际决定与完整事件绑定；历史预览与旧记录区分 (43.464ms)
+  AssertionError [ERR_ASSERTION]: 应抛出记忆 V2 错误，实际 undefined
+      at rejectsCode (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25773:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25908:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25925:35
+✖ S2-FIX3 修复3a：共享来源排除传播到全部引用记录、派生与依赖并跨重启保持 (20.331875ms)
+  AssertionError [ERR_ASSERTION]: 仅复核第一条时第二条也必须一起失效
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25966:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'ok',
+    expected: 'ok',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25983:35
+✖ S2-FIX3 修复3b：停用后权限收窄不得直接恢复；依赖未就绪也不能恢复 (14.380042ms)
+  AssertionError [ERR_ASSERTION]: 应拒绝操作
+      at rejectsAny (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25784:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26007:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26024:35
+✖ S2-FIX3 修复3c：彻底清除上游保留无正文失效事实，下游复核与多级依赖不能绕过 (10.001666ms)
+  AssertionError [ERR_ASSERTION]: 彻底清除前提后单独复核直接下游不能恢复
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26037:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'ok',
+    expected: 'ok',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26045:35
+✖ S2-FIX3 修复4：已常驻验证经验仅改常驻不丢验证；修改结论取消验证并自动取消常驻 (13.384625ms)
+  Error [MemoryV2Error]: 只有已验证经验可以设为常驻；未经验证的方法请作为认知手工保存。
+      at validatePinInput (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:22966:67)
+      at <tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:23260:51
+      at inTransaction (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:20666:20)
+      at correctRecord (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:23141:10)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26070:18)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26132:35
+✖ S2-FIX3 修复5：去重覆盖主体主题等全部持久化内容；跨范围取代重复确认只落一次且版本变化冲突 (5.10875ms)
+  AssertionError [ERR_ASSERTION]: 应抛出记忆 V2 错误，实际 undefined
+      at rejectsCode (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:25773:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26143:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26213:35
+✖ S2-FIX3 修复1a：授权判定不能由调用方入口、任务、会话、目标或总开关声明覆盖可信上下文 (4.175042ms)
+  AssertionError [ERR_ASSERTION]: 审查入口不得靠调用方声明获得普通 Agent 读取
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26227:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26251:35
+✖ S2-FIX3 修复1b：插话收窄持久作用于整条任务授权链；后续插话与父链判定不能恢复 (5.484666ms)
+  AssertionError [ERR_ASSERTION]: 主任务授权必须随任务链收窄
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3.test.cjs:26286:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'allowed',
+    expected: 'allowed',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348613:36
+✖ S2-FIX3 修复1c：连续两次插话（先允许后本轮禁用）收窄整个任务链并跨重启保持，重启后学习与后续插话不能恢复 (2988.842292ms)
+  AssertionError [ERR_ASSERTION]: 主任务授权必须随任务链收窄
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348658:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'allowed',
+    expected: 'allowed',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348683:36
+✖ S2-FIX3 修复1d：预捕获直接提交补齐绑定后核对实际输入与模型，已禁用或换模型不得保存旧允许快照 (533.852791ms)
+  AssertionError [ERR_ASSERTION]: 改为本轮禁用后不得保存旧允许快照
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348703:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'allowed',
+    expected: 'allowed',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348723:36
+✖ S2-FIX3 修复3d：真实会话编辑改写原话、分叉与会话删除触发来源和依赖复核 (5079.1455ms)
+  Error: 等待条件超时
+      at Object.waitFor (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348599:40)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348737:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7)
+
+test at ../../../../../..<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348773:36
+✖ S2-FIX3 修复3e：真实来源排除事件触发记忆 V2 来源与记录失效 (3106.256875ms)
+  AssertionError [ERR_ASSERTION]: 排除会话事件必须使记忆来源失效
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-tests-g2ZvfG/orchestration/memoryV2/tests/s2Fix3Entries.test.cjs:348846:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'active',
+    expected: 'active',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }

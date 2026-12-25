@@ -2,8 +2,20 @@ import { createHash } from 'node:crypto';
 import type { RequestCapture } from './diagnostics';
 import type { TransmissionObserver } from './requestSnapshot';
 import { isSecureServiceUrl } from './serviceAddress';
+import { redactModelErrorMessage } from './requestSnapshot';
 
-type BeforeSend = (address: string, destinationFingerprint?: string) => Promise<void>;
+const localPreSendRejectedErrors = new WeakSet<Error>();
+
+export function markLocalPreSendRejected(error: Error): Error {
+	localPreSendRejectedErrors.add(error);
+	return error;
+}
+
+export function isLocalPreSendRejected(error: unknown): boolean {
+	return error instanceof Error && localPreSendRejectedErrors.has(error);
+}
+
+type BeforeSend = (address: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => Promise<void>;
 
 export interface ModelRequestConfirmation {
 	beforeSend?: BeforeSend;
@@ -19,15 +31,16 @@ const requestConfirmations = new WeakMap<AbortSignal, ModelRequestConfirmation>(
 const approvedAddresses = new WeakMap<BeforeSend, Map<string, string>>();
 
 export async function confirmModelRequest(url: URL, confirmation: ModelRequestConfirmation): Promise<void> {
-	if (!isSecureServiceUrl(url)) throw new Error('远程模型请求必须使用 HTTPS。');
+	if (!isSecureServiceUrl(url)) throw markLocalPreSendRejected(new Error('远程模型请求必须使用 HTTPS。'));
 	if (confirmation.failure) throw confirmation.failure;
 	const { beforeSend, controller, expectedBase } = confirmation;
+	const abortedBeforeCheck = controller.signal.aborted;
 	controller.signal.throwIfAborted();
 	const address = url.origin + url.pathname;
 	try {
 		if (expectedBase && (url.origin !== expectedBase.origin || (url.pathname !== expectedBase.pathname
 			&& !url.pathname.startsWith(expectedBase.pathname.replace(/\/+$/u, '') + '/')))) {
-			throw new Error('模型请求偏离了配置的接收地址，请核对连接。');
+			throw markLocalPreSendRejected(new Error('模型请求偏离了配置的接收地址，请核对连接。'));
 		}
 		if (!beforeSend) return await confirmation.onSend?.(address);
 		let approved = approvedAddresses.get(beforeSend);
@@ -37,14 +50,19 @@ export async function confirmModelRequest(url: URL, confirmation: ModelRequestCo
 		}
 		const fingerprint = createHash('sha256').update(address + url.search).digest('hex');
 		if (approved.has(address) && approved.get(address) !== fingerprint) {
-			throw new Error('续做请求的地址参数已变更，请重新确认后再试。');
+			throw markLocalPreSendRejected(new Error('续做请求的地址参数已变更，请重新确认后再试。'));
 		}
 		approved.set(address, fingerprint);
-		await beforeSend(address, fingerprint);
+		const routeFingerprint = createHash('sha256').update(address).digest('hex');
+		await beforeSend(address, fingerprint, routeFingerprint, url.search);
 		controller.signal.throwIfAborted();
 		await confirmation.onSend?.(address);
 	} catch (error) {
-		confirmation.failure = error instanceof Error ? error : new Error(String(error));
+		const failure = error instanceof Error ? error : new Error(String(error));
+		if (!abortedBeforeCheck && !controller.signal.aborted && failure.name !== 'AbortError' && failure.name !== 'DeepCancel' && failure.name !== 'DeepTimeout') {
+			markLocalPreSendRejected(failure);
+		}
+		confirmation.failure = failure;
 		controller.abort(confirmation.failure);
 		throw confirmation.failure;
 	}
@@ -83,7 +101,10 @@ export async function recordSdkRetry(signal: AbortSignal | undefined, retryIndex
 		previousSend: last?.send ?? capture.lastDispatch?.send, retryIndex, limit, plannedMs,
 		reason: status !== undefined ? 'http-error' : last?.failed ? 'transport-error' : 'provider-response',
 		status, code: typeof details?.code === 'string' ? details.code : typeof details?.name === 'string' ? details.name : undefined,
-		message: typeof error === 'string' ? error : typeof details?.message === 'string' ? details.message : undefined,
+		message: (() => {
+			const raw = typeof error === 'string' ? error : typeof details?.message === 'string' ? details.message : undefined;
+			return raw !== undefined && capture.containsLocalEvidence ? redactModelErrorMessage(raw, status) : raw;
+		})(),
 	};
 	capture.retryScheduled = receipt;
 	await capture.audit(receipt);

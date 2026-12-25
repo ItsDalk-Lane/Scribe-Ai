@@ -238,23 +238,24 @@ const timeline = (request: ModelRequest) => request.messages.flatMap((message) =
 for (const transport of [undefined, 'native-changes'] as const) {
 	void test(`历史工具回执：登记可折叠段不改变共享待办增量的位置，续聊与重启后的时间线和同一轮内一致（${transport ?? 'flat'}）`, async t => {
 		const { app } = await fixture(t);
-		// 三批各 4 次 TaskCreate，共 12 次：任务结束后是一段可折叠的回执，每批之后各有一条待办增量。
+		// 先通过真实搜索发现 TaskCreate，再发三批各 4 次 TaskCreate，共 12 次：每批之后各有一条待办增量。
+		const discover = reply('', [{ id: 'find-task-create', name: deferredSearchName, input: { query: 'TaskCreate' } }]);
 		const groups = Array.from({ length: 3 }, (_, batch) => reply('', Array.from({ length: 4 }, (_, index): ToolCall =>
 			({ id: `create-${batch}-${index}`, name: 'TaskCreate', input: { subject: `step-${batch * 4 + index}`, description: `part-${batch}-${index}` } }))));
-		const live = scripted([...groups, '完成。', '继续任务。'], { transport });
+		const live = scripted([discover, ...groups, '完成。', '继续任务。'], { transport });
 		const session = restart(app, { service: live.service });
 		t.after(() => session.sessions.dispose());
 		const id = await session.sessions.createConversation();
 		await ask(session.sessions, id, '分步创建任务');
 		const turn = await ask(session.sessions, id, '继续任务');
-		assert.equal(live.requests.length, 5);
-		const inTurn = timeline(live.requests[3]!);
+		assert.equal(live.requests.length, 6);
+		const inTurn = timeline(live.requests[4]!);
 		assert.equal(inTurn.filter((mark) => mark === 'TASK').length, 3, '同一轮内每批之后各有一条增量');
-		assert.deepEqual(inTurn.filter((mark) => mark === 'call' || mark === 'TASK'), ['call', 'TASK', 'call', 'TASK', 'call', 'TASK']);
+		assert.deepEqual(inTurn.filter((mark) => mark === 'call' || mark === 'TASK'), ['call', 'call', 'TASK', 'call', 'TASK', 'call', 'TASK']);
 		// 续聊：历史里的增量和同一轮内发出去的位置完全相同，没有挤到整段末尾。
-		assert.deepEqual(timeline(live.requests[4]!), inTurn, '续聊后的时间线与同一轮内一致');
-		assert.equal(foldedAt(live.requests[4]!), -1);
-		assertStablePrefix(live.requests[3]!, live.requests[4]!, '普通续聊');
+		assert.deepEqual(timeline(live.requests[5]!), inTurn, '续聊后的时间线与同一轮内一致');
+		assert.equal(foldedAt(live.requests[5]!), -1);
+		assertStablePrefix(live.requests[4]!, live.requests[5]!, '普通续聊');
 
 		// 重启与分叉同样。
 		const reopened = scripted(['好的。'], { transport });
@@ -262,7 +263,7 @@ for (const transport of [undefined, 'native-changes'] as const) {
 		t.after(() => after.sessions.dispose());
 		await ask(after.sessions, id, '再继续。');
 		assert.deepEqual(timeline(reopened.requests[0]!), inTurn, '重启后的时间线与同一轮内一致');
-		assertStablePrefix(live.requests[4]!, reopened.requests[0]!, '重启后续聊');
+		assertStablePrefix(live.requests[5]!, reopened.requests[0]!, '重启后续聊');
 		const branch = await session.sessions.forkConversation(id, turn.taskId);
 		const forked = scripted(['好的。'], { transport });
 		const fork = restart(app, { service: forked.service });
@@ -275,22 +276,23 @@ for (const transport of [undefined, 'native-changes'] as const) {
 void test('历史工具回执：真正折叠时按完整批次分段，每条摘要留在原位，共享待办的增量仍跟在它依据的那一批之后', async t => {
 	const { app, cwd } = await fixture(t);
 	await stock(cwd);
-	// 每批一次 TaskCreate 加三次返回大回执的 Glob：三批共 12 次，批与批之间各有一条待办增量。
+	// 先真实发现 TaskCreate，再发三批（每批一次 TaskCreate 加三次返回大回执的 Glob）：批与批之间各有一条待办增量。
+	const discover = reply('', [{ id: 'find-task-create', name: deferredSearchName, input: { query: 'TaskCreate' } }]);
 	const batch = (group: number): ToolCall[] => [
 		{ id: `create-${group}`, name: 'TaskCreate', input: { subject: `step-${group}`, description: `part-${group}` } },
 		...[0, 1, 2].map((index): ToolCall => ({ id: `glob-${group}-${index}`, name: 'Glob', input: { pattern: `d${group * 3 + index}/*.md` } })),
 	];
-	const live = scripted([reply('', batch(0)), reply('', batch(1)), reply('', batch(2)), '第一轮完成。', '继续任务。', '再继续。']);
+	const live = scripted([discover, reply('', batch(0)), reply('', batch(1)), reply('', batch(2)), '第一轮完成。', '继续任务。', '再继续。']);
 	live.service.contextLimits = () => ({ contextWindow: 48_000, maxTokens: 4_000 });
 	const session = restart(app, { service: live.service });
 	t.after(() => session.sessions.dispose());
 	const id = await session.sessions.createConversation();
 	await ask(session.sessions, id, '分步整理。');
 	// 同一轮内从不折叠当前任务的回执；每批之后的增量都在。
-	assert.equal(foldedAt(live.requests[3]!), -1);
-	assert.equal(timeline(live.requests[3]!).filter((mark) => mark === 'TASK').length, 3);
+	assert.equal(foldedAt(live.requests[4]!), -1);
+	assert.equal(timeline(live.requests[4]!).filter((mark) => mark === 'TASK').length, 3);
 	await ask(session.sessions, id, '继续任务。');
-	const request = live.requests[4]!;
+	const request = live.requests[5]!;
 	// 放不下了才折叠：三段各折成一条摘要，增量的相对位置不变，回执不再逐条发送。
 	assert.deepEqual(timeline(request), ['SUM', 'TASK', 'SUM', 'TASK', 'SUM', 'TASK'], '每条摘要后面跟着它依据的那一批的增量');
 	assert.equal(request.messages.filter(({ role }) => role === 'tool').length, 0);
@@ -298,6 +300,6 @@ void test('历史工具回执：真正折叠时按完整批次分段，每条摘
 	assert.doesNotMatch(text(request), /chapter-000/u, '被折叠的大回执不再发送');
 	// 之后保持折叠，且不再变化。
 	await ask(session.sessions, id, '再继续。');
-	assert.deepEqual(timeline(live.requests[5]!), timeline(request));
-	assertStablePrefix(request, live.requests[5]!, '折叠之后续聊');
+	assert.deepEqual(timeline(live.requests[6]!), timeline(request));
+	assertStablePrefix(request, live.requests[6]!, '折叠之后续聊');
 });

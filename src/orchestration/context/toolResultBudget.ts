@@ -1,6 +1,8 @@
 import { obsidianSearchToolName } from '../../tools/workspaceTools';
 import type { Message } from '../../types';
 import { deferredSearchName } from '../../tools/deferredTools';
+import { validateSearchResultShape } from '../memoryV2/toolContract';
+import type { MemoryV2SearchResult, MemoryV2DeepClaim } from '../memoryV2/toolTypes';
 
 const rereadable = new Set(['read', 'grep', 'glob']);
 const writeConfirmations = new Set(['write', 'edit', 'notebookedit', 'shelljobstop']);
@@ -98,12 +100,67 @@ function evidencePreview({ toolName, content, isError }: Message) {
 	} catch { return; }
 }
 
+
+const emptyMemoryResult = (status: MemoryV2SearchResult['status']): string => JSON.stringify({
+	status, items: [], analysis: null, excerpt: null, job: null,
+	gaps: status === 'stale' ? ['结果已失效'] : [], truncated: false, detail: null,
+});
+
+/** 记忆 V2 工具回执必须保持合法 JSON：按完整证据组（卡片及其分析结论）裁减，绝不截成普通省略文字。 */
+function memoryReceiptPreview(message: Message): { length: number; render: (extra: number) => string } | undefined {
+	const name = message.toolName;
+	if (name !== 'SearchMemory' && name !== 'WriteMemory') return undefined;
+	if (!message.content.startsWith('{')) return undefined;
+	let base: MemoryV2SearchResult;
+	try { base = JSON.parse(message.content) as MemoryV2SearchResult; } catch { return undefined; }
+	if (name === 'WriteMemory') return { length: 0, render: () => message.content };
+	if (!validateSearchResultShape(base)) {
+		return { length: 0, render: () => emptyMemoryResult('stale') };
+	}
+	if (base.status !== 'ok' || !base.items.length) return { length: 0, render: () => message.content };
+	const length = base.items.length;
+	return {
+		length,
+		render(keep: number) {
+			const count = Math.max(0, Math.min(length, keep));
+			if (count >= length) return message.content;
+			const items = base.items.slice(0, count);
+			const keptIds = new Set(items.map(item => item.id));
+			let analysis = base.analysis;
+			if (analysis) {
+				const selected = analysis.selected.filter(id => keptIds.has(id));
+				if (!selected.length) analysis = null;
+				else {
+					const keepClaims = (claims: MemoryV2DeepClaim[]) =>
+						claims.filter(claim => claim.ids.every(id => keptIds.has(id)));
+					analysis = {
+						...analysis, selected,
+						facts: keepClaims(analysis.facts),
+						inferences: keepClaims(analysis.inferences),
+					};
+					if (!analysis.facts.length && !analysis.inferences.length) analysis = null;
+				}
+			}
+			if (!items.length) return emptyMemoryResult('empty');
+			const result: MemoryV2SearchResult = {
+				status: 'ok', items, analysis,
+				excerpt: base.excerpt && items.some(item => item.refs.includes(base.excerpt!.ref)) ? base.excerpt : null,
+				job: null, gaps: base.gaps, truncated: true,
+				detail: base.detail,
+			};
+			return validateSearchResultShape(result) ? JSON.stringify(result) : emptyMemoryResult('stale');
+		},
+	};
+}
+
 /** 为同一条结果生成不同长度的预览，始终保留出处和已有的全文取回说明。 */
 export function toolResultPreview(message: Message, instruction = '', currentResult = false): { length: number; render: (extra: number) => string } {
 	// A compact native search receipt puts paths after the query and scope. A prefix can remove every hit.
 	if (currentResult && message.toolName === obsidianSearchToolName && !message.isError && message.content.length <= 512) {
 		return { length: 0, render: () => message.content };
 	}
+	const memoryReceipt = memoryReceiptPreview(message);
+	if (memoryReceipt) return memoryReceipt;
 	const directory = toolDirectoryPreview(message) ?? evidencePreview(message);
 	if (directory) return directory;
 	const { content, shellStatus, toolName } = message;

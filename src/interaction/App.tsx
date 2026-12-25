@@ -1,4 +1,7 @@
 import { Button } from '../ui/Button';
+import { Switch } from '../ui/Switch';
+import { selectUiText } from './uiLanguage';
+import { resolveMemoryRuntime } from '../orchestration/memoryV2/runtime';
 import { tr } from './locales/translate';
 import { guardModelConnection, queuedModelDestination } from '../orchestration/settings/modelConnection';
 import { ConversationWorkspace, workspaceItem } from './components/ConversationWorkspace';
@@ -17,6 +20,7 @@ import { fileAttachmentPath, fileAttachmentSources, imageAttachmentPath } from '
 import { isPdfAnalysisModelAvailable } from '../orchestration/settings/modelAvailability';
 import { fileParsingDestination, isFileParsingConfigured } from '../orchestration/settings/fileParsing';
 import { confirmHistoryAction } from './confirmHistoryAction';
+import { sensitiveFilePath } from '../filePrivacy';
 import { confirmAction } from './ConfirmModal';
 import { logScope } from '../communication/diagnostics';
 import { approvedPlanRequest, submittedPlan } from './chatPlan';
@@ -38,6 +42,7 @@ import type { InspectSubagent } from './components/SubagentsPanel';
 import { QuestionCard } from './components/QuestionCard';
 import { useQuestionRequest } from './useQuestionRequest';
 import { captureMemoryGrant, captureReading } from './retrievalUi';
+import { openMemoryV2WritePreview } from './memory/MemoryV2WritePreview';
 import TaskInput from './components/TaskInput';
 import { prepareSkillMentions, sliceSkillMentions } from './components/skillMentionText';
 import type { SkillDraft } from './components/skillMentionText';
@@ -51,7 +56,6 @@ import { useChatPaneLifecycle } from './useChatPaneLifecycle';
 import { useMessageQueue } from './useMessageQueue';
 import { useVisibleChatHistory } from './useVisibleChatHistory';
 import { imageLinkSource } from './composerImages';
-import { isImageFile } from '../tools/support/imageData';
 import { chooseSlashAgent, chooseSlashMcp, exportSlash, getSlashTargets, readOnlyMcpTargets, openScribeSettings, reviewChanges,
 	showSlashDiff, showSlashSummary, showSlashWarnings, slashNoteChanges } from './slashActions';
 import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashCommandAllowed, slashGoalActions } from './slashCommands';
@@ -90,6 +94,7 @@ interface EditDraft {
 }
 
 interface ComposerDraft extends SkillDraft {
+	memoryOptOut?: symbol;
 	target?: TaskTarget;
 	refs: NoteRef[];
 	quotes: string[];
@@ -102,6 +107,7 @@ function draftRequest(draft: ComposerDraft, conversationId: string, intent?: Tas
 	return {
 		conversationId,
 		instruction: draft.instruction,
+		...(draft.memoryOptOut ? { memoryV2Disabled: true as const } : {}),
 		...(draft.imageSourcePath && { imageSourcePath: draft.imageSourcePath }),
 		...(intent && { intent }),
 		...(intent === 'plan' && revisesPlanTaskId && { revisesPlanTaskId }),
@@ -115,7 +121,7 @@ function draftRequest(draft: ComposerDraft, conversationId: string, intent?: Tas
 }
 
 function vaultRefs(refs: NoteRef[]): NoteRef[] {
-	return refs.filter((ref) => !isAbsolute(ref.path) && !pdfAttachmentPath(ref) && !fileAttachmentPath(ref) && (ref.kind === 'folder' || !isImageFile(ref.path)));
+	return refs.filter((ref) => !isAbsolute(ref.path) && !pdfAttachmentPath(ref) && !fileAttachmentPath(ref) && !imageAttachmentPath(ref));
 }
 
 interface ChatPaneProps {
@@ -216,9 +222,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		?? services.communication.models.modelCapabilities?.(selectedModel.providerId, selectedModel.model).tools);
 	const availableMcp = dialog && selectedModel && modelTools !== false ? readOnlyMcpTargets(plugin) : [];
 	const [refs, setRefs] = useState<NoteRef[]>(() => {
-		const saved = vaultRefs(conversation.runs.at(-1)?.request.refs ?? []);
+		const saved = vaultRefs(conversation.runs.at(-1)?.request.refs ?? [])
+			.filter(ref => !noteDialog || !sensitiveFilePath(ref.path));
 		if (noteDialog?.attachNote) return [
-			{ path: noteDialog.path, kind: 'file' },
+			{ path: noteDialog.path, kind: 'file', editorText: true },
 			...saved.filter(({ path }) => path !== noteDialog.path && plugin.app.vault.getAbstractFileByPath(path)),
 		];
 		return initialDraft?.refs?.length ? [...initialDraft.refs] : saved;
@@ -248,6 +255,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}), [activity, conversationId, services]);
 	const [summaryPreview, setSummaryPreview] = useState<{ taskId: string; usage: AuxiliaryUsage }>();
 	const [instruction, setInstruction] = useState(initialDraft?.instruction ?? '');
+	// 单次选择属于这份草稿。正在提交时再次勾选的选择必须保留给下一条输入。
+	const [memoryOptOut, setMemoryOptOut] = useState<symbol>();
+	const v2Selected = resolveMemoryRuntime(services.settings) === 'v2';
+	const memorySwitchLabel = selectUiText(['Skip memory for this turn', '本轮不用记忆', '本輪不用記憶']);
 	const [skillMentions, setSkillMentions] = useState<SkillMention[]>(initialDraft?.skillMentions ?? []);
 	const [skillScope, setSkillScope] = useState(initialDraft?.skillScope);
 	const [target, setTarget] = useState<TaskTarget>();
@@ -397,7 +408,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const goal = useChatGoal({
 		app: services.app, store: services.orchestration.conversations, localState: services.localState, conversationId, isOpen: open,
 		canContinue: open && !location?.error && !busy && !loading && !managingHistory && !editing && !instruction.trim() && !target
-			&& !refs.some(({ path, kind }) => kind !== 'folder' && isImageFile(path))
+			&& !refs.some(imageAttachmentPath)
 			&& !queue.rows.length && !hasActiveAgents && !chatModel.saving && !chatModel.selecting && Boolean(chatModel.choice) && !composerMode,
 		start: (value) => perform(undefined, undefined, undefined, {
 			goal: value, request: { conversationId, instruction: value.objective, refs: value.refs ?? [], chatQuotes: value.chatQuotes,
@@ -523,6 +534,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (workspaceReadOnly || busy || active.current || navigating.current || getAgents().agents.some(subagentIsActive)) return;
 		if (editing?.taskId === taskId && editing.steerId === steer?.id) {
 			setInstruction(editing.original.instruction);
+			setMemoryOptOut(editing.original.memoryOptOut);
 			setSkillMentions(editing.original.skillMentions ?? []);
 			setSkillScope(editing.original.skillScope);
 			setTarget(editing.original.target);
@@ -532,8 +544,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		} else {
 			const request = history.find(({ state }) => state.taskId === taskId)?.request;
 			if (steer) {
-				setEditing({ taskId, steerId: steer.id, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
+				setEditing({ taskId, steerId: steer.id, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target, memoryOptOut } });
 				setInstruction(steer.instruction);
+				setMemoryOptOut(request?.memoryV2Disabled ? Symbol() : memoryOptOut);
 				setSkillMentions(steer.skillMentions ?? []);
 				setSkillScope(steer.skillScope ?? []);
 				setTarget(undefined);
@@ -541,8 +554,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				setQuotes(steer.quotes);
 			} else {
 				if (!request || request.selection || request.intent === 'review') return;
-				setEditing({ taskId, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target } });
+				setEditing({ taskId, original: editing?.original ?? { instruction, refs, quotes, skillMentions, skillScope, target, memoryOptOut } });
 				setInstruction(request.instruction);
+				setMemoryOptOut(request?.memoryV2Disabled ? Symbol() : memoryOptOut);
 				setSkillMentions(request.skillMentions ?? []);
 				setSkillScope(request.skillScope);
 				setTarget(request.target);
@@ -578,6 +592,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	}
 
 	function clearDraft(draft: ComposerDraft, keepVaultRefs = false) {
+		setMemoryOptOut(current => current === draft.memoryOptOut ? undefined : current);
 		setTarget((current) => current === draft.target ? undefined : current);
 		setInstruction((previous) => previous === draft.instruction || (previous === instruction && !previous.trim()) ? '' : previous);
 		setSkillMentions((previous) => previous === skillMentions || previous === draft.skillMentions ? [] : previous);
@@ -770,6 +785,9 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					if (!approvalAllowed(await requestParent(submission, { kind: 'retry' }, signal))) throw new Error(text.chatStopped);
 				},
 				confirmResume: async (preview, signal) => approvalAllowed(await requestParent(submission, { kind: 'send', preview }, signal)),
+				memoryWritePreview: (preview, actions) => {
+					if (actions) openMemoryV2WritePreview(plugin, preview, actions);
+				},
 			};
 			setExecution(displayed);
 			const edited = replaceFrom ? history.find(({ state }) => state.taskId === replaceFrom)?.request : undefined;
@@ -781,7 +799,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			if (dialog) request.conversationKind = 'dialog';
 			else if (draft) request.skillNotePaths ??= services.orchestration.skills.notePaths(draft.refs);
 			if (!resume && !queued && !command && draft) {
-				captureMemoryGrant(plugin, request, queuedModelDestination(choice, services.communication.models.modelConnection));
+				await captureMemoryGrant(plugin, request, queuedModelDestination(choice, services.communication.models.modelConnection));
 			}
 			if (noteDialog) {
 				await noteDialog.verify(request.refs, request.chatQuotes ?? []);
@@ -969,7 +987,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		if (location?.error || changingWorkspace.current || navigating.current) return false;
 		const imageSourcePath = imageLinkSource(services.app, value,
 			editing ? history.find(({ state }) => state.taskId === editing.taskId)?.request.imageSourcePath : undefined);
-		const draft: ComposerDraft = { instruction: value, refs, quotes, skillMentions: mentions, skillScope: scope, target, imageSourcePath,
+		const draft: ComposerDraft = { instruction: value, refs, quotes, memoryOptOut, skillMentions: mentions, skillScope: scope, target, imageSourcePath,
 			...(knowledgeLookup ? { knowledgeLookup } : {}) };
 		if (value.trim()) {
 			if (composerMode === 'goal') {
@@ -1031,7 +1049,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				if (dialog) request.conversationKind = 'dialog';
 				else if (genericWorkspace) request.workspace = location?.workspace;
 				else request.skillNotePaths = services.orchestration.skills.notePaths(refs);
-				captureMemoryGrant(plugin, request, destinations.destination, true);
+				await captureMemoryGrant(plugin, request, destinations.destination, true);
 				if (noteDialog) {
 					await noteDialog.verify(request.refs, request.chatQuotes ?? []);
 					await noteDialog.onSend();
@@ -1103,7 +1121,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		const { args, argsStart } = command;
 		const fromInput = inputText === instruction;
 		return {
-			instruction: args, refs, quotes, skillScope,
+			instruction: args, refs, quotes, skillScope, memoryOptOut,
 			imageSourcePath: imageLinkSource(services.app, args),
 			skillMentions: fromInput ? sliceSkillMentions({ instruction, skillMentions }, argsStart, argsStart + args.length) : [],
 		};
@@ -1288,6 +1306,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					draft.skillMentions = await prepareSkillMentions(draft, services.orchestration.skills, draft.skillScope);
 					if (!mounted.current || !visible.current || navigating.current || active.current) return false;
 					void perform(undefined, undefined, undefined, { request: draftRequest(draft, conversationId, 'plan') });
+					setMemoryOptOut(current => current === draft.memoryOptOut ? undefined : current);
 					setQuotes([]);
 					setRefs(vaultRefs(refs));
 				}
@@ -1434,8 +1453,10 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const activeDirectory = location?.workspace ?? conversation.workspace;
 	const currentWorkspace = activeDirectory?.mode === 'directory' ? workspaceItem(activeDirectory.path) : rootWorkspace;
 	useEffect(() => {
-		if (selected) plugin.setActiveChatWorkspace?.(currentWorkspace?.path);
-	}, [plugin, selected, currentWorkspace?.path]);
+		const activeWorkspace = selected && !dialog && location && !location.error ? location.workspace : undefined;
+		if (selected) plugin.setActiveChatWorkspace?.(currentWorkspace?.path, activeWorkspace);
+		plugin.setActiveChatConversation?.(selected ? conversationId : undefined, selected && dialog ? 'dialog' : undefined);
+	}, [plugin, selected, currentWorkspace?.path, conversationId, dialog, location]);
 	const groupRevision = activity.groupRevision();
 	const directoryPath = activeDirectory?.mode === 'directory' ? activeDirectory.path : undefined;
 	const { groups, workspaceItems, reservedPaths } = useMemo(() => {
@@ -1454,6 +1475,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		: [], [rootPath, services.localState, directoryPath, groupRevision]);
 	const workspaceGroups = currentWorkspace && onNewInWorkspace ? {
 		items: groups, rootName: rootWorkspace?.name, activePath: currentWorkspace.path, sessions, catalog: historyCatalog,
+		backupHistory: services.orchestration.conversations,
 		onNew: (path: string) => onNewInWorkspace(path, path === rootPath),
 	} : undefined;
 	const showRecents = selected && landing && !ensureIndex && !readingHistory;
@@ -1494,6 +1516,11 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			{noteVisible && <ChatConversationBody landing={landing} text={text} services={services} conversationId={conversationId}
 				shownExecution={background?.execution ?? shownExecution} liveRequest={background?.request ?? liveRequest} liveModel={background?.model ?? liveModel}
 				shownHistory={displayedHistory}
+				memorySettings={{
+					saveMemoryV2Options: (next, scope) => plugin.saveMemoryV2Options(next, scope),
+					openOriginalSearchSettings: () => plugin.openSettingsPage('chats'),
+					saveMemoryV2Runtime: runtime => plugin.saveMemoryV2Runtime(runtime),
+				}}
 				agentSnapshot={agentSnapshot} loading={loading} editing={editing}
 				automaticReview={!landing && active.current?.executionMode === 'auto-review'}
 				openAgent={openAgent} subagentNames={subagentNames} receivedSubmissions={receivedSubmissions}
@@ -1501,7 +1528,8 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				busy={busy} hasActiveAgents={hasActiveAgents} editTurn={editTurn} forkTurn={forkTurn} readOnly={workspaceReadOnly}
 				selected={selected} open={open} subagents={subagents} questionVisible={Boolean(displayedQuestion)}
 				executionMode={selected ? active.current?.executionMode ?? mode : mode} metrics={metrics}
-				openLinkedConversation={(link, taskId, role) => plugin.openLinkedConversation(link, taskId, role)} />}
+				openLinkedConversation={(link, taskId, role) => plugin.openLinkedConversation(link, taskId, role)}
+				dialog={dialog} chatWorkspace={location && !location.error ? location.workspace : undefined} />}
 			</InteractiveViewContext.Provider>
 			</ConversationLinks.Provider>
 			<ChatComposerStatus composerMode={composerMode} plan={plan} eligiblePlan={eligiblePlan} services={services}
@@ -1511,6 +1539,16 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 				askSideChat={askSideChat} goal={goal} readOnly={workspaceReadOnly} />
 			{displayedPrompt && !displayedQuestion && <SubagentRequests app={services.app} prompt={displayedPrompt} selected={selected} onInspect={openAgent}
 				executionMode={active.current?.executionMode ?? mode} />}
+			{v2Selected && !workspaceReadOnly && !displayedPrompt && !question.pending && composerMode !== 'goal'
+				&& <label className="scribe-memory-chat-feedback-row">
+					<Switch aria-label={memorySwitchLabel} checked={Boolean(memoryOptOut)}
+						title={selectUiText(['Applies to this message when sent, queued, or used to interrupt. Already sent requests cannot be recalled.',
+							'适用于这条消息的发送、排队和插话。已发出的请求无法撤回。',
+							'適用於這則訊息的傳送、排隊及插話。已傳送的請求無法撤回。'])}
+						disabled={loading || managingHistory || workspaceSelecting}
+						onCheckedChange={checked => setMemoryOptOut(checked ? Symbol() : undefined)} />
+					<small>{memorySwitchLabel}</small>
+				</label>}
 			{(!displayedPrompt || question.pending) && <TaskInput
 				inputRef={input} suspended={Boolean(question.pending)} visible={selected && open}
 				busy={busy}

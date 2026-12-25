@@ -1,0 +1,85 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix5Manual.test.ts src/orchestration/memoryV2/tests/s5Fix4Admission.test.ts src/orchestration/memoryV2/tests/s5Fix4Boundaries.test.ts
+✔ S5-FIX4-B 手工规则和跨会话召回 无对象相同 (82.609542ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 无对象相反 (43.207334ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 周报相同 (42.835333ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 周报相反 (54.97125ms)
+✔ S5-FIX4-B 无关手写规则不阻止独立偏好 (42.749042ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 今天 (30.543708ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 版次 (34.318ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 仅限一次 (22.442834ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 询问 (30.64725ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 假设 (34.748167ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 翻译 (24.175292ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 第三方 (27.871417ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 摘录 (25.67325ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 无依据行动 (26.077125ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 无依据条件 (30.048541ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 无依据对象 (29.707084ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 条件截短 (22.779416ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经历复用结果 (28.594625ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经历无结果 (27.902333ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 长期偏好 (32.663792ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 用户自述 (31.15975ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 实际工具 (28.332291ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 工具经验 (28.837291ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验正确条件 (27.089542ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验等回执错误条件 (22.699667ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 事实遗漏否定 (21.619708ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 自述变更动作 (25.368959ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 推测长期 (21.115333ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 未说明长期 (21.577875ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验虚构条件 (24.321875ms)
+✔ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 summary (30.364ms)
+✔ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 topic (32.783334ms)
+✔ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 duplicate (28.135875ms)
+✔ S5-FIX4-B 取代在同一事务写入自动来源标志，人工更改后受到保护 (153.724167ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 明示本轮 (26.012625ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 省略限定 (26.063291ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 注明日期 (35.977041ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 完整条件 (32.143583ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 转告 (25.95525ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 没有长期承诺 (31.613709ms)
+✔ S5-FIX4-E 同一已提交任务的两份成功回执不可归纳 method (59.682042ms)
+✔ S5-FIX4-E 同一已提交任务的两份成功回执不可归纳 pattern (53.534125ms)
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 全部 (73.524917ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 团队 (42.149417ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 时间 (40.909791ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 收件人 (45.411584ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 句中 (43.69775ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 其他对象 (49.238292ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示对象 (56.941041ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示条件 (44.025333ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文 (41.327458ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文明示对象 (40.140166ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 无关 (44.262417ms)
+ℹ {"statuses":["active","active"],"recalled":["other"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 对象只在条件 (34.597208ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件 (41.6495ms)
+ℹ {"statuses":["active","active"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件省略对象 (40.09875ms)
+ℹ {"statuses":["active","active"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 正文条件不同 (41.535584ms)
+ℹ {"statuses":["active","active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同范围重叠字词 (39.255291ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+ℹ tests 58
+ℹ suites 0
+ℹ pass 58
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1113.00025
+
+exit 0

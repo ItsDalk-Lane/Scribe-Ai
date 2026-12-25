@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
-import { open, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { constants, type Stats } from 'node:fs';
+import { lstat, open, readdir, rename, unlink, type FileHandle } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type { Message, ModelRequestSnapshot, ModelUsageEvent, ModelUsageKind } from '../../types';
 import { traceServiceAddress } from '../../communication/serviceAddress';
-import { hasFileErrorCode } from '../../tools/support/pathUtils';
+import { hasFileErrorCode, sameVersion } from '../../tools/support/pathUtils';
 import { ensureStoredDirectory, openStoredFile } from './jsonFile';
+import { serializeStoredFile } from './serializedFile';
 import type { ModelTraces, TraceConversation, TraceDetail, TraceList, TraceRequest, TraceSource, TraceStatus } from './modelTrace';
 import { usageMonthFile, usageRecord } from './usageLedger';
 
@@ -14,6 +15,12 @@ export const STANDALONE_TRACE_PREFIX = '__standalone__:';
 const monthFile = /^(\d{4})-(0[1-9]|1[0-2])\.jsonl$/u;
 const appendFlags = constants.O_RDWR | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const maxTextChars = 32_768;
+const day = 86_400_000;
+
+function metadataOnly(row: StoredStandaloneTrace): StoredStandaloneTrace {
+	const { system: _system, outputText: _outputText, error: _error, ...rest } = row;
+	return { ...rest, baseUrl: traceServiceAddress(row.baseUrl), address: traceServiceAddress(row.address), messages: [] };
+}
 
 export interface StandaloneTraceInput {
 	at: number;
@@ -37,6 +44,8 @@ export interface StandaloneTraceInput {
 
 interface StoredStandaloneTrace {
 	id: string;
+	/** 只在读取时附加。切换时区后，同一时间戳折算出的本地月份可能不同。 */
+	fileMonth?: string;
 	at: number;
 	endedAt: number;
 	providerId: string;
@@ -92,7 +101,7 @@ function isStoredRecord(value: unknown): value is StoredStandaloneTrace {
 
 function toTraceRequest(row: StoredStandaloneTrace): TraceRequest {
 	return {
-		key: row.id,
+		key: (row.fileMonth ?? usageMonthFile(row.endedAt).slice(0, 7)) + ':' + row.id,
 		identity: `standalone:${row.id}`,
 		providerId: row.providerId,
 		model: row.model,
@@ -147,7 +156,7 @@ function toTraceDetail(row: StoredStandaloneTrace): TraceDetail {
 	};
 }
 
-async function readMonthFile(filePath: string, signal: AbortSignal): Promise<{ records: StoredStandaloneTrace[]; unreadable: number }> {
+async function readMonthFile(filePath: string, signal: AbortSignal, key?: string, source?: TraceSource): Promise<{ records: StoredStandaloneTrace[]; unreadable: number }> {
 	signal.throwIfAborted();
 	let opened: Awaited<ReturnType<typeof openStoredFile>>;
 	try {
@@ -157,15 +166,18 @@ async function readMonthFile(filePath: string, signal: AbortSignal): Promise<{ r
 		throw error;
 	}
 	try {
-		const raw = await opened.file.readFile('utf8');
 		const records: StoredStandaloneTrace[] = [];
+		const fileMonth = basename(filePath, '.jsonl');
 		let unreadable = 0;
-		for (const line of raw.split('\n')) {
+		for await (const line of opened.file.readLines({ autoClose: false })) {
+			signal.throwIfAborted();
 			if (!line.trim()) continue;
 			try {
 				const parsed = JSON.parse(line) as unknown;
-				if (isStoredRecord(parsed)) records.push(parsed);
-				else unreadable++;
+				if (!isStoredRecord(parsed)) { unreadable++; continue; }
+				if (source && parsed.source !== source || key && parsed.id !== key) continue;
+				records.push({ ...(source ? parsed : metadataOnly(parsed)), fileMonth });
+				if (key) break;
 			} catch {
 				unreadable++;
 			}
@@ -176,37 +188,116 @@ async function readMonthFile(filePath: string, signal: AbortSignal): Promise<{ r
 	}
 }
 
+async function months(directory: string) {
+	try {
+		if (!(await lstat(directory)).isDirectory()) throw new Error('独立轨迹目录无效。');
+		return (await readdir(directory)).filter(name => monthFile.test(name)).sort();
+	} catch (error) {
+		if (hasFileErrorCode(error, 'ENOENT')) return [];
+		throw error;
+	}
+}
+
+/** 仅替换独立轨迹的月文件。保留用量、调用状态和无法识别的行，后者单独提示。 */
+async function scrubMonth(path: string, cutoff: number, current: () => boolean) {
+	const { file, stat } = await openStoredFile(path);
+	const temporary = join(dirname(path), '.scrub-' + randomUUID() + '.tmp');
+	// 先查找第一条到期正文。只含元数据或全未到期的月文件无需复制到临时文件。
+	async function scan(output?: FileHandle) {
+		let changed = 0, unreadable = 0, next = Infinity, buffer = '';
+		for await (const line of file.readLines({ start: 0, autoClose: false })) {
+			if (!current()) throw new Error('保留设置已改变。');
+			let text = line;
+			if (line.trim()) {
+				let parsed: unknown;
+				try { parsed = JSON.parse(line) as unknown; } catch { /* 保留无法识别的行。 */ }
+				if (!isStoredRecord(parsed)) unreadable++;
+				else if (parsed.endedAt <= cutoff || parsed.source === 'knowledge') {
+					const stripped = metadataOnly(parsed);
+					if (parsed.system !== undefined || parsed.outputText !== undefined || parsed.error !== undefined
+						|| parsed.messages.length || parsed.baseUrl !== stripped.baseUrl || parsed.address !== stripped.address) {
+						changed++;
+						if (!output) break;
+						text = JSON.stringify(stripped);
+					}
+				} else next = Math.min(next, parsed.endedAt);
+			}
+			if (!output) continue;
+			buffer += text + '\n';
+			if (buffer.length >= 65_536) { await output.writeFile(buffer); buffer = ''; }
+		}
+		if (output && buffer) await output.writeFile(buffer);
+		return { changed, unreadable, next };
+	}
+	let result: Awaited<ReturnType<typeof scan>>;
+	let created = false;
+	try {
+		try {
+			result = await scan();
+			if (result.changed) {
+				const output = await open(temporary, 'wx', 0o600);
+				created = true;
+				try {
+					result = await scan(output);
+					await output.sync();
+				} finally { await output.close(); }
+			}
+		} finally { await file.close(); }
+		if (!sameVersion(await lstat(path), stat) || !current()) throw new Error('独立轨迹在清理期间发生变化。');
+		if (result.changed) await rename(temporary, path);
+		return result;
+	} finally { if (created) await unlink(temporary).catch(() => {}); }
+}
+
 export interface StandaloneTraceStore {
 	record(entry: StandaloneTraceInput): Promise<void>;
+	sweep(current?: () => boolean): Promise<number>;
+	clearContent(): Promise<number>;
 	traces: ModelTraces;
 }
 
 /** 独立保存非对话模型请求（快捷操作、批注生成、行内补全、独立摘要等）的轻量调用轨迹，按月分文件追加。 */
-export function openStandaloneTraces(directory: string): StandaloneTraceStore {
-	let queue: Promise<void> = Promise.resolve();
-	const enqueue = (task: () => Promise<void>) => {
-		const run = queue.then(task, task);
-		queue = run.catch(() => {});
-		return run;
-	};
-
-	const loadAll = async (signal: AbortSignal): Promise<{ records: StoredStandaloneTrace[]; unreadable: number }> => {
-		signal.throwIfAborted();
-		let names: string[];
+export function openStandaloneTraces(directory: string, retention = () => 0, now = Date.now): StandaloneTraceStore {
+	const listeners = new Set<() => void>();
+	const checked = new Map<string, { stat: Stats; next: number }>();
+	const expired = (endedAt: number) => retention() > 0 && endedAt <= now() - retention() * day;
+	const scrub = (manual: boolean, active = () => true) => serializeStoredFile(directory, async () => {
+		const days = retention();
+		if (!manual && days <= 0) return 0;
+		const current = () => active() && (manual || days === retention());
+		const cutoff = manual ? Infinity : now() - days * day;
+		let changed = 0, unreadable = 0;
 		try {
-			names = (await readdir(directory)).filter(name => monthFile.test(name)).sort();
-		} catch (error) {
-			if (hasFileErrorCode(error, 'ENOENT')) return { records: [], unreadable: 0 };
-			throw error;
+			for (const name of await months(directory)) {
+				if (!current()) break;
+				const path = join(directory, name);
+				const previous = checked.get(name);
+				if (!manual && previous && previous.next > cutoff && sameVersion(await lstat(path), previous.stat)) continue;
+				const result = await scrubMonth(path, cutoff, current);
+				changed += result.changed;
+				unreadable += result.unreadable;
+				if (!result.unreadable) checked.set(name, { stat: await lstat(path), next: result.next });
+			}
+			if (unreadable) throw new Error('部分独立轨迹无法识别，已保留原行。');
+			return changed;
+		} finally {
+			if (changed || manual) for (const listener of listeners) listener();
 		}
+	});
+
+	const loadAll = async (signal: AbortSignal, key?: string, source?: TraceSource): Promise<{ records: StoredStandaloneTrace[]; unreadable: number }> => {
+		signal.throwIfAborted();
+		const target = key && /^(\d{4}-(?:0[1-9]|1[0-2])):(.+)$/u.exec(key);
+		const names = target ? [target[1] + '.jsonl'] : await months(directory);
 		const records: StoredStandaloneTrace[] = [];
 		let unreadable = 0;
 		for (const name of names) {
 			signal.throwIfAborted();
 			try {
-				const part = await readMonthFile(join(directory, name), signal);
-				records.push(...part.records);
+				const part = await readMonthFile(join(directory, name), signal, target ? target[2] : key, source);
+				for (const row of part.records) records.push(row);
 				unreadable += part.unreadable;
+				if (key && records.length) break;
 			} catch {
 				signal.throwIfAborted();
 				unreadable++;
@@ -217,10 +308,12 @@ export function openStandaloneTraces(directory: string): StandaloneTraceStore {
 	};
 
 	return {
+		sweep: current => scrub(false, current),
+		clearContent: () => scrub(true),
 		record(entry) {
 			const usage = usageRecord({ at: entry.endedAt, providerId: entry.providerId, model: entry.model, kind: entry.kind, receipt: entry.receipt });
 			// 知识库与带本地证据的请求可能含原文或提炼摘要，只留元数据，地址同时去掉凭证参数，不写正文与输出。
-			const redact = entry.redactContent === true || entry.kind === 'knowledge';
+			const redact = retention() === 0 || expired(entry.endedAt) || entry.redactContent === true || entry.kind === 'knowledge';
 			const stored: StoredStandaloneTrace = {
 				id: randomUUID(),
 				at: entry.at,
@@ -245,20 +338,24 @@ export function openStandaloneTraces(directory: string): StandaloneTraceStore {
 					...(entry.error && { error: clipText(entry.error) }),
 				}),
 			};
-			return enqueue(async () => {
+			return serializeStoredFile(directory, async () => {
 				await ensureStoredDirectory(directory);
 				const filePath = join(directory, usageMonthFile(stored.endedAt));
 				const handle = await open(filePath, appendFlags, 0o600);
 				try {
 					const stat = await handle.stat();
 					if (!stat.isFile() || stat.nlink !== 1) throw new Error('Scribe Ai 的数据文件无效。');
-					await handle.writeFile(JSON.stringify(stored) + '\n', 'utf8');
+					await handle.writeFile(JSON.stringify(retention() === 0 || expired(stored.endedAt) ? metadataOnly(stored) : stored) + '\n', 'utf8');
 				} finally {
 					await handle.close();
 				}
 			});
 		},
 		traces: {
+			onContentChange(listener) {
+				listeners.add(listener);
+				return () => { listeners.delete(listener); };
+			},
 			async list(signal) {
 				const { records, unreadable } = await loadAll(signal);
 				const groups = new Map<TraceSource, StoredStandaloneTrace[]>();
@@ -281,10 +378,8 @@ export function openStandaloneTraces(directory: string): StandaloneTraceStore {
 			async read(id, key, signal) {
 				const source = standaloneSessionSource(id);
 				if (!source) return [];
-				const { records } = await loadAll(signal);
-				return records
-					.filter(item => item.source === source && (key === undefined || item.id === key))
-					.map(toTraceDetail);
+				const { records } = await loadAll(signal, key, source);
+				return records.map(row => toTraceDetail(expired(row.endedAt) || row.source === 'knowledge' ? metadataOnly(row) : row));
 			},
 		},
 	};
@@ -295,6 +390,7 @@ export function mergeModelTraces(primary: ModelTraces | undefined, secondary: Mo
 	if (!primary) return secondary;
 	if (!secondary) return primary;
 	return {
+		onContentChange: secondary.onContentChange?.bind(secondary),
 		async list(signal, showCached) {
 			let primaryList: TraceList = { sessions: [], unreadable: 0 };
 			let secondaryList: TraceList = { sessions: [], unreadable: 0 };

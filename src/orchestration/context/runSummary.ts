@@ -1,14 +1,19 @@
+import { historicalMemoryReceipt, withoutAutomaticMemory } from './memoryHistory';
 import { boundedHandoff, excerpt } from './historySummary';
 import { readEvidence } from './toolResultBudget';
 import { isSkillReadResult } from '../../tools/skillTools';
+import { isMemoryToolCall } from '../memoryV2/sanitize';
 import type { Message, RunContext, RunSummary, ToolCall } from '../../types';
 
-const opaque = new Set(['MemoryRead', 'MemorySearch', 'HistorySearch', 'SearchChatHistory', 'SearchLocal', 'SearchMemory', 'search_tools', 'search_mcp_tools']);
+const opaque = new Set(['MemorySave', 'MemoryRead', 'MemorySearch', 'HistorySearch', 'SearchChatHistory', 'SearchLocal', 'SearchMemory', 'WriteMemory', 'search_tools', 'search_mcp_tools']);
 const writes = new Set(['Write', 'Edit', 'NotebookEdit', 'Delete', 'DeleteFile', 'Bash', 'PowerShell', 'TaskCreate', 'TaskUpdate']);
 
 function materialLine(message: Message, call?: ToolCall): string {
-	if (isSkillReadResult(message.toolName) || opaque.has(message.toolName ?? '') || message.subagentActivity
-		|| message.incomplete || message.progressUpdate || message.local || message.role === 'system') return '';
+	if (isSkillReadResult(message.toolName) || opaque.has(message.toolName ?? '')
+		|| (message.toolName && isMemoryToolCall({ name: message.toolName }))
+		|| (call && isMemoryToolCall(call)) || message.subagentActivity
+		|| message.incomplete || message.progressUpdate || message.local || message.role === 'system'
+		|| historicalMemoryReceipt(message) || !withoutAutomaticMemory(message)) return '';
 	if (message.role !== 'tool') return message.content.trim()
 		? (message.role === 'user' ? 'User message: ' : 'Assistant record: ') + excerpt(message.content, 280) : '';
 	const outcome = message.skipped ? 'not executed' : message.isError ? 'failed' : message.isError === false ? 'completed' : 'unverified';

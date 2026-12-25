@@ -1,3 +1,4 @@
+import { memoryV2ReceiptMarker } from '../orchestration/memoryV2/receiptMarker';
 import { askUserQuestionName } from '../tools/askUserQuestion';
 import { flushToolWindow, restoreToolWindowHost, type ToolWindowHost } from '../tools/toolWindow';
 import { flushDeliveries } from '../orchestration/context/contextDelivery';
@@ -5,6 +6,7 @@ import { realpath } from 'node:fs/promises';
 import { clearProgramEvidence } from '../tools/programmaticRead';
 import { clearNoteEvidence } from '../tools/noteEvidence';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
+import { deferredInvokeName, isDeferredTool } from '../tools/deferredTools';
 import { relative, resolve } from 'node:path';
 import { taskMessage } from '../orchestration/context/contextBuilder';
 import { directoryWriteGuard } from '../orchestration/context/promptContext';
@@ -63,8 +65,10 @@ function canPauseBeforeReceipt(result: ToolResult) {
 }
 
 function toolResultMessage(call: ToolCall, result: ToolResult, skipped?: boolean, activeMs?: number): Message {
+	// 运行中会话也仅保留引用。只有当前请求核对版本、接收方和授权后才投影正文。
+	const ref = result.memoryV2Receipt;
 	return {
-		role: 'tool', content: result.content, toolCallId: call.id,
+		role: 'tool', content: ref ? memoryV2ReceiptMarker(ref.tool, ref.token) : result.content, toolCallId: call.id,
 		toolName: call.name, isError: result.isError, skipped: skipped || undefined,
 		toolDurationMs: result.durationMs,
 		...(activeMs !== undefined && { toolActiveMs: activeMs }),
@@ -80,6 +84,7 @@ function toolResultMessage(call: ToolCall, result: ToolResult, skipped?: boolean
 		...(result.imageRefs?.length && !skipped && !result.isError && { imageRefs: result.imageRefs }),
 		...(result.generatedMedia?.length && !skipped && !result.isError && { generatedMedia: result.generatedMedia }),
 		...(result.generatedVideoJobId && !skipped && { generatedVideoJobId: result.generatedVideoJobId }),
+		...(result.memoryV2Receipt && { memoryV2Receipt: result.memoryV2Receipt }),
 	};
 }
 
@@ -527,6 +532,13 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 								// 上下文组装按实时授权计算结果；工具执行沿用同一份结果，避免复制请求上下文后丢失。
 								requestContext.memoryAuthorized = turnRequestContext.memoryAuthorized;
 								ctx.memoryAuthorized = turnRequestContext.memoryAuthorized;
+								requestContext.memoryV2Access = turnRequestContext.memoryV2Access;
+								ctx.memoryV2Access = turnRequestContext.memoryV2Access;
+								// 工具执行与本次最终声明/合法发现共用同一允许集合，禁止在复制后的上下文里丢失。
+								requestContext.toolAllowList = turnRequestContext.toolAllowList;
+								ctx.toolAllowList = turnRequestContext.toolAllowList;
+								requestContext.channelTargetAllowList = turnRequestContext.channelTargetAllowList;
+								ctx.channelTargetAllowList = turnRequestContext.channelTargetAllowList;
 								break;
 							} catch (error) {
 							// 只在模型请求尚未发出时移除插话并继续原任务。
@@ -677,7 +689,14 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 								if (task.request.workspace?.mode === 'directory' && call.name === obsidianSearchToolName) {
 									return 'This capability is unavailable in directory workspace mode.';
 								}
-								return 'This tool was not offered in the current request and was not executed. Deliver within the current scope, or use the provided tool-search entry if another capability is genuinely needed.';
+								if (call.name === deferredInvokeName && call.input && typeof call.input === 'object' && !Array.isArray(call.input)) {
+									const targetName = (call.input as { name?: unknown }).name;
+									if (typeof targetName === 'string' && !isDeferredTool(targetName) && !targetName.startsWith('mcp__')
+										&& response.offeredTools.has(targetName)) {
+										return `Tool not authorized: call_tool was not offered in the current request and was not executed. Call ${targetName} directly by name, without call_tool. No further search needed.`;
+									}
+								}
+								return 'Tool not authorized: this tool is unavailable or was not offered in the current request and was not executed. Deliver within the current scope, or use the provided tool-search entry if another capability is genuinely needed.';
 							}
 							if (firstWebSearch && call.id !== firstWebSearch.id) {
 								return 'Dialog mode executes only one web_search in the first batch. Review its result first and answer directly if evidence is sufficient.';
@@ -765,6 +784,13 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				// 最后一拍没写成的窗口与已交付上下文在这里补写，必须早于本轮的结束记录。
 				await flushToolWindow(toolWindow);
 				await flushDeliveries(ctx.delivered);
+				if (ctx.delivered?.unconfirmed && state.deliveryUnconfirmed !== true) {
+					try {
+						await update({ deliveryUnconfirmed: true });
+					} catch {
+						state = { ...state, deliveryUnconfirmed: true };
+					}
+				}
 			}
 			return state;
 		},

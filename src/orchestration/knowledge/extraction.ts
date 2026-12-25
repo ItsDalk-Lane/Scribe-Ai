@@ -96,7 +96,7 @@ export const rerankResponseSchema = object({ ranking: array({ type: 'integer' })
 export const batchExtractionResponseSchema = object({
 	results: array(object({
 		id: { type: 'string' },
-		...(extractionResponseSchema.properties as Record<string, unknown>),
+		...extractionResponseSchema.properties,
 	})),
 });
 

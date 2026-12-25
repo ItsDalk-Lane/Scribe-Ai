@@ -92,7 +92,7 @@ void test('常驻记忆置顶优先、严格总预算硬上限、经验不能置
 	assert.ok(host.files.get(parsed.path)?.includes('pinned: true'));
 });
 
-void test('整轮所有临时 memories 伪消息共用经验总预算并与实际可用上下文取较小值', async (t) => {
+void test('旧临时提醒在提问和插话中均不再占用预算，派发不记录旧反馈', async (t) => {
 	const host = memoryDrive();
 	const conversations = await makeConversations(t);
 	const settings = normalizeMemorySettings({
@@ -132,12 +132,13 @@ void test('整轮所有临时 memories 伪消息共用经验总预算并与实�
 	const request = await createContextBuilder({ all: () => [], find: () => undefined }).build(ctx, [user, steer], 100_000);
 	const synthetic = request.messages.filter(message => message.role === 'user'
 		&& message.promptSections?.some(section => section.nested?.some(child => child.tag === 'memories')));
-	assert.ok(synthetic.length >= 1);
+	assert.equal(synthetic.length, 0);
 	const bytes = synthetic.reduce((sum, message) => sum + 32 + Buffer.byteLength(JSON.stringify({ role: 'user', content: promptText(message) })), 0);
-	assert.ok(bytes <= 600, `两个提醒合计不得超过 300 Token（600 字节估算），实际 ${bytes}`);
+	assert.equal(bytes, 0);
+	assert.ok(request.messages.includes(steer));
 	await request.onDispatch?.('https://example.org/v1', 0);
 	const recallFeedback = service.recallFeedback?.('conv-current') ?? [];
-	assert.ok(recallFeedback.length > 0 && recallFeedback.every(group => group.entries.every(entry => typeof entry.id === 'string' && Number.isInteger(entry.version))), '请求实际派发后只记录采用的编号与版本');
+	assert.deepEqual(recallFeedback, []);
 	await service.pruneVectors();
 	run.dispose();
 	service.dispose();

@@ -1,11 +1,16 @@
 import { EditorState, Prec, StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { editorInfoField } from 'obsidian';
+import { language } from '@codemirror/language';
+import { editorInfoField, type App } from 'obsidian';
+import { sensitiveFilePath } from '../filePrivacy';
+import { textFormat } from '../textFormat';
+import { editorFile } from './nativeEditor';
 import type { CompletionService } from '../orchestration/completion/pipeline';
 import type { CompletionSettings } from '../orchestration/completion/settings';
 import { keyBinding, triggerAction } from '../orchestration/completion/trigger';
 
 interface Ghost {
+	path?: string;
 	text: string;
 	pos: number;
 	doc: Text;
@@ -34,12 +39,18 @@ class GhostWidget extends WidgetType {
 }
 
 /** 手动与自动触发共用请求和建议状态。 */
-export function completionExtension(service: CompletionService, read: () => CompletionSettings): Extension {
+export function completionExtension(service: CompletionService, read: () => CompletionSettings, app?: App): Extension {
+	const source = (view: EditorView) => app ? editorFile(view, app) : view.state.field(editorInfoField, false)?.file;
+	const allowed = (view: EditorView) => {
+		const file = source(view);
+		return file ? !sensitiveFilePath(file.path) : !app;
+	};
 	const ghostField = StateField.define<Ghost | null>({
 		create: () => null,
 		// 文档或光标一变就自行清除：更新过程中不能再派发事务。
 		update(value, transaction) {
 			if (transaction.docChanged || transaction.selection) return null;
+			if (value && transaction.state.field(editorInfoField, false)?.file !== transaction.startState.field(editorInfoField, false)?.file) return null;
 			for (const effect of transaction.effects) {
 				if (effect.is(setGhost)) return effect.value.doc === transaction.newDoc ? effect.value : null;
 				if (effect.is(clearGhost)) return null;
@@ -76,7 +87,7 @@ export function completionExtension(service: CompletionService, read: () => Comp
 			this.timer = this.view.dom.ownerDocument.defaultView?.setTimeout(() => {
 				this.timer = undefined;
 				const view = this.view;
-				if (!(read().autoTrigger && view.hasFocus && editable(view) && view.state.selection.main.empty)) return;
+				if (!(read().autoTrigger && view.hasFocus && allowed(view) && editable(view) && view.state.selection.main.empty)) return;
 				if (view.compositionStarted) {
 					this.waitingForComposition = true;
 					return;
@@ -110,8 +121,9 @@ export function completionExtension(service: CompletionService, read: () => Comp
 				this.version++;
 				this.stop();
 				const { enabled, autoTrigger } = read();
-				if (enabled && autoTrigger && this.view.hasFocus) this.schedule();
-			} else if (update.selectionSet || (update.focusChanged && !this.view.hasFocus)) {
+				if (enabled && autoTrigger && this.view.hasFocus && allowed(this.view)) this.schedule();
+			} else if (update.selectionSet || (update.focusChanged && !this.view.hasFocus)
+				|| update.startState.field(editorInfoField, false)?.file !== update.state.field(editorInfoField, false)?.file) {
 				this.stop();
 			}
 		}
@@ -119,16 +131,20 @@ export function completionExtension(service: CompletionService, read: () => Comp
 		async request(automatic = false): Promise<void> {
 			this.stop();
 			const view = this.view;
+			if (!allowed(view)) return;
+			const file = source(view);
+			const path = file?.path;
+			const format = file ? textFormat(file.name, view.state.facet(language)?.name) : undefined;
 			const doc = view.state.doc;
 			const cursor = view.state.selection.main.head;
 			const input = {
 				doc: doc.toString(), cursor, docVersion: this.version, automatic,
-				// 只有开启标题上下文时才需要笔记名。
-				title: read().includeHeadingContext ? view.state.field(editorInfoField, false)?.file?.basename : undefined,
+				format,
+				title: read().includeHeadingContext && format?.kind === 'markdown' ? file?.basename : undefined,
 			};
 			const epoch = this.epoch;
 			const controller = this.controller = new AbortController();
-			view.dispatch({ effects: setGhost.of({ text: '…', pos: cursor, doc, loading: true }) });
+			view.dispatch({ effects: setGhost.of({ text: '…', pos: cursor, doc, path, loading: true }) });
 			const result = await service.request(input, controller.signal, () => ({
 				doc: view.state.doc === doc ? input.doc : view.state.doc.toString(),
 				cursor: view.state.selection.main.head, docVersion: this.version,
@@ -136,8 +152,8 @@ export function completionExtension(service: CompletionService, read: () => Comp
 			// 期间有过任何编辑或取消，这次结果就不再落地。
 			if (epoch !== this.epoch || this.controller !== controller) return;
 			this.controller = undefined;
-			view.dispatch({ effects: result.ok && result.text
-				? setGhost.of({ text: result.text, pos: cursor, doc })
+			view.dispatch({ effects: source(view) === file && file?.path === path && result.ok && result.text
+				? setGhost.of({ text: result.text, pos: cursor, doc, path })
 				: clearGhost.of(undefined) });
 		}
 
@@ -158,6 +174,10 @@ export function completionExtension(service: CompletionService, read: () => Comp
 				const { triggerKey } = read();
 				if (!escape && key !== triggerKey) return false;
 				const ghost = view.state.field(ghostField, false);
+				if (!escape && (!allowed(view) || (ghost && ghost.path !== source(view)?.path))) {
+					instance.cancel();
+					return false;
+				}
 				const action = triggerAction({
 					key, triggerKey, escape, repeating: event.repeat,
 					ghost: ghost ? (ghost.loading ? 'loading' : 'ready') : 'none',

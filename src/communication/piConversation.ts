@@ -1,6 +1,7 @@
 import type { AssistantMessage, AssistantMessageEvent } from '@earendil-works/pi-ai';
 import type { AssistantBlock, AssistantRecord, ModelStreamEvent, StopReason } from '../modelConversation';
 import { promptText } from '../orchestration/context/promptXml';
+import { isSensitiveStreamToolName } from '../orchestration/memoryV2/sanitize';
 
 type PiBlock = AssistantMessage['content'][number];
 
@@ -86,8 +87,13 @@ export function modelStreamEvent(event: AssistantMessageEvent): ModelStreamEvent
 		}
 		case 'text_start':
 		case 'toolcall_start': return { type: event.type, contentIndex: event.contentIndex };
-		case 'text_delta':
-		case 'toolcall_delta': return { type: event.type, contentIndex: event.contentIndex, delta: event.delta };
+		case 'text_delta': return { type: event.type, contentIndex: event.contentIndex, delta: event.delta };
+		case 'toolcall_delta': {
+			// 记忆工具（含旧式名）与 call_tool 通道的原始参数分片须待块结束统一脱敏后才落盘，避免在流日志中残留敏感正文。
+			const block = event.partial.content[event.contentIndex];
+			if (block?.type !== 'toolCall' || !block.name || isSensitiveStreamToolName(block.name)) return;
+			return { type: event.type, contentIndex: event.contentIndex, delta: event.delta };
+		}
 		case 'text_end': return { type: event.type, contentIndex: event.contentIndex, content: event.content };
 		case 'toolcall_end': return { type: event.type, contentIndex: event.contentIndex,
 			call: { id: event.toolCall.id, name: event.toolCall.name, input: event.toolCall.arguments } };

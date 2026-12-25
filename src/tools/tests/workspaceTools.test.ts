@@ -138,6 +138,31 @@ void test('Node 轻应用的上游查询沿用 MCP 审批，拒绝后不发送�
 	assert.match(result.content, /"receipt":"UP-73".*"line":1,"quote":"notes"/u);
 	assert.deepEqual(approvals, ['mcp', 'mcp', 'view']);
 	assert.equal(upstreamCalls, 1);
+
+	// 上游已经完成。用户随后拒绝保存视图时，仍能从独立的审批和审计记录核对这一事实。
+	const decisions: string[] = [];
+	const audits: unknown[] = [];
+	let viewPath = '';
+	const declined = await layer.executor.execute(call, { ...ctx, app, mcpRun, skillRun,
+		async approve(preview) {
+			if (preview.kind === 'mcp') return true;
+			viewPath = preview.target;
+			return false;
+		},
+		async recordApproval(row) {
+			if (row.phase === 'decision' && row.toolName === upstream.name) decisions.push(row.approvalId);
+		},
+		async recordAudit(row) {
+			if (row.kind === 'tool' && row.tool === upstream.name) audits.push([row.phase, row.approvalId, row.ok]);
+		},
+	});
+	assert.equal(declined.isError, true);
+	assert.equal(upstreamCalls, 2);
+	assert.ok(viewPath);
+	await assert.rejects(readFile(join(cwd, viewPath)), { code: 'ENOENT' });
+	assert.equal(decisions.length, 1);
+	assert.notEqual(declined.approvalId, decisions[0]);
+	assert.deepEqual(audits, [['start', decisions[0], undefined], ['end', decisions[0], true]]);
 });
 
 async function fixture(t: TestContext) {

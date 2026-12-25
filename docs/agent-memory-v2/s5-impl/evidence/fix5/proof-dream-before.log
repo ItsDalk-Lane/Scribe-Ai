@@ -1,0 +1,59 @@
+✔ S5-FIX5-E 两个独立任务实际整理 示例文字并非证据 method (77.756541ms)
+✖ S5-FIX5-E 两个独立任务实际整理 示例文字并非证据 pattern (47.82975ms)
+✔ S5-FIX5-E 两个独立任务实际整理 前置条件并非结果 method (43.492292ms)
+✔ S5-FIX5-E 两个独立任务实际整理 前置条件并非结果 pattern (40.395042ms)
+✔ S5-FIX5-E 两个独立任务实际整理 正式归档样例 method (42.03825ms)
+✔ S5-FIX5-E 两个独立任务实际整理 正式归档样例 pattern (40.169708ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个未完成 method (40.239417ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个未完成 pattern (41.997542ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个尚需完成 method (40.143333ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个尚需完成 pattern (41.072042ms)
+✔ S5-FIX5-E 两个独立任务实际整理 一正一反 method (42.950708ms)
+✔ S5-FIX5-E 两个独立任务实际整理 一正一反 pattern (39.015458ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询只证明现状 method (40.263333ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询只证明现状 pattern (43.408875ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询动作本身 method (37.784667ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询动作本身 pattern (41.535583ms)
+✔ S5-FIX5-E 两个独立任务实际整理 只证明已完成检查 method (40.82275ms)
+✔ S5-FIX5-E 两个独立任务实际整理 只证明已完成检查 pattern (43.374417ms)
+✔ S5-FIX5-E 两个独立任务实际整理 真实业务动作及结果 method (40.554ms)
+✔ S5-FIX5-E 两个独立任务实际整理 真实业务动作及结果 pattern (42.358917ms)
+✔ S5-FIX5-E 两个独立任务实际整理 执行已返回但结果为否 method (39.360084ms)
+✔ S5-FIX5-E 两个独立任务实际整理 执行已返回但结果为否 pattern (44.460792ms)
+✔ S5-FIX5-E 两个独立任务实际整理 被忽略的数字差异 method (42.545375ms)
+✔ S5-FIX5-E 两个独立任务实际整理 被忽略的数字差异 pattern (41.40175ms)
+✔ S5-FIX5-E 两次自动提取再整理 method有对应结论 (78.494958ms)
+✔ S5-FIX5-E 两次自动提取再整理 method无关结论 (75.271542ms)
+✔ S5-FIX5-E 两次自动提取再整理 pattern有对应结论 (73.470292ms)
+✔ S5-FIX5-E 两次自动提取再整理 pattern无关结论 (70.977042ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 27
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1403.935541
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-9uCdz2/orchestration/memoryV2/tests/s5Fix5ProofDream.test.cjs:48434:79
+✖ S5-FIX5-E 两个独立任务实际整理 示例文字并非证据 pattern (47.82975ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'consolidation-pattern'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-9uCdz2/orchestration/memoryV2/tests/s5Fix5ProofDream.test.cjs:48470:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'consolidation-pattern' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

@@ -2,7 +2,7 @@ import { updateDisclosure } from '../../ui/Disclosure';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { AutomationRule, IdleRule, RuleIssue, Schedule } from '../../orchestration/automation/rules';
 import { frequencies, newRule } from '../../orchestration/automation/rules';
-import { hookActions, hookDefaults, hookTriggers, hookUsesPrompt, newHook, type LifecycleHook } from '../../orchestration/automation/hookRules';
+import { hookActions, hookDefaults, hookHourlyLimit, hookTriggers, hookUsesPrompt, newHook, type LifecycleHook } from '../../orchestration/automation/hookRules';
 import type { ConversationSummary } from '../../types';
 import { Button } from '../../ui/Button';
 import { FolderSuggest } from '../../ui/FolderSuggest';
@@ -166,7 +166,8 @@ export function RuleForm({ rule, disabled, update, touch, issues, models, modelV
 	const fields = (keyName: string, label: string): FieldProps => ({ keyName, label, error: issues[keyName], onBlur: () => touch(keyName) });
 	const numericFields = [
 		['debounceMs', 'hook-debounce', hookDefaults.debounceMs, 0], ['cooldownMs', 'hook-cooldown', hookDefaults.cooldownMs, 0],
-		['maxRunsPerHour', 'hook-hourly', 0, 0], ['maxIterations', 'hook-iterations', hookDefaults.maxIterations, 1],
+		['maxRunsPerHour', 'hook-hourly', hook ? hookHourlyLimit(hook) : 0, 0],
+		['maxIterations', 'hook-iterations', hookDefaults.maxIterations, 1],
 	] as const;
 	const conversationChoices: Option[] = conversations.map(row => ({ value: row.id, label: row.title }));
 	if (rule.conversationId && !conversationChoices.some(item => item.value === rule.conversationId)) {

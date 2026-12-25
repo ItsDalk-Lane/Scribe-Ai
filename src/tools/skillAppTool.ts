@@ -19,7 +19,7 @@ export const skillAppName = 'OpenSkillApp';
 
 interface AppCapability { alias: string; tool: string; server?: string }
 
-function parseApp(raw: string) {
+export function parseSkillAppManifest(raw: string) {
 	if (Buffer.byteLength(raw) > 8_000) throw new Error('Mini app manifest too large.');
 	const app = inputObject(JSON.parse(raw), ['format', 'version', 'title', 'view', 'backend', 'runtime', 'tools']);
 	const version = requiredText(app, 'version');
@@ -120,7 +120,7 @@ export function skillAppTool(executor: () => ToolExecutor, find: ToolRegistry['f
 			const input = JSON.stringify(args.data ?? {});
 			if (Buffer.byteLength(input) > 4_000) throw new Error('Mini app input exceeds 4 KB.');
 			const manifest = await skillRun.appAsset(id, 'scribe-app.json');
-			const app = parseApp(manifest);
+			const app = parseSkillAppManifest(manifest);
 			const fragment = await skillRun.appAsset(id, app.view);
 			assertViewFragment(fragment);
 			const backend = app.backend ? await skillRun.appAsset(id, app.backend) : undefined;

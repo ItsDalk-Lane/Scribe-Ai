@@ -7,7 +7,7 @@ import type { ConversationStore, Message, ModelRequest, RunContext } from '../..
 import { createContextBuilder, inputBytes, taskMessage } from '../../context/contextBuilder';
 import { conversationHistory } from '../../context/conversationHistory';
 import { createRunPromptContext, type PromptCheckpoint } from '../../context/promptContext';
-import { memoryAnchorKey, type SavedContextDelivery } from '../../context/contextDelivery';
+import { type SavedContextDelivery } from '../../context/contextDelivery';
 import { promptText } from '../../context/promptXml';
 import { createReadDelivery } from '../../../runtime/readDelivery';
 import { createConversationStore } from '../../storage/conversationStore';
@@ -30,25 +30,42 @@ async function appendConversation(store: ConversationStore, id: string, instruct
 	return createConversationSourceRef(store, { conversationId: id, kind: 'conversation' });
 }
 
+// 旧服务的写入队列与向量清理必须先于夹具目录释放完成。
+async function legacyFixture(t: import('node:test').TestContext) {
+	const services: LongTermMemoryService[] = [];
+	t.after(async () => {
+		for (const value of services) value.dispose();
+		await Promise.all(services.map(value => value.whenStopped?.() ?? Promise.resolve()));
+	});
+	const root = await fixture(t);
+	return { ...root, create: (options: Parameters<typeof createLongTermMemoryService>[0]) => {
+		const value = createLongTermMemoryService(options);
+		services.push(value);
+		return value;
+	} };
+}
+
 const instruction = '数据库迁移失败怎么办';
 const body = '先备份再回滚';
-/** 与真实插件一致：设置页启用后，提交时冻结的授权才允许本轮使用记忆。 */
+/** 预置旧开关，测试升级时旧偏好不会变成新授权。 */
 const withMemory: NonNullable<RestartOptions['settings']> = (settings) => { settings.memory = { ...settings.memory, enabled: true }; };
 
-/** 带一条已验证经验的记忆库：经验来自另一段已提交的会话，所以当前会话可以自动召回。 */
+/** 预置另一段已提交会话的有效旧经验，验证即使可读也不再自动召回。 */
 async function seed(t: import('node:test').TestContext) {
-	const { app, cwd } = await fixture(t);
+	const { app, cwd, create } = await legacyFixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source', '旧会话指令');
 	const enabled = { value: true };
 	// 每次调用都新建服务：内存里的临时引用表是空的，相当于一次重启。
-	const service = () => createLongTermMemoryService({ vaultRoot: cwd, enabled: () => enabled.value, conversationStore: store });
-	const entries = await service().storeFor(cwd);
+	const service = () => create({ vaultRoot: cwd, enabled: () => enabled.value, conversationStore: store });
+	const writer = service();
+	const entries = await writer.storeFor(cwd);
 	const entry = await entries.save({
 		category: 'experience', title: '数据库迁移失败处理', summary: body,
 		experience: { success: '先备份数据库', steps: ['备份', '迁移'] }, result: '迁移成功', verification: '已核对',
 		sources: [source],
 	});
+	await writer.pruneVectors();
 	return { app, cwd, store, entries, entry, enabled, service };
 }
 
@@ -84,7 +101,7 @@ function spying(service: LongTermMemoryService, calls: string[]) {
 	return service;
 }
 
-void test('记忆提醒跨轮与重启后在原消息位置恢复：只存引用不存正文，不为旧问题重新检索', async t => {
+void test('旧版提醒跨轮与重启均不再注入，不写旧引用，不为旧问题重新检索', async t => {
 	const { app, entry, service, store } = await seed(t);
 	const live = scripted(['第一轮完成。', '第二轮完成。']);
 	const before = restart(app, { service: live.service, memory: service(), settings: withMemory });
@@ -92,25 +109,20 @@ void test('记忆提醒跨轮与重启后在原消息位置恢复：只存引用
 	const id = await before.sessions.createConversation();
 	const first = await ask(before.sessions, id, instruction);
 	const firstRequest = live.requests[0]!;
-	assert.equal(reminders(firstRequest).length, 1);
-	assert.match(JSON.stringify(firstRequest.messages), new RegExp(body, 'u'));
+	assert.equal(reminders(firstRequest).length, 0);
+	assert.doesNotMatch(JSON.stringify(firstRequest.messages), new RegExp(body, 'u'));
 
 	await ask(before.sessions, id, '换个话题继续。');
 	const continued = live.requests[1]!;
 	assertHistoryPrefix(firstRequest, continued, '普通续聊');
 	assert.deepEqual(reminders(continued).map(({ ids }) => ids), reminders(firstRequest).map(({ ids }) => ids), '同一经验的提醒只在最末临时尾块出现一次');
-	assert.equal(reminders(continued)[0]!.index, continued.messages.length - 1, '动态提醒位于整个消息序列最末');
+	assert.doesNotMatch(JSON.stringify(continued.messages), new RegExp(body, 'u'));
 	let records = await delivered(store, id);
-	assert.equal(records.length, 1, '续聊没有新的交付，不重复写');
-	const record = memoryRecords(records)[0]!;
-	assert.match(record.binding, /^[a-f0-9]{64}$/u);
-	assert.deepEqual(record.anchors.map(({ anchorKey }) => anchorKey), [`task:${first.taskId}:initial`]);
-	assert.deepEqual(record.anchors[0]!.refs.map(({ id, version }) => [id, version]), [[entry.id, entry.version]]);
-	assert.equal(record.anchors[0]!.distilled, false);
-	assert.equal(record.anchors[0]!.scores.length, 1);
-	assert.doesNotMatch(JSON.stringify(records), /先备份|迁移|<memories>/u, '记录里没有记忆正文');
+	assert.deepEqual(memoryRecords(records), []);
+	assert.ok(first.taskId && entry.id);
+	assert.ok(!JSON.stringify(records).includes(entry.id));
 
-	// 重启：新的记忆服务里没有临时引用表，提醒仍从会话记录在原位置恢复。
+	// 重启后仍不得启动旧服务。
 	const calls: string[] = [];
 	const reopened = scripted(['第三轮完成。', '第四轮完成。']);
 	const after = restart(app, { service: reopened.service, memory: spying(service(), calls), settings: withMemory });
@@ -118,13 +130,13 @@ void test('记忆提醒跨轮与重启后在原消息位置恢复：只存引用
 	const second = await ask(after.sessions, id, instruction);
 	assertHistoryPrefix(continued, reopened.requests[0]!, '重启后');
 	assert.deepEqual(reminders(reopened.requests[0]!).map(({ ids }) => ids), reminders(firstRequest).map(({ ids }) => ids));
-	assert.equal(reminders(reopened.requests[0]!)[0]!.index, reopened.requests[0]!.messages.length - 1);
-	assert.equal(reminders(reopened.requests[0]!).length, 1, '同一经验不挂到新输入');
-	assert.deepEqual(calls, [`task:${second.taskId}:initial`], '只为本轮的新问题检索，旧锚点不再检索');
+	assert.deepEqual(reminders(reopened.requests[0]!), []);
+	assert.notEqual(first.taskId, second.taskId);
+	assert.deepEqual(calls, [], '没有为任何输入执行旧检索');
 	await ask(after.sessions, id, '继续。');
 	assertHistoryPrefix(reopened.requests[0]!, reopened.requests[1]!, '重启后再次续聊');
 	records = await delivered(after.store, id);
-	assert.equal(records.length, 1, '形式没有变化，不重复写');
+	assert.deepEqual(memoryRecords(records), []);
 });
 
 for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被禁用', '换了模型接收方'] as const) {
@@ -135,7 +147,7 @@ for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被�
 		t.after(() => before.sessions.dispose());
 		const id = await before.sessions.createConversation();
 		await ask(before.sessions, id, instruction);
-		assert.equal(reminders(live.requests[0]!).length, 1);
+		assert.equal(reminders(live.requests[0]!).length, 0);
 
 		if (scenario === '条目被删除') await entries.delete(entry.id);
 		if (scenario === '来源被撤回') await entries.withdrawSource(entry.evidence[0]!.source, 'source-deleted');
@@ -150,7 +162,7 @@ for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被�
 		await ask(after.sessions, id, '继续。');
 		assert.deepEqual(reminders(later.requests[0]!), []);
 		assert.doesNotMatch(JSON.stringify(later.requests[0]!.messages), /先备份|迁移成功|已核对/u, scenario);
-		assert.equal((await delivered(after.store, id)).length, 1, '没有新的交付');
+		assert.deepEqual(memoryRecords(await delivered(after.store, id)), []);
 
 		// 换回原来的接收方或重新启用后，仍然有效的提醒照常恢复。
 		if (scenario === '长期记忆被禁用' || scenario === '换了模型接收方') {
@@ -159,7 +171,7 @@ for (const scenario of ['条目被删除', '来源被撤回', '长期记忆被�
 			const restored = restart(app, { service: again.service, memory: service(), settings: withMemory });
 			t.after(() => restored.sessions.dispose());
 			await ask(restored.sessions, id, '再继续。');
-			assert.deepEqual(reminders(again.requests[0]!).map(({ ids }) => ids), [[entry.id]], '恢复后回到原位置');
+			assert.deepEqual(reminders(again.requests[0]!), [], '恢复旧配置也不能重新注入');
 		}
 	});
 }
@@ -191,11 +203,11 @@ const reminderIds = (request: ModelRequest) => request.messages.flatMap(({ promp
 const measure = (message: Message) => 32 + Buffer.byteLength(JSON.stringify({ role: 'user', content: promptText(message) }));
 const anchorKey = 'task:task-a1:initial';
 
-void test('预算紧张时蒸馏出的精简形式随会话记录保留，重启后预算变宽也不重新膨胀', async t => {
-	const { cwd } = await fixture(t);
+void test('旧完整与精简锚点仍可读取，预算变化与重启均不恢复旧正文', async t => {
+	const { cwd, create } = await legacyFixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source', '旧会话指令');
-	const service = () => createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
+	const service = () => create({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
 	// 与运行时的工作区一致：条目要落在同一个工作区的记忆库里。
 	const entries: MemoryStore = await service().storeFor('/vault');
 	// 两条经验的完整形态合计仍在整轮经验预算（缺省 4800 字节）之内；单条的完整形态远大于一条精简结论。
@@ -210,53 +222,50 @@ void test('预算紧张时蒸馏出的精简形式随会话记录保留，重启
 	assert.ok(measure(memoryReminderMessage([first, second], 'full')) <= 4_800, '预算充足时两条都能以完整形态交付');
 	assert.ok(fullOne > briefTop + 200);
 
-	// 第一次运行：完整形态交付，记录随请求发出写入。
+	// 在旧码能够放入完整内容的预算下，检查现行产品不生成旧交付。
 	const writes: SavedContextDelivery[] = [];
 	const opening = harness(service().createRun({ workspacePath: '/vault', conversationId: 'conv-anchor', taskId: 'task-a1' }), [], [], writes, 'task-a1');
 	const wide = await opening.builder.build(opening.ctx, [taskMessage(opening.ctx.task.request)], 400_000);
 	assert.equal(writes.length, 0, '请求发出之前不写记录');
 	await wide.commitTools?.();
-	assert.equal(reminderIds(wide)[0]!.length, 2, '完整形态含两条经验');
-	assert.ok(reminderIds(wide)[0]!.every(({ steps }) => steps !== undefined), '预算充足时是完整形态');
-	assert.deepEqual(memoryRecords(writes)[0]!.anchors.map(({ anchorKey: key, distilled }) => [key, distilled]), [[anchorKey, false]]);
-
-	// 旧提问仍在历史里：不再检索，只按记录重建；预算只够一条精简结论，交付后蒸馏状态写入记录。
+	assert.deepEqual(reminderIds(wide), []);
+	assert.deepEqual(memoryRecords(writes), []);
+	const recipient = memoryRecipientBinding({ providerId: 'test', model: 'model-a' });
+	const binding = createHash('sha256').update(JSON.stringify(['/vault', recipient])).digest('hex');
+	const legacy: SavedContextDelivery = { kind: 'memory', after: 1, binding, anchors: [
+		{ anchorKey, refs: [memoryRef(first), memoryRef(second)], scores: [0.95, 0.84], distilled: false },
+	] };
+	const original = JSON.stringify(legacy);
 	const history: Message[] = [taskMessage(opening.ctx.task.request), { role: 'assistant', content: '已处理。' }];
 	const probe = harness(service().createRun({ workspacePath: '/vault', conversationId: 'conv-anchor', taskId: 'task-a2' }), [], history, [], 'task-a2');
 	const baseline = await probe.builder.build({ ...probe.ctx, memory: undefined }, [taskMessage(probe.ctx.task.request)], 400_000);
 	const tightened: SavedContextDelivery[] = [];
-	const tight = harness(service().createRun({ workspacePath: '/vault', conversationId: 'conv-anchor', taskId: 'task-a2' }), writes, history, tightened, 'task-a2');
+	const tight = harness(service().createRun({ workspacePath: '/vault', conversationId: 'conv-anchor', taskId: 'task-a2' }), [legacy], history, tightened, 'task-a2');
 	const squeezed = await tight.builder.build(tight.ctx, [taskMessage(tight.ctx.task.request)], inputBytes(baseline) + briefTop + 40);
 	await squeezed.commitTools?.();
-	const shrunk = reminderIds(squeezed)[0]!;
-	assert.equal(shrunk.length, 1, '预算紧张时只留一条精简结论');
-	assert.equal(shrunk[0]!.steps, undefined);
-	const distilled = memoryRecords(tightened).at(-1)!.anchors[0]!;
-	assert.deepEqual([distilled.anchorKey, distilled.distilled, distilled.refs.length], [anchorKey, true, 1]);
-
-	// 再次重启：临时表又是空的，只凭会话记录恢复；预算充足也保持精简形式，且不重复写。
+	assert.deepEqual(reminderIds(squeezed), []);
+	assert.equal(JSON.stringify(legacy), original);
+	assert.deepEqual(memoryRecords(tightened), []);
+	const brief: SavedContextDelivery = { kind: 'memory', after: 1, binding, anchors: [
+		{ anchorKey, refs: [memoryRef(first)], scores: [0.95], distilled: true },
+	] };
 	const again: SavedContextDelivery[] = [];
-	const third = harness(service().createRun({ workspacePath: '/vault', conversationId: 'conv-anchor', taskId: 'task-a3' }), [...writes, ...tightened],
+	const third = harness(service().createRun({ workspacePath: '/vault', conversationId: 'conv-anchor', taskId: 'task-a3' }), [legacy, brief],
 		history, again, 'task-a3');
 	const resumed = await third.builder.build(third.ctx, [taskMessage(third.ctx.task.request)], 400_000);
 	await resumed.commitTools?.();
-	const resumedEntries = reminderIds(resumed)[0]!;
-	const distilledEntry = resumedEntries.find((entry) => entry.id === shrunk[0]!.id);
-	assert.ok(distilledEntry, '蒸馏后的旧锚点仍按记录恢复');
-	assert.equal(distilledEntry.steps, undefined, '蒸馏后的提醒不因预算变宽重新膨胀');
-	assert.equal(resumedEntries.filter((entry) => entry.id === shrunk[0]!.id).length, 1, '同一经验不重复出现');
-	const question = resumed.messages.findIndex(({ taskPrompt }) => taskPrompt);
-	assert.equal(reminders(resumed)[0]!.index, resumed.messages.length - 1, '动态提醒位于整个消息序列最末');
-	assert.ok(reminders(resumed)[0]!.index > question);
-	assert.ok(!memoryRecords(again).some((record) => record.anchors.some((anchor) => anchor.anchorKey === anchorKey
-		&& memoryAnchorKey(anchor) !== memoryAnchorKey(distilled))));
+	assert.deepEqual(reminderIds(resumed), []);
+	assert.ok(resumed.messages.some(message => message.content.includes('已处理。')));
+	assert.doesNotMatch(JSON.stringify(resumed.messages), /先备份再回滚甲|先核对再处理乙|检查并验证迁移状态/u);
+	assert.deepEqual(memoryRecords(again), []);
+	assert.equal(JSON.stringify(legacy), original);
 });
 
-void test('提问与插话两个锚点的提醒都从会话记录在各自消息之后恢复，插话授权不符时不回放', async t => {
-	const { cwd } = await fixture(t);
+void test('旧提问与插话保留配对，有无旧授权均不恢复旧锚点', async t => {
+	const { cwd, create } = await legacyFixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source', '旧会话指令');
-	const service = () => createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
+	const service = () => create({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
 	const entries: MemoryStore = await service().storeFor('/vault');
 	const role = { category: 'experience' as const, experience: { success: '先备份数据库', steps: ['备份'] },
 		result: '迁移成功', verification: '已核对', sources: [{ ...source, branch: 'branch-old' }] };
@@ -280,8 +289,10 @@ void test('提问与插话两个锚点的提醒都从会话记录在各自消息
 	third.ctx.task.request.memoryGrant = { allowed: true, recipient };
 	const request = await third.builder.build(third.ctx, [taskMessage(third.ctx.task.request)], 400_000);
 	const positions = reminders(request);
-	assert.deepEqual(positions.map(({ index }) => index), [request.messages.length - 1], '两个锚点的提醒合并为最末的一个独立尾块');
-	assert.deepEqual(positions.map(({ ids }) => ids), [[first.id, second.id]], '原提问与插话的提醒均保留，不重复');
+	assert.deepEqual(positions, []);
+	assert.equal(request.messages.find(m => m.toolCallId === 'call-1')?.content, 'ok');
+	assert.ok(request.messages.some(m => m.content.includes('顺便说说索引重建')));
+	assert.doesNotMatch(JSON.stringify(request.messages), /先备份再回滚甲|先重建索引乙/u);
 	assert.deepEqual(writes, [], '形式没有变化，不重复写');
 
 	// 插话的授权属于另一个接收方：它的提醒不再回放，原提问的提醒不受影响。
@@ -289,14 +300,14 @@ void test('提问与插话两个锚点的提醒都从会话记录在各自消息
 	historyNow[3] = { ...historyNow[3]!, memoryGrant: { allowed: true, recipient: 'another-recipient' } };
 	third.ctx.historySources = new Map(historyNow.map((message, messageIndex) => [message, { source: { taskId: 'task-a1', messageIndex }, original: message }]));
 	const denied = await third.builder.build(third.ctx, [taskMessage(third.ctx.task.request)], 400_000);
-	assert.deepEqual(reminders(denied).map(({ ids }) => ids), [[first.id]]);
+	assert.deepEqual(reminders(denied), []);
 });
 
-void test('未发出的试组装不改变记忆提醒真正发出那次的形态：先按紧张预算组装过也不会被蒸馏', async t => {
-	const { cwd } = await fixture(t);
+void test('紧张预算试组装与最终发送均不得写入旧提醒', async t => {
+	const { cwd, create } = await legacyFixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source', '旧会话指令');
-	const service = () => createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
+	const service = () => create({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
 	const entries: MemoryStore = await service().storeFor('/vault');
 	const longSteps = Array.from({ length: 6 }, (_, index) => `步骤 ${index}：${'检查并验证迁移状态'.repeat(3)}`);
 	const role = { category: 'experience' as const, experience: { success: '先备份数据库', steps: longSteps },
@@ -315,7 +326,7 @@ void test('未发出的试组装不改变记忆提醒真正发出那次的形态
 	const control = harness(run('task-a1'), [], [], expectedWrites, 'task-a1');
 	const expected = await control.builder.build(control.ctx, [taskMessage(control.ctx.task.request)], 400_000);
 	await expected.commitTools?.();
-	assert.deepEqual([...form(expected)[0]!].sort(), [['乙', true], ['甲', true]].sort(), '对照是两条经验的完整形态');
+	assert.deepEqual(form(expected), []);
 
 	// 试组装：同一份状态下先按只够一条精简结论的预算组装一次，但不发出。
 	const probe = harness(run('task-b1'), [], [], [], 'task-b1');
@@ -323,10 +334,10 @@ void test('未发出的试组装不改变记忆提醒真正发出那次的形态
 	const writes: SavedContextDelivery[] = [];
 	const trial = harness(run('task-b1'), [], [], writes, 'task-b1');
 	const squeezed = await trial.builder.build(trial.ctx, [taskMessage(trial.ctx.task.request)], inputBytes(baseline) + briefTop + 40);
-	assert.equal(reminderIds(squeezed)[0]![0]!.steps, undefined, '试组装确实走了蒸馏');
+	assert.deepEqual(reminderIds(squeezed), []);
 	assert.deepEqual(writes, [], '试组装不发出就不写记录');
 
-	// 真正发出的那次与对照一致：锚点相同，仍是完整形态，记录也相同。
+	// 实发和试组装均不写入旧交付。
 	const real = await trial.builder.build(trial.ctx, [taskMessage(trial.ctx.task.request)], 400_000);
 	await real.commitTools?.();
 	assert.deepEqual(form(real), form(expected), '真正发出那次与对照的条目、顺序和形态一致');
@@ -359,7 +370,8 @@ void test('主聊天里未发出的召回不在内存里留下锚点：共用记
 	const writes: SavedContextDelivery[] = [];
 	const first = context('task-unsent', instruction, [], 'task-unsent', writes);
 	const preview = await builder.build(first, [taskMessage(first.task.request)], 400_000);
-	assert.deepEqual(reminders(preview).map(({ ids }) => ids), [[entry.id]], '组装时确实召回了经验');
+	assert.deepEqual(reminders(preview), []);
+	assert.ok(!JSON.stringify(preview.messages).includes(entry.id));
 	assert.equal(writes.length, 0, '未发出不写会话记录');
 	assert.deepEqual(await stored('task:task-unsent:initial'), [], '也未在共用的记忆服务里留下锚点');
 
@@ -371,32 +383,33 @@ void test('主聊天里未发出的召回不在内存里留下锚点：共用记
 	assert.deepEqual(reminders(next), [], '历史输入后没有旧经验提醒，不相关的新问题也没有召回');
 	assert.equal(writes.length, 0);
 
-	// 对照：上一次召回真正发出了，下一个任务的历史输入之后才有那一条提醒，且不重复检索。
+	// 正式派发也不得保留旧提醒。
 	const sentWrites: SavedContextDelivery[] = [];
 	const sent = context('task-sent', instruction, [], 'task-sent', sentWrites);
 	const request = await builder.build(sent, [taskMessage(sent.task.request)], 400_000);
 	await request.commitTools?.();
-	assert.equal(memoryRecords(sentWrites).length, 1);
+	assert.equal(memoryRecords(sentWrites).length, 0);
 	const after = context('task-after', '北京的天气怎样', [taskMessage(sent.task.request), { role: 'assistant', content: '已处理。' }], 'task-sent', []);
 	const replayed = await builder.build(after, [taskMessage(after.task.request)], 400_000);
-	assert.deepEqual(reminders(replayed).map(({ ids }) => ids), [[entry.id]], '历史里的旧锚点提醒也合并到最末尾块');
-	assert.equal(reminders(replayed)[0]!.index, replayed.messages.length - 1);
-	assert.equal((await stored('task:task-sent:initial')).length, 1);
+	assert.deepEqual(reminders(replayed), []);
+	assert.ok(!JSON.stringify(replayed.messages).includes(entry.id));
+	assert.deepEqual(await stored('task:task-sent:initial'), []);
 
-	// 没有记录宿主的独立组装沿用原有语义：组装即记入临时引用表。
+	// 不带记录宿主时也不得写旧临时表。
 	const bare = context('task-bare', instruction, [], 'task-bare');
 	await builder.build(bare, [taskMessage(bare.task.request)], 400_000);
-	assert.equal((await stored('task:task-bare:initial')).length, 1);
+	assert.equal((await stored('task:task-bare:initial')).length, 0);
 });
 
 
-void test('旧记忆索引与增量检查点不再回放：禁用不输出占位，启用时只保留当前常驻块并位于历史（含摘要）与本轮任务之间', async t => {
-	const { cwd } = await fixture(t);
+void test('旧记忆索引与增量检查点不再回放，旧版开关不改变摘要和工具顺序', async t => {
+	const { cwd, create } = await legacyFixture(t);
 	const enabled = { value: true };
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-exp-source', '旧会话指令');
-	const service = () => createLongTermMemoryService({ vaultRoot: cwd, enabled: () => enabled.value, conversationStore: store });
-	const entries = await service().storeFor(cwd);
+	const service = () => create({ vaultRoot: cwd, enabled: () => enabled.value, conversationStore: store });
+	const writer = service();
+	const entries = await writer.storeFor(cwd);
 	await entries.save({ category: 'preference', title: '当前偏好标题', summary: '当前常驻索引标记' });
 	await entries.save({ category: 'experience', title: '数据库迁移失败处理', summary: '先备份再回滚',
 		experience: { success: '先备份', steps: ['备份'] }, result: '迁移成功', verification: '已核对', sources: [source] });
@@ -435,24 +448,19 @@ void test('旧记忆索引与增量检查点不再回放：禁用不输出占位
 	assert.doesNotMatch(disabledText, /memory-index|Current preference title|当前常驻索引标记/u);
 	assert.equal(disabled.messages.some((message) => message.promptSections?.some((section) => section.tag === 'memory-index')), false);
 
-	// 启用长期记忆：只输出当前一份常驻块，位于保留历史与摘要之后、本轮任务消息之前；旧索引和增量不复活。
+	// 打开旧开关也不恢复历史注入。
 	enabled.value = true;
 	const runNow = service().createRun({ workspacePath: cwd, conversationId: 'conv-legacy-mem', taskId: 'task-new' });
 	const current = await buildWith('启用后新问题', runNow);
 	const currentText = current.messages.map(promptText).join('\n');
 	assert.doesNotMatch(currentText, /OLD INDEX SENTINEL|OLD INCREMENT SENTINEL|Previously delivered long-term memory index/u);
 	const residentIndexes = current.messages.flatMap((message, index) => message.promptSections?.some((section) => section.tag === 'memory-index') ? [index] : []);
-	assert.deepEqual(residentIndexes.length, 1, '只有一份当前常驻记忆块');
-	const resident = current.messages[residentIndexes[0]!]!;
-	assert.equal(resident.residentMemory, true, '常驻记忆块由实际受控标志标识');
-	assert.match(promptText(resident), /当前常驻索引标记/u);
-	assert.doesNotMatch(promptText(resident), /OLD INDEX|OLD INCREMENT/u);
+	assert.deepEqual(residentIndexes, []);
+	assert.doesNotMatch(currentText, /当前常驻索引标记/u);
 	const summaryIndex = current.messages.findIndex((message) => promptText(message).includes('前情摘要标记'));
 	const oldQuestion = current.messages.findIndex((message) => promptText(message).includes('旧问题'));
 	const newQuestion = current.messages.findIndex((message) => promptText(message).includes('启用后新问题'));
-	assert.ok(summaryIndex >= 0 && oldQuestion > summaryIndex && residentIndexes[0]! > oldQuestion && residentIndexes[0]! < newQuestion,
-		'常驻记忆紧跟全部保留历史（含摘要）之后、本轮第一条任务消息之前');
-	// 动态提醒只出现在最末临时尾块，排在工具回执与临时提醒之后。
+	assert.ok(summaryIndex >= 0 && oldQuestion > summaryIndex && newQuestion > oldQuestion);
 	const call: Message = { role: 'assistant', content: '', toolCalls: [{ id: 'call-read', name: 'Read', input: { file_path: 'a.md' } }] };
 	const result: Message = { role: 'tool', toolCallId: 'call-read', toolName: 'Read', content: '工具回执' };
 	const request = { conversationId: 'conv-legacy-mem', instruction: '数据库迁移失败怎么办', refs: [], workspace };
@@ -467,9 +475,6 @@ void test('旧记忆索引与增量检查点不再回放：禁用不输出占位
 	const tailRequest = await createContextBuilder({ all: () => [], find: () => undefined })
 		.build(ctx, [taskMessage(request), call, result], 200_000);
 	const tailSynthetic = tailRequest.messages.filter((message) => message.promptSections?.some((section) => section.nested?.some((child) => child.tag === 'memories')));
-	assert.equal(tailSynthetic.length, 1);
-	assert.equal(tailRequest.messages.at(-1), tailSynthetic[0], '动态召回/经验提醒合并为全序列最末的临时尾块');
-	assert.equal(tailSynthetic[0]!.transient, true, '归入临时尾部边界');
-	assert.ok(tailRequest.messages.indexOf(tailSynthetic[0]!) > tailRequest.messages.findIndex((message) => message.toolCallId === 'call-read'),
-		'排在工具回执之后');
+	assert.equal(tailSynthetic.length, 0);
+	assert.equal(tailRequest.messages.find(m => m.toolCallId === 'call-read')?.content, '工具回执');
 });

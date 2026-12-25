@@ -1,0 +1,7 @@
+
+<repo>/src/orchestration/memoryV2/backgroundGrounding.ts
+  30:17  error    Unsafe argument of type error typed assigned to a parameter of type `string`  @typescript-eslint/no-unsafe-argument
+  30:17  warning  'source' is not defined                                                       no-undef
+
+✖ 2 problems (1 error, 1 warning)
+

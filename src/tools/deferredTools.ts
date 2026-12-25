@@ -71,6 +71,10 @@ function relevance(tool: ToolDefinition, words: string[], conversations: Readonl
 	const name = tool.name.toLowerCase();
 	if (words.includes(name)) return 100;
 	const phrase = words.join(' ');
+	// 搜索会话历史也可能是在找跨会话原话。先于会话管理工具的筛选，仍只参与已获准工具的排序。
+	if (tool.name === 'SearchMemory'
+		&& /原话|跨会话|回忆|(?:会话|聊天|对话)历史|\b(?:deep recall|memory history|past decisions?|across chats?)\b/iu.test(phrase)
+		&& !/(?:本次|当前|这个|本)(?:会话|聊天|对话)|\b(?:this|current) (?:chat|conversation|session)\b/iu.test(phrase)) return 97;
 	if ((tool.name === 'ReadFiles' || tool.name === 'BatchFiles' || tool.name === 'BatchTasks' || tool.name === 'Bash' || tool.name === 'PowerShell')
 		&& requestedTool(tool.name, phrase)) return 89;
 	if (tool.name === 'ArchiveConversations' && conversations?.has(tool.name)) return 96;

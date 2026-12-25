@@ -9,6 +9,7 @@ export function confirmAction(
 		items?: { label: string; entries: readonly string[] };
 		confirmText: string;
 		cancelText: string;
+		secondary?: { label: string; onClick: (document: Document) => Promise<void> };
 		onConfirm: () => void | Promise<void>;
 		onClose?: () => void;
 		/** 可选勾选框；何时生效由调用方决定。 */
@@ -33,14 +34,23 @@ export function confirmAction(
 		const { onChange } = options.checkbox;
 		box.addEventListener('change', () => void onChange(box.checked));
 	}
-	const cancel = new ButtonComponent(actions).setButtonText(options.cancelText).onClick(() => modal.close());
-	const confirm = new ButtonComponent(actions).setClass('mod-warning').setButtonText(options.confirmText).onClick(async () => {
+	const button = (text: string) => new ButtonComponent(actions).setButtonText(text);
+	const cancel = button(options.cancelText).onClick(() => modal.close());
+	const secondary = options.secondary && button(options.secondary.label).onClick(async () => {
+		secondary?.setDisabled(true);
 		confirm.setDisabled(true);
+		try { await options.secondary!.onClick(modal.contentEl.ownerDocument); }
+		finally { secondary?.setDisabled(false); confirm.setDisabled(false); }
+	});
+	const confirm = button(options.confirmText).setClass('mod-warning').onClick(async () => {
+		confirm.setDisabled(true);
+		secondary?.setDisabled(true);
 		try {
 			await options.onConfirm();
 			modal.close();
 		} finally {
 			confirm.setDisabled(false);
+			secondary?.setDisabled(false);
 		}
 	});
 	modal.onOpen = () => {

@@ -11,9 +11,11 @@ import type { ReactNode } from 'react';
 import { isApprovalDenial, toolResultText } from '../toolLanguage';
 import { unwrapToolCall } from '../../tools/deferredTools';
 import type { RunStatus, ShellOutputPreview, ToolCall, ToolResult } from '../../types';
-import { formatToolInput, formatToolOutput, toolHeadingTarget, toolKind, toolTarget, toolTextPreview } from '../toolCardDetails';
+import { fileTool, formatToolInput, formatToolOutput, toolHeadingTarget, toolKind, toolTarget, toolTextPreview } from '../toolCardDetails';
 import { uiText } from '../uiText';
 import ActivityDisclosure from './ActivityDisclosure';
+import { FileDisclosure, FileName, FileOperationCard } from './FileActivity';
+import { fileLocation, type FileOperation } from '../turnFileChanges';
 import { Icon } from '../../ui/Icon';
 import { categoryPhrase, toolPresentation } from '../toolPresentation';
 import { uiLanguage } from '../uiLanguage';
@@ -61,10 +63,10 @@ export function ToolActivityGroup({
 }
 
 export const ToolActivityRow = memo(function ToolActivityRow({
-	app, call, result, shellOutput, skipped, resolved, status, statusLabel, expanded, onToggle, workspaceRoot,
+	app, call, result, shellOutput, skipped, resolved, status, statusLabel, expanded, onToggle, workspaceRoot, changes,
 }: {
 	app: App; call: ToolCall; result?: ToolResult; skipped?: boolean; resolved?: boolean; status: RunStatus; statusLabel: string;
-	shellOutput?: ShellOutputPreview; expanded: boolean; onToggle: () => void; workspaceRoot?: string;
+	shellOutput?: ShellOutputPreview; expanded: boolean; onToggle: () => void; workspaceRoot?: string; changes?: FileOperation[];
 }) {
 	const text = uiText();
 	const kind = toolKind(call.name);
@@ -95,29 +97,60 @@ export const ToolActivityRow = memo(function ToolActivityRow({
 		: result ? (result.isError ? text.phaseError : text.phaseDone) : statusLabel;
 	const warning = result?.execution?.completionIssues?.length ? tr('tool-record-incomplete') : undefined;
 	const outcome = [reviewLabel, label, warning].filter(Boolean).join(' · ');
-	const target = toolHeadingTarget(call, workspaceRoot ?? (app.vault.adapter as FileSystemAdapter).getBasePath(), workspaceRoot !== undefined);
+	const base = workspaceRoot ?? (app.vault.adapter as FileSystemAdapter).getBasePath();
+	const target = toolHeadingTarget(call, base, workspaceRoot !== undefined);
 	const name = question ? tr('ask-the-user') : call.label ?? call.name;
 	const title = [name, target, outcome].filter(Boolean).join(' · ');
-	return (
+	const statusIcon = <span className="scribe-tool-status" aria-hidden="true">
+		<Icon name={toolStatusIcons[state]} />{reviewLabel || warning ? outcome : executionLabel}
+	</span>;
+	const issue = warning && <p>{result?.execution?.fileCommitted ? tr('tool-file-committed') : tr('tool-check-result')}</p>;
+	const output = result && <ToolOutput content={question && !result.isError ? questionOutput(result.content) : toolResultText(toolName, result, uiLanguage())} terminal={kind === 'terminal'} />;
+	const recorded = changes?.map((operation, i) => <FileOperationCard key={i} operation={operation} />);
+	if (changes?.length && fileTool(call.name)) {
+		if (call.name !== 'BatchFiles' && changes.length === 1) {
+			return <FileOperationCard operation={changes[0]!} expanded={expanded} onToggle={onToggle}
+				warning={(warning || result?.isError) && statusIcon}>
+				{issue}{result?.isError && output}
+			</FileOperationCard>;
+		}
+		if (state === 'success' && !warning) return <>{recorded}</>;
+	}
+	const body = <div className="scribe-tool-body">
+		{issue}
+		<ToolInput app={app} call={call} generic={workspaceRoot !== undefined} />
+		{workspaceRoot && result?.execution?.cwd && <section aria-label={tr('working-directory')}>
+			<div className="scribe-chat-path" dir="auto">{tr('working-directory')} · {result.execution.cwd}</div>
+		</section>}
+		{output}
+	</div>;
+	if (fileTool(call.name)) {
+		const paths = call.name === 'ReadFiles' ? (call.input as { paths?: unknown } | undefined)?.paths : undefined;
+		const filePath = toolTarget(call)?.value;
+		const targets = Array.isArray(paths) ? paths.filter((path): path is string => typeof path === 'string' && Boolean(path.trim()))
+			: filePath ? [filePath] : [];
+		if (targets.length) {
+			return <FileDisclosure className="scribe-tool-card scribe-file-tool" state={state} label={title}
+				heading={<><span className="scribe-file-targets">{targets.map((path, i) =>
+					<span key={i} className="scribe-file-target">
+						<Icon name={toolPresentation(call.name)[0]} /><span>{name}</span>
+						<FileName location={fileLocation(base, path)} />
+					</span>)}</span>{(state !== 'success' || warning || reviewLabel) && statusIcon}</>}
+				expanded={expanded} onToggle={onToggle}>{body}</FileDisclosure>;
+		}
+	}
+	return <>
 		<ActivityDisclosure className="scribe-tool-card" state={state} icon={toolPresentation(call.name)[0]} label={name}
 			labelContent={target && <span className="scribe-tool-heading">
 				<span>{name}</span><bdi>{target}</bdi>
 			</span>}
 			expanded={expanded} onToggle={onToggle} title={title} accessibilityLabel={title}
 			preview={state === 'running' && shellOutput && <ShellPreview output={shellOutput} />}
-			end={<span className="scribe-tool-status" aria-hidden="true">
-				<Icon name={toolStatusIcons[state]} />{reviewLabel || warning ? outcome : executionLabel}
-			</span>}>
-			<div className="scribe-tool-body">
-				{warning && <p>{result?.execution?.fileCommitted ? tr('tool-file-committed') : tr('tool-check-result')}</p>}
-				<ToolInput app={app} call={call} generic={workspaceRoot !== undefined} />
-				{workspaceRoot && result?.execution?.cwd && <section aria-label={tr('working-directory')}>
-					<div className="scribe-chat-path" dir="auto">{tr('working-directory')} · {result.execution.cwd}</div>
-				</section>}
-				{result && <ToolOutput content={question && !result.isError ? questionOutput(result.content) : toolResultText(toolName, result, uiLanguage())} terminal={kind === 'terminal'} />}
-			</div>
+			end={statusIcon}>
+			{body}
 		</ActivityDisclosure>
-	);
+		{recorded}
+	</>;
 });
 
 function ShellPreview({ output }: { output: ShellOutputPreview }) {

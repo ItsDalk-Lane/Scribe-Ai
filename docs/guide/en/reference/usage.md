@@ -16,16 +16,28 @@ Open **Usage** from the Scribe Ai ribbon menu. Filter usage by date and model. U
 
 | Metric | How to read it |
 | --- | --- |
-| Total tokens | Sum of reported usage. A token is a unit used by the model service to count processed content |
+| Total tokens | Total across the selected requests. If the provider reports incomplete usage, this can include local estimates based on the input and output. A token is a unit used by the model service to count processed content |
 | Requests | Recorded requests in the selected range. One message can start multiple requests, including retries, summaries, reviews, and subagents |
 | Peak day | The date with the highest token total within the range |
 | Cache hit rate | Cache reads divided by prompt tokens, using requests that report both values |
 
-Some providers may not report usage for every request. Use the provider's billing records to confirm actual charges. Hover over the total tokens value to split it by source. Sources are conversations, knowledge base, memory review, quick actions and annotations, and inline completion. Knowledge base extraction and deep retrieval calls count under Knowledge base, not conversations or quick actions. Long-term memory review calls count under **Memory review**, not main conversations, and obey the per-call input limit, up to 1500 output tokens per call, up to 3 attempts including retries, and daily/monthly call limits in long-term memory settings. When a provider reports no price, only calls and tokens are shown; Scribe does not guess a cost. Long-term memory settings show separate current-month and total calls, tokens and reported cost. Embedding calls are not in this model usage ledger. They are metered by the knowledge base's own usage and by the embedding budget.
+Requests without a usable token total appear as unreported and still count toward the request count. Check the provider’s billing records for actual charges.
+
+Hover over the total tokens value to split it by source. Sources are conversations, knowledge base, memory review, quick actions and annotations, and inline completion. Knowledge base extraction and deep retrieval calls count under Knowledge base, not conversations or quick actions. Long-term memory review calls count under **Memory review**, not main conversations, and obey the per-call input limit, up to 1500 output tokens per call, up to 3 attempts including retries, and daily/monthly call limits in long-term memory settings. When a provider reports no price, only calls and tokens are shown; Scribe does not guess a cost. Long-term memory settings show separate current-month and total calls, tokens and reported cost. Embedding calls are not in this model usage ledger. They are metered by the knowledge base's own usage and by the embedding budget.
+
+## Read the memory breakdown
+
+Expand **Memory requests** to see the current period grouped by purpose, provider, and model. The total already includes these calls. The figures distinguish legacy review, extraction, update decisions, consolidation, topic rebuilds, and deep recall. The four background activities in V2 share daily and monthly limits. Deep recall has its own limits. A missing token count or cost stays unknown. A partial sum covers only the reported values.
+
+Pinned text, automatic recall, and tool results sent to the chat model count as chat input. A retry may generate another billable request. Cache warming replays a request during idle time to extend the life of cached context. These requests and reported costs appear under **Cache warming** and do not add memory deliveries. Settings also show quota use including reservations, which can exceed the settled count. Use the provider’s billing records to confirm amounts. See [long-term memory V2](../workflows/memory-v2.md).
+
+## Check the knowledge base budget
+
+Under **Services → Local knowledge base**, check the monthly total. Scribe reserves tokens for input and the allowed output before each request. It settles each attempt against the month of the reservation, including retries, truncated responses and interrupted calls. Estimated charges are marked when the final usage is missing. An interrupted request with no output count may use the reserved output limit as its estimate. Provider billing can differ.
 
 ## Inspect a model request
 
-> In 1.2.4, open **Model request trace** in **Usage** to inspect the input and result of individual model requests.
+> Open **Model request trace** in **Usage** to inspect the recorded input and result of individual model requests.
 
 1. In **Model request trace**, choose **By session** to expand a conversation, or **By request** to find an individual call by time.
 2. Check the source and outcome. One task can have main chat, subagent, summary, approval, or attachment analysis calls.

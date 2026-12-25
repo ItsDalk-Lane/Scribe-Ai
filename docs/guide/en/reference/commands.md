@@ -11,9 +11,9 @@ Open **Obsidian Settings → Scribe Ai**.
 | Tab | Settings |
 | --- | --- |
 | General | Placement of chat and panels, confirmation for deletion and archiving, smooth caret, media output folders, and Windows shell choice |
-| Personalization | Vault instructions, trusted folder instructions, long-term memory switch, and entries to open the memory center and long-term memory settings |
+| Personalization | Vault instructions, trusted folder instructions, memory center, memory settings and access to chat originals |
 | Models | Providers, credentials, protocols, embedding options and testing, model capabilities, and context limits |
-| Services | Media, document analysis, web search, local knowledge base, history search, completion, quick actions, and annotations |
+| Services | Media, document analysis, web search, local knowledge base, completion, quick actions, and annotations |
 | Skills | View, enable, create, or import skills, shared directories, and skill catalog limits |
 | Subagents | Delegation modes, lower-cost read-only routing, concurrency, depth, and roles |
 | MCP | Add, import, or export servers, enable individual tools, and control how definitions are loaded |

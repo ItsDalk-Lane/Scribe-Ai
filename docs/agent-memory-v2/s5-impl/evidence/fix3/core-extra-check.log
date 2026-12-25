@@ -1,0 +1,15 @@
+✔ S5-FIX3-S 撤销只释放本事实来源保护 denied (64.179583ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 second-forgotten (40.922542ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 second-purged (37.006041ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 ok (38.114417ms)
+✔ S5-FIX3-S 老格式进度不保留候选副本 reopen (33.02875ms)
+✔ S5-FIX3-S 老格式进度不保留候选副本 purge (32.374208ms)
+✔ S5-FIX3-Q 多次实际派发不得遗留未结算的预留或在途请求 (31.146125ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 349.238542

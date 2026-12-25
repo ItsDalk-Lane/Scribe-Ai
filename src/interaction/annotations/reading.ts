@@ -6,6 +6,7 @@ import { AnnotationFailure, type Annotation, type AnnotationKind } from '../../o
 import { annotationSettings } from '../../orchestration/annotations/settings';
 import { applyAnnotationTones, createAnnotationIcon, createAnnotationMark } from '../../ui/annotationMark';
 import { tr } from '../locales/translate';
+import { confirmEditorSend } from '../editorSend';
 import { verifyNote } from '../quickActions/selection';
 import { AnnotationOverlayHost, annotationErrorText, type EditSession } from './overlays';
 import { openAnnotation } from './navigation';
@@ -268,13 +269,16 @@ class ReadingAnnotations {
 			generate: async (input, signal, onText) => {
 				const file = plugin.app.vault.getFileByPath(record.path);
 				if (!file) throw new AnnotationFailure('annotations-selection-changed');
+				const path = record.path;
+				await confirmEditorSend(plugin.app, path, signal);
+				if (file.path !== path || record.path !== path) throw new AnnotationFailure('annotations-selection-changed');
 				const source = await plugin.app.vault.read(file);
 				const item = locateAll(source, service.recordsOf(record.path)).find(placement => placement.record === record && !placement.lost);
 				const { settings, communication: { models } } = plugin.services;
 				const receiver = annotationReceiver(settings, models);
 				await streamAnnotation({ kind: record.kind, input, selection: item ? source.slice(item.from, item.to) : record.original,
 					note: source, from: item?.from ?? -1, to: item?.to ?? -1, receiver, settings, models, signal, onText,
-					verifySelection: async () => plugin.app.vault.getFileByPath(record.path) === file && await verifyNote(plugin, record.path)
+					verifySelection: async () => path === record.path && plugin.app.vault.getFileByPath(record.path) === file && await verifyNote(plugin, record.path)
 						&& service.recordsOf(record.path).includes(record) && await plugin.app.vault.read(file) === source });
 			},
 		};

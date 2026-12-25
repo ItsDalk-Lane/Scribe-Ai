@@ -1,0 +1,57 @@
+$ npm run lint
+
+> scribe-ai@1.2.5 lint
+> eslint . && npm run check:ui
+
+
+<TEMP>/jiti/Scribe Ai-eslint.config.844019ec.mjs
+  0:0  error  Parsing error: <TEMP>/jiti/Scribe Ai-eslint.config.844019ec.mjs was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject.
+allowDefaultProject is set to ["eslint.config.mts","manifest.json"], which does not match '<TEMP>/jiti/Scribe Ai-eslint.config.844019ec.mjs'
+
+<REPO>/.work/dbg-child.mjs
+  0:0  error  Parsing error: <REPO>/.work/dbg-child.mjs was not found by the project service. Consider either including it in the tsconfig.json or including it in allowDefaultProject.
+allowDefaultProject is set to ["eslint.config.mts","manifest.json"], which does not match '.work/dbg-child.mjs'
+
+<REPO>/output/scribe-conversation-dedup-2026-12-20/codec.mjs
+    9:16  error  Unexpected control character(s) in regular expression: \x1e, \x1f  no-control-regex
+   73:29  error  Unexpected control character(s) in regular expression: \x1e, \x1f  no-control-regex
+  126:30  error  Unexpected control character(s) in regular expression: \x1e, \x1f  no-control-regex
+
+<REPO>/output/scribe-conversation-dedup-2026-12-20/verify.mjs
+  264:11  error  'delivery' is assigned a value but never used  no-unused-vars
+
+<REPO>/src/interaction/novel/vault/index.ts
+  211:18  warning  Use 'FileManager.trashFile()' instead of 'Vault.trash()' to respect the user's file deletion preference  obsidianmd/prefer-file-manager-trash-file
+
+<REPO>/src/orchestration/memoryV2/tests/s2Fix1.test.ts
+  522:41  warning  Use 'window.setTimeout()' instead of 'setTimeout()' for popout window compatibility  obsidianmd/prefer-window-timers
+  548:41  warning  Use 'window.setTimeout()' instead of 'setTimeout()' for popout window compatibility  obsidianmd/prefer-window-timers
+  607:52  warning  Use 'window.setTimeout()' instead of 'setTimeout()' for popout window compatibility  obsidianmd/prefer-window-timers
+
+<REPO>/src/orchestration/memoryV2/tests/s5Fix2Concurrency.test.ts
+  52:15  error  This assertion is unnecessary since the receiver accepts the original type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+<REPO>/src/orchestration/memoryV2/tests/s5Fix2Dream.test.ts
+  15:9  error  This assertion is unnecessary since the receiver accepts the original type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+<REPO>/src/orchestration/memoryV2/tests/s5Fix2History.test.ts
+  79:66  error  This assertion is unnecessary since the receiver accepts the original type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+<REPO>/src/orchestration/memoryV2/tests/s5Fix2Quota.test.ts
+  20:10  error  A method that is not declared with `this: void` may cause unintentional scoping of `this` when separated from its object.
+Consider using an arrow function or explicitly `.bind()`ing the method to avoid calling the method with an unintended `this` value. 
+If a function does not access `this`, it can be annotated with `this: void`  @typescript-eslint/unbound-method
+
+<REPO>/src/orchestration/memoryV2/tests/s5Fix2Wiki.test.ts
+  3:10  warning  'R' is defined but never used  @typescript-eslint/no-unused-vars
+
+<REPO>/src/orchestration/memoryV2/tests/sessionEntries.test.ts
+   36:39  warning  Use 'window.setTimeout()' instead of 'setTimeout()' for popout window compatibility  obsidianmd/prefer-window-timers
+  114:93  warning  Use 'window.setTimeout()' instead of 'setTimeout()' for popout window compatibility  obsidianmd/prefer-window-timers
+  123:38  warning  Use 'window.setTimeout()' instead of 'setTimeout()' for popout window compatibility  obsidianmd/prefer-window-timers
+
+✖ 18 problems (10 errors, 8 warnings)
+  3 errors and 6 warnings potentially fixable with the `--fix` option.
+
+
+exit 1

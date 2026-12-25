@@ -242,7 +242,7 @@ async function walkDirectory(context: WalkContext, directoryRelative: string, di
 		// 只有所选根目录自身失败才是整体失败；普通子目录保持非致命诊断。
 		if (isRoot) return rootWalkFailure(directoryRelative, error, opened ? 'enumerate' : 'open');
 		if (isMissing(error)) {
-			context.diagnostics.push({ code: 'file-unreadable', message: '目录已不存在：' + directoryRelative, path: directoryRelative });
+			context.diagnostics.push({ code: 'scope-missing', message: '目录已不存在：' + directoryRelative, path: directoryRelative });
 		} else {
 			context.diagnostics.push({ code: 'scope-unreadable', message: '无法读取目录：' + directoryRelative, path: directoryRelative });
 		}

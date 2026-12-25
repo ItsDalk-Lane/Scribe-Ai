@@ -21,6 +21,7 @@ import { tr } from '../locales/translate';
 import { uiText, type UiText } from '../uiText';
 import { uiLanguage } from '../uiLanguage';
 import { confirmAction } from '../ConfirmModal';
+import { reviewChatDeletion, type BackupHistory } from '../confirmHistoryAction';
 import EditableConversation from './EditableConversation';
 import type { EditableConversationProps } from './EditableConversation';
 import { openWorkspaceEditor, setWorkspacePathTooltip, workspaceItem } from './ConversationWorkspace';
@@ -174,6 +175,7 @@ interface HistoryProps extends ConversationListProps {
 
 export interface WorkspaceGroups {
 	items: readonly SavedWorkspaceGroup[];
+	backupHistory?: BackupHistory;
 	catalog?: (folders: string[]) => SavedWorkspaceGroup[];
 	pagination?: {
 		limits: ReadonlyMap<string, number>;
@@ -222,17 +224,19 @@ function WorkspaceGroup({ group, name, expanded, onNew, groups, ...list }: Conve
 		setBusy(true);
 		try {
 			const targets = await sessions.workspaceConversations(group);
+			const review = await reviewChatDeletion(list.app, targets, groups.backupHistory);
 			if (!menuTrigger.current?.isConnected) { setBusy(false); return; }
 			const title = tr('workspace-delete');
 			const untitled = uiText().chatUntitled;
 			confirmAction(list.app, {
 				title, confirmText: title, cancelText: tr('cancel'),
-				message: tr('workspace-delete-confirm', { name, count: targets.length }),
+				message: tr('workspace-delete-confirm', { name, count: targets.length }) + review.warning,
+				secondary: review.secondary,
 				items: { label: tr('workspace-delete-chat-list'), entries: targets.map((chat) => {
 					const chatTitle = chat.title || untitled;
 					return chat.archived ? tr('workspace-delete-archived-chat', { title: chatTitle }) : chatTitle;
 				}) },
-				onConfirm: async () => { await sessions.deleteWorkspaceGroup!(group, targets).catch(report); },
+				onConfirm: async () => { if (await review.current()) await sessions.deleteWorkspaceGroup!(group, targets).catch(report); },
 				onClose: () => { setBusy(false); menuTrigger.current?.ownerDocument.defaultView?.requestAnimationFrame(restoreFocus); },
 			});
 		} catch (cause) { setBusy(false); report(cause); }

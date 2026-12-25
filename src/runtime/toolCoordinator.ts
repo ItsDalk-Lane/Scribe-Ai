@@ -37,6 +37,11 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 	return {
 		async *runCalls(state, ctx, approve, skip) {
 			const { task, signal, permissions, readFiles, readDelivery, cwd, observer } = ctx;
+			// 调用编号仅在同一条助手消息内唯一。后台命令结束时也应归入当初发起它的消息。
+			const saveChange = ctx.recordFileChange;
+			const messageId = saveChange && [...state.messages].reverse().find(m => m.role === 'assistant' && m.toolCalls?.length)?.id;
+			const recordFileChange: ToolContext['recordFileChange'] = messageId && saveChange
+				? receipt => saveChange({ ...receipt, messageId }) : saveChange;
 			// 在首次等待之前固定整批。后续排队、并发回退、审批和人工重试都使用同一份参数。
 			const invalid = new Map<number, ReturnType<typeof toolFailure>>();
 			const pending = state.pendingCalls.map((call, index) => {
@@ -63,10 +68,11 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 			const toolContext: ToolContext = {
 				callOrigin: ctx.callOrigin ?? 'model',
 				callerModel: { providerId: ctx.model.providerId, model: ctx.model.model },
-				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner,
+				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList,
 				signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace,
 				projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordAudit: ctx.recordAudit,
-				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized, historySearch: ctx.historySearch,
+				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized,
+				memoryV2: ctx.memoryV2, memoryV2Access: ctx.memoryV2Access, openMemoryWritePreview: ctx.openMemoryWritePreview, historySearch: ctx.historySearch,
 				skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 				chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
 				attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
@@ -145,7 +151,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				try {
 					const raw = await executor.execute(call, {
 						...toolContext,
-						recordFileChange: ctx.recordFileChange, recordRequest: ctx.recordRequest, recordApproval, recordRollback: ctx.recordRollback,
+						recordFileChange, recordRequest: ctx.recordRequest, recordApproval, recordRollback: ctx.recordRollback,
 						browserBatch, readCursor, programmaticSearchPage: observePage(call),
 						programmaticSteering, batchSteering,
 						// 模型选的是批量入口。子项仍逐一检查插话、任务状态、目录规则以及执行器中的实际权限。
@@ -221,9 +227,10 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 							retrySignal.throwIfAborted();
 							spent = true;
 							ctx.checkModel?.();
-							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized,
+							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList, memory: ctx.memory,
+								memoryAuthorized: ctx.memoryAuthorized, memoryV2: ctx.memoryV2, memoryV2Access: ctx.memoryV2Access, openMemoryWritePreview: ctx.openMemoryWritePreview,
 								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
-								recordApproval: ctx.recordApproval, recordFileChange: ctx.recordFileChange, recordRollback: ctx.recordRollback });
+								recordApproval: ctx.recordApproval, recordFileChange, recordRollback: ctx.recordRollback });
 						},
 					});
 				}

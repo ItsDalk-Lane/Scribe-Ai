@@ -11,6 +11,7 @@ import type { ReadyInvocation } from './toolInvocation';
 import { approvalAllowed, approvalEffects, approvalOutcome, approvalPreview, deniedToolContent } from './support/approvalDecision';
 import { randomUUID } from 'node:crypto';
 import { ToolReviewDeniedError } from '../types';
+import { sanitizeMemoryToolInput } from '../orchestration/memoryV2/sanitize';
 import type { ApprovalResult, ToolCall, ToolContext, ToolExecutor, ToolRegistry, ToolResult } from '../types';
 
 /** 执行前校验、取得授权，再返回可直接配对的工具结果。 */
@@ -38,6 +39,8 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 			const { entry, target, input } = invocation;
 			const effective = target.tool;
 			signal.throwIfAborted();
+			const approvalInput = sanitizeMemoryToolInput(call.name, call.input);
+			const recordedInput = sanitizeMemoryToolInput(effective.name, input);
 			const preview = prepared.approval && approvalPreview(target, prepared.approval);
 			// 人工重试还必须指向原来的入口、目标和版本，不能只比较展示文字。
 			const identity = preview?.kind === 'shell' && prepared.approvalIdentity
@@ -66,7 +69,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 					...(preview.reason && { reason: preview.reason }),
 					...(preview.intent && { intent: preview.intent }), ...(preview.background && { background: true }),
 					...(preview.fileCreate && { fileCreate: true as const }),
-					...(preview.humanRequired && { humanRequired: true }), input: call.input,
+					...(preview.humanRequired && { humanRequired: true }), input: approvalInput,
 				};
 				await recordApproval({ ...base, phase: 'request' });
 				const requestedAt = Date.now();
@@ -104,7 +107,7 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 			recheckAccess(invocation, ctx);
 			try {
 				await ctx.recordAudit?.({ kind: 'tool', phase: 'start', at: Date.now(), callId: call.id,
-					input, approvalId, ...protection });
+					input: recordedInput, approvalId, ...protection });
 			} catch {
 				return failure('Could not save tool start audit record; operation was not executed.', 'tool-audit-start-failed');
 			}
@@ -119,13 +122,16 @@ export function createToolExecutor(registry: ToolRegistry, cacheDirectory?: stri
 			}
 			const output = await prepared.run(editedContent);
 			completion.verifyDelivery?.();
-			const { result, code } = await projectToolResult(output, ctx, {
+			const projected = await projectToolResult(output, ctx, {
 				callId: call.id, name: effective.name, limit: resultLimit(entry.tool, effective), cacheDirectory,
 			});
+			const { result, code } = projected;
 			completion.verifyDelivery?.();
 			const outcome = completion.externalRequest?.state === 'uncertain'
 				? completion.externalRequest.kind + '-outcome-unknown' : code;
-			return finish(approvalId ? { ...result, approvalId } : result, outcome);
+			const receipt = prepared.memoryV2Receipt;
+			const withReceipt = receipt ? { ...result, memoryV2Receipt: receipt } : result;
+			return finish(approvalId ? { ...withReceipt, approvalId } : withReceipt, outcome);
 		} catch (error) {
 			const external = completion?.externalRequest && externalFailure(completion.externalRequest);
 			if (external) return failure(external.message, external.code);

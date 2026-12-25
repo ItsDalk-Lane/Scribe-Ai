@@ -49,7 +49,7 @@ Use **Advanced → Command permissions → Allowed commands** to remove an entry
 
   ![① Run /diff and expand the target note. ② Check the lines that were written. The last task here is the one added during approval.](../../../readme/en/approval-diff-result.png)
 
-- In Full access, built-in tools check for backups before changing or deleting protected files. Explicit backup, deletion, and restore tools are also available in this mode. Use a backup recorded for the exact path you want to restore.
+- Full access provides dedicated backup, delete and restore tools. The delete tool saves and verifies a complete copy, including for large notes. A failed check stops deletion. Obsidian handles ordinary indexed vault files according to its trash settings. Other files may be permanently removed. To restore a file, specify the exact path recorded for the backup. Shell commands have their own deletion behavior.
 - Shell commands run independently of the built-in file backup checks. Use an independent copy or version control when recovery matters.
 
 [Agent tasks and plans](../workflows/agent.md) · [Data and outgoing requests](data.md)

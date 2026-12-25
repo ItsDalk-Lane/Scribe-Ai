@@ -1,0 +1,182 @@
+✔ S4-FIX2-1：写入授权识别否定、对象与正文边界、歧义指代、预取消与撤销唯一绑定 (75.051875ms)
+✖ S4-FIX2-2：错误身份不改原待办，跨实例并发、授权变化与中断恢复保持一致 (30.938459ms)
+✔ S4-FIX2-3：预览确认后刷新持久记录与本地反馈，撤销后旧凭据失效且重复标记正确 (35.115458ms)
+✔ S4-FIX2-4：冲突先在已获准有效集合解决，再施加日期、编号、问题等收窄条件 (87.6865ms)
+✔ S4-FIX2-5：深度原文许可持续复核到发送与传输前，并校验收件地址与路由证明 (192.935792ms)
+✔ S4-FIX2-6：深度以裁减后实际发送材料为唯一快照，裁掉卡片引用无效，遗忘已发送未选卡片使回执失效 (170.779209ms)
+✖ S4-FIX2-7：任务结束统一释放分析与回执缓存，释放后投影失效且迟到结果不交付 (66.229708ms)
+✔ S4-FIX2-8：未确定派发取消保留额度，已派发读取撤权及时中断等待 (165.855708ms)
+✔ S4-FIX2-9：回执严格核对调用/授权/模板/别名，分段重组校验唯一性总数与单段容量 (55.997333ms)
+✔ S4-FIX5-1：完整要求中记忆动词的对象仍须是记忆，不得改同名文件、界面或任务 (130.215208ms)
+✔ S4-FIX5-2：范围出现在动作之前或之后，不能截掉范围后共享到其他会话 (47.638125ms)
+✔ S4-FIX5-2：同对话允许更正，仅本对话的条件不得改动其他范围中的原条目 (55.741792ms)
+✔ S4-FIX5-2：不允许把有条件的更正或取代写成无条件规则 (65.961166ms)
+✔ S4-FIX5-3：禁止保留的资料和仅本轮的临时要求不进入条目、预览和撤销记录 (35.58225ms)
+✔ S4-FIX5-3：禁止留存的条件在引文外仍有效，也不能截去凭据标签只保留值 (23.231458ms)
+✔ S4-FIX5-3：手工表单预览、新建、更正和取代共用阻断规则，正常编辑不受影响 (50.867166ms)
+✔ S4-FIX5-3：已存在的敏感待办不能通过恢复确认写入 (33.147416ms)
+✔ S4-FIX5-3：深度候选仅有受限条目时不审批、不派发，混合时只发送合规卡片 (75.180833ms)
+✔ S4-FIX5-3：已授权的正常原文可发送，含凭据或禁止转交的原文必须排除 (311.209291ms)
+✔ S4-FIX5-3：审批白名单不能越过发出前的最后一次资料复核 (71.467541ms)
+✔ S4-FIX5-3：深度推理生成的受限文字不进入主模型回执 (51.081708ms)
+✖ S4-FIX5-1：文件主题的记忆可以被明确删除，停用同名提醒服务不能停用规则 (17.027833ms)
+✖ S4-FIX5-2：完整的多句规则可保存，省略后续否定或截止日期则不能生效 (14.146083ms)
+✖ S4-FIX5-2：插话收窄到本对话时不能沿用最初的工作区范围，禁止留存同样有效 (11.530125ms)
+✖ S4-FIX5-3：禁止留存的多种表述不能通过表单或文本写入，普通的带条件规则仍可保存 (13.722291ms)
+✖ S4-FIX5-3：审批前检查完整问题、长上下文和插话，禁止转给模型的资料不能被截短再发送 (17.301917ms)
+✔ S4-WIRING 1：主 Agent 首轮固定声明两项工具；标记正文只进请求不进会话，重启后按引用恢复 (361.457042ms)
+✔ S4-WIRING 2：权限矩阵限制普通对话、计划、侧聊与子代理的工具声明；原生延迟与满窗口仍保留固定工具 (354.043375ms)
+✖ S4-WIRING 3：写入工具真实链路先预览再确认；旧写入参数被拒绝；宿主界面可取消 (176.66275ms)
+✔ S4-WIRING 4：固定工具清单的真实场景不随命中结果变化；场景字段受限入口保持关闭 (0.44ms)
+ℹ tests 30
+ℹ suites 0
+ℹ pass 22
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1097.200625
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix2.test.cjs:43699:35
+✖ S4-FIX2-2：错误身份不改原待办，跨实例并发、授权变化与中断恢复保持一致 (30.938459ms)
+  AssertionError [ERR_ASSERTION]: 撤权用例预览必须触发：{"status":"invalid","id":null,"v":null,"undo":null,"reason":"restricted-content"}
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix2.test.cjs:43724:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix2.test.cjs:44061:35
+✖ S4-FIX2-7：任务结束统一释放分析与回执缓存，释放后投影失效且迟到结果不交付 (66.229708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'invalid' !== 'ok'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix2.test.cjs:44078:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'invalid',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43572:35
+✖ S4-FIX5-1：文件主题的记忆可以被明确删除，停用同名提醒服务不能停用规则 (17.027833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'applied'
+  - 'invalid'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43580:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'applied',
+    expected: 'invalid',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43583:35
+✖ S4-FIX5-2：完整的多句规则可保存，省略后续否定或截止日期则不能生效 (14.146083ms)
+  AssertionError [ERR_ASSERTION]: Expected "actual" to be strictly unequal to:
+  
+  'applied'
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43588:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'applied',
+    expected: 'applied',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43596:35
+✖ S4-FIX5-2：插话收窄到本对话时不能沿用最初的工作区范围，禁止留存同样有效 (11.530125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'workspace'
+  - 'conversation'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43608:29)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'workspace',
+    expected: 'conversation',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43615:35
+✖ S4-FIX5-3：禁止留存的多种表述不能通过表单或文本写入，普通的带条件规则仍可保存 (13.722291ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   0,
+  +   1,
+  +   2
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43627:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 1, 2 ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43633:35
+✖ S4-FIX5-3：审批前检查完整问题、长上下文和插话，禁止转给模型的资料不能被截短再发送 (17.301917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4Fix5.test.cjs:43642:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4ToolWiring.test.cjs:115660:35
+✖ S4-WIRING 3：写入工具真实链路先预览再确认；旧写入参数被拒绝；宿主界面可取消 (176.66275ms)
+  AssertionError [ERR_ASSERTION]: 模型服务请求失败（request-failed）。
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-kfoXi8/orchestration/memoryV2/tests/s4ToolWiring.test.cjs:115686:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

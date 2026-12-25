@@ -1109,10 +1109,11 @@ void test('实际命令经计划适配后仍按授权范围放行，撤销或进
 	const input = { command: 'echo scoped', elevated: true };
 	const records: ApprovalRecord[] = [];
 	let enabled = true;
-	const run = await createRunContext(ctx.task, {
+	const forChat = (sideChat: boolean) => createRunContext(ctx.task, {
 		cwd: ctx.cwd, model: { providerId: 'test', model: 'test' }, observer: {}, signal: ctx.signal,
-	}, ctx.app.vault.configDir, () => true, false, 'ask', (cwd, command, scope) => enabled
+	}, ctx.app.vault.configDir, () => true, sideChat, 'ask', (cwd, command, scope) => enabled
 		&& records.some(record => record.outcome === 'always-allow' && record.rule && matchesCommand(record.rule, cwd, command, undefined, scope)));
+	const run = await forChat(false);
 	connectPlanRun(run, { append: async () => {}, readPlanDraft: async () => undefined,
 		savePlanDraft: async () => assert.fail('unexpected draft') }, ctx.app.vault.configDir, () => true, () => true, () => {});
 	ctx.permissions = run.permissions;
@@ -1129,6 +1130,11 @@ void test('实际命令经计划适配后仍按授权范围放行，撤销或进
 	assert.equal((await execute(ctx, name, input)).isError, false);
 	assert.equal(records.at(-1)?.outcome, 'pre-approved');
 	assert.equal(asked, 0);
+	const side = await forChat(true);
+	const preview: ToolApproval = { title: name, target: ctx.cwd, kind: 'shell',
+		after: input.command, commandScope: records[1]!.rule!.scope };
+	assert.equal(side.permissions.isPreApproved?.(preview), true);
+	assert.equal(side.permissions.isPreApproved?.({ ...preview, after: input.command + ' changed' }), false);
 	for (const args of [{ ...input, run_in_background: true }, { ...input, timeout: 3000 }, { ...input, command: input.command + ' changed' }]) {
 		assert.equal((await execute(ctx, name, args)).isError, true);
 	}
@@ -1139,11 +1145,11 @@ void test('实际命令经计划适配后仍按授权范围放行，撤销或进
 	const revoked = await execute(ctx, name, input);
 	assert.equal(revoked.isError, true);
 	assert.match(revoked.content, /permissions have changed/u);
+	assert.equal(side.permissions.isPreApproved?.(preview), false);
 	enabled = true;
 	await run.plan!.enter();
 	assert.equal(ctx.permissions.canCallTool(registry.find(name)!), false);
-	assert.equal(ctx.permissions.isPreApproved?.({ title: name, target: ctx.cwd, kind: 'shell',
-		after: input.command, commandScope: records[1]!.rule!.scope }), false);
+	assert.equal(ctx.permissions.isPreApproved?.(preview), false);
 	assert.equal((await execute(ctx, name, input)).isError, true);
 	assert.equal(asked, 3);
 });

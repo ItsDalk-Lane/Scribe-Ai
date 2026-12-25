@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "examples": [
     {
       "stage": "MAIN",
@@ -246,7 +246,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": null,
@@ -257,6 +258,37 @@
         "detail": null
       },
       "note": "宿主只返回当前允许的一条命中。"
+    },
+    {
+      "stage": "SEARCH",
+      "name": "跨会话查一句原话",
+      "input": {
+        "mode": "history",
+        "query": "青柠"
+      },
+      "output": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "H_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "origin": "用户原话",
+            "v": 1,
+            "scope": "workspace",
+            "text": "青柠改到周四。",
+            "when": "聊天原话 · 用户 · 2026-06-08T12:00:00.000Z",
+            "at": "2026-06-08",
+            "refs": [
+              "Q_sample"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
+      }
     },
     {
       "stage": "SEARCH",
@@ -277,7 +309,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": null,
@@ -307,7 +340,8 @@
             "at": "2026-06-08",
             "refs": [
               "U2"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": null,
@@ -339,7 +373,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M2",
@@ -350,7 +385,8 @@
             "at": "2026-06-08",
             "refs": [
               "U2"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": null,
@@ -381,7 +417,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": null,
@@ -436,7 +473,8 @@
             "at": "2026-06-08",
             "refs": [
               "U2"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": {
@@ -1523,7 +1561,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M2",
@@ -1534,7 +1573,8 @@
             "at": "2026-06-08",
             "refs": [
               "U2"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M3",
@@ -1545,7 +1585,8 @@
             "at": "2026-06-03",
             "refs": [
               "V1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "evidence": [
@@ -1592,7 +1633,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M2",
@@ -1603,7 +1645,8 @@
             "at": "2026-06-08",
             "refs": [
               "U2"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M3",
@@ -1614,7 +1657,8 @@
             "at": "2026-06-03",
             "refs": [
               "V1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "evidence": [
@@ -1654,7 +1698,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M2",
@@ -1665,7 +1710,8 @@
             "at": "2026-06-08",
             "refs": [
               "U2"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M3",
@@ -1676,7 +1722,8 @@
             "at": "2026-06-03",
             "refs": [
               "V1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "evidence": [
@@ -1725,7 +1772,8 @@
             "at": "2026-06-03",
             "refs": [
               "V1"
-            ]
+            ],
+            "origin": "长期记忆"
           },
           {
             "id": "M4",
@@ -1736,7 +1784,8 @@
             "at": "2026-06-08",
             "refs": [
               "V2"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "evidence": [
@@ -2155,7 +2204,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": null,
@@ -2183,7 +2233,8 @@
             "at": "2026-06-03",
             "refs": [
               "U1"
-            ]
+            ],
+            "origin": "长期记忆"
           }
         ],
         "analysis": {
@@ -2563,6 +2614,35 @@
         "verdict": "applied",
         "spans": [],
         "reason": "表达礼貌。"
+      }
+    },
+    {
+      "stage": "SEARCH",
+      "name": "不能把用户原话当作长期记忆",
+      "base": "跨会话查一句原话",
+      "check": "output",
+      "replace": {
+        "status": "ok",
+        "items": [
+          {
+            "id": "H_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "origin": "长期记忆",
+            "v": 1,
+            "scope": "workspace",
+            "text": "青柠改到周四。",
+            "when": "聊天原话 · 用户 · 2026-06-08T12:00:00.000Z",
+            "at": "2026-06-08",
+            "refs": [
+              "Q_sample"
+            ]
+          }
+        ],
+        "analysis": null,
+        "excerpt": null,
+        "job": null,
+        "gaps": [],
+        "truncated": false,
+        "detail": null
       }
     }
   ]

@@ -1,8 +1,10 @@
 [User guide](../README.md) / How-to guides
 
-# Long-term memory
+# Legacy long-term memory
 
-Long-term memory keeps shared personal preferences, durable project decisions, and verified approaches from earlier tasks. It is separate from the local knowledge base and chat history search: the knowledge base indexes reference material, history search looks up original chat wording on demand, and long-term memory stores only organized rules and experiences. It never copies chats, model requests, or traces into memory files.
+This archived guide describes earlier files and settings. The current plugin no longer runs legacy writes or reviews. Follow [Long-term memory V2](memory-v2.md) to preview legacy data and confirm the entries to import.
+
+Legacy long-term memory stores preferences, decisions and verified approaches. Current versions search chat originals through [memory V2](memory-v2.md) and index documents in the local knowledge base.
 
 Long-term memory is off by default. When enabled, regular chat can use shared preferences and current-workspace decisions as reference, and recall a verified experience when it fits the task. These entries are reference evidence only: they never replace the current user request or grant permission.
 
@@ -22,7 +24,7 @@ Long-term memory is off by default. When enabled, regular chat can use shared pr
 - **Limits:** set the UTF-8 byte limit of one review input and the daily and monthly call limits. Reaching a limit skips or pauses work rather than sending more.
 - **Pause and resume:** pausing stops queued reviews and clears pending history previews; authorization and switches stay consistent and the preview confirm button is disabled while paused. Resuming continues later and requires a fresh preview before confirming. Failed items can be retried.
 - **Cleanup and skills:** two independent switches for automatic memory cleanup and for skill creation or update suggestions. Turning cleanup off and on again preserves your separate skill switch choice instead of forcing it back on. Nothing is applied without your confirmation. Cleanup and review state are isolated by memory folder so visiting an empty folder does not drop drafts in another folder, while global daily/monthly usage is not reset by switching folders.
-- **Chat original search:** still controlled separately under **Services → History search**; memory settings never turn it on or off.
+- **Chat originals** are managed by memory V2. Legacy memory settings cannot grant access to messages.
 - **Legacy topic import:** preview old topic files and import them as pending memories only after confirmation.
 
 ## What the memory center can do
@@ -46,7 +48,7 @@ Long-term memory is off by default. When enabled, regular chat can use shared pr
 - The review model receives checked short evidence only, such as user wording excerpts and real verified command results. It does not receive whole chats or full tool output. It may propose a preference, decision, or reusable experience. Uncertain, temporary, or conflicting candidates go to **Needs confirmation** for you to approve in the memory center.
 - Reviews check the real receiver address, current authorization, source version, original-message exclusions, and deletion state. Changing the receiver, turning the feature off, pausing, or changing sources invalidates in-flight results.
 - Review model calls are counted separately as **Memory review** in Usage, not as conversations, knowledge base, or quick actions. They obey the daily, monthly, per-call input and attempt limits. When no pricing is available, Scribe states that cost is unknown and does not guess an amount.
-- Recalled experiences appear as a temporary `<memories>` synthetic user message immediately after the matching real user input. They are not written into the chat record, and original chat text is not injected automatically. Under context pressure Scribe first drops low-value items, then distills useful long entries into their existing short conclusions with IDs preserved; when budget returns they can be recalled again. The entries and versions actually delivered with each reminder are saved with the conversation record (never the memory text): after a restart or in later turns the reminder returns unchanged right after the original question, and old questions are not searched again. Removed entries, withdrawn sources, disabled memory or a different recipient stop the replay. When original wording is needed, the model still queries history search tools on demand.
+- Recalled experiences appear as a temporary `<memories>` synthetic user message immediately after the matching real user input. They are not written into the chat record, and original chat text is not injected automatically. Under context pressure Scribe first drops low-value items, then distills useful long entries into their existing short conclusions with IDs preserved; when budget returns they can be recalled again. The entries and versions actually delivered with each reminder are saved with the conversation record (never the memory text): after a restart or in later turns the reminder returns unchanged right after the original question, and old questions are not searched again. Removed entries, withdrawn sources, disabled memory or a different recipient stop the replay.
 
 ## Distill experience from old chats (history review)
 
@@ -55,7 +57,7 @@ Long-term memory is off by default. When enabled, regular chat can use shared pr
 3. Unchecking tasks, re-previewing after clearing the selection, changing workspaces or chats, or changing the review model or receiver invalidates the preview. Preview again before confirming; clearing the selection and previewing again still lists all selectable tasks with 0 selected, so you can re-check them and preview again without an empty page or automatic select-all. Confirmation is blocked when no eligible task is selected.
 4. After confirmation, only the selected tasks enter the review queue. Each task may make up to 3 attempts including retries. Duplicate or already processed tasks, and tasks whose source version changed, was excluded, deleted, or is no longer authorized, are skipped or marked unavailable rather than silently replaced.
 5. **Fork origin limit in older chats:** older chats did not save fork origin. Tasks whose source cannot be traced are marked **Unavailable** instead of being guessed.
-6. History review sends checked short evidence only and does not inject original text into later chats automatically. Later chats still query history search tools on demand. Finished experiences appear under **Experience**; uncertain candidates appear under **Needs confirmation**.
+6. History review sends checked short evidence only and does not inject original text into later chats automatically. Finished experiences appear under **Experience**; uncertain candidates appear under **Needs confirmation**.
 
 ## Cleanup, merges, conflicts, and skill suggestions
 
@@ -80,7 +82,7 @@ Under **Long-term memory settings → Legacy topics**, select **Preview legacy t
 - **Knowledge base and note index isolation:** the current memory folder, every previously configured memory folder, and the default folder are always excluded from the local knowledge base and ordinary note indexes. This prevents memory content from being sent again or appearing in note search. Switching memory folders rechecks the knowledge index and removes copies left in now-excluded locations.
 - **Sync and migration:** memory Markdown follows vault sync or backups; private state and vectors stay under `.scribe-ai/`. Back up hidden folders when moving devices, or sync them separately, and check that sensitive content matches your sync service policy.
 - **Purging:** permanent purge removes the memory file, hidden copies, undo history, and related cleanup suggestions, but cannot delete original chats. Delete original conversations separately from chat history if needed.
-- **Separate from chat history search:** enabling long-term memory does not turn on history search. History search has its own switch, embedding model, scope, and index; see [Workspaces](projects.md). Viewing a source original in the memory center reads the committed chat record on demand and does not copy that original into memory files or provide it to models automatically.
+- For original messages from other chats, see [memory V2](memory-v2.md).
 - **Lightweight chat feedback:** chats show compact used, updated, needs-confirmation, disabled, removed and undone feedback; multiple items collapse by default into counts with expandable details. Recall feedback comes from an in-memory index updated only after a request is dispatched (IDs and versions only), review feedback comes from service state, and write feedback comes from tool receipts. Opening or updating a chat never rereads full request traces, bodies or attachments; tool receipts no longer duplicate titles or summaries, and unused items are not shown as used. Single write feedback offers details and safe undo bound to a specific operation ID and versions.
 
 [Workspaces](projects.md) · [Data and outgoing requests](../reference/data.md) · [Usage and model request traces](../reference/usage.md)

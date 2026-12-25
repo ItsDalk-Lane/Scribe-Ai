@@ -240,15 +240,15 @@ node scripts/benchmark-browser.mjs measure "测试库/.scribe-ai/conversations/�
 
 ## 实现与验证依据
 
-以下是对应的代码位置。每一组链接先说明它用于核查的机制。
+以下链接指向工作树中的相关文件。性能数字和界面行为记录于本次实测，复测时请核对所用构建。
 
 | 要核查的机制 | 入口与证据 |
 | --- | --- |
-| 界面如何创建一次任务，服务如何连接 | [交互入口](../src/interaction/components/TaskInput.tsx#L266) · [服务装配](../src/services.ts#L132) · [会话调度](../src/orchestration/sessionController.ts#L782) |
-| 请求如何组装、发送及继续运行 | [运行循环](../src/runtime/agentLoop.ts#L154) · [模型协调](../src/runtime/modelCoordinator.ts#L20) · [模型适配](../src/communication/providers.ts#L393) · [历史持久化](../src/orchestration/storage/conversationStore.ts#L548) |
-| 权限、常驻预算与按需检索 | [场景过滤](../src/tools/toolVisibility.ts#L18) · [用途与优先级](../src/tools/toolDiscovery.ts#L129) · [按需查询](../src/tools/deferredTools.ts#L117) · [请求选择](../src/orchestration/context/contextBuilder.ts#L508) · [执行核验](../src/tools/executor.ts#L20) |
-| 长对话、历史来源、证据裁剪 | [系统指令](../src/orchestration/context/systemPrompt.ts#L49) · [输入预算](../src/orchestration/context/contextBuilder.ts#L255) · [结构化预览](../src/orchestration/context/toolResultBudget.ts#L66) · [交接摘要](../src/orchestration/context/historySummary.ts#L101) · [标题过滤](../src/orchestration/conversationManagement.ts#L236) |
-| 文件和笔记的搜索范围、页数及出处 | [目录范围](../src/tools/searchTools.ts#L59) · [字段分页](../src/tools/workspaceTools.ts#L129) · [证据复用](../src/tools/noteEvidence.ts#L102) · [真实行号](../src/tools/readTools.ts#L152) · [缺口跟踪](../src/tools/support/readCoverage.ts#L7) · [引用核对](../src/tools/programmaticRead.ts#L87) · [轻应用读取](../src/tools/skillAppTool.ts#L78) |
-| 网页观察、批次记录、核验与审批 | [可见内容](../src/tools/external/browserPage.ts#L64) · [目录范围](../src/tools/external/browserCatalog.ts#L13) · [批量提取](../src/tools/external/browserExtract.ts#L92) · [成品校验](../src/tools/external/browserRecords.ts#L110) · [审批返回](../src/runtime/toolCoordinator.ts#L99) |
-| 网页摘要与外部工具的加载 | [原文节选](../src/tools/external/searchEvidence.ts#L18) · [本机展开](../src/tools/external/webTools.ts#L250) · [动态名额](../src/tools/external/mcpTools.ts#L246) · [去除双层编码](../src/tools/external/mcpConnection.ts#L167) |
-| 防止数量、召回和质量回退 | [常驻基线](../src/orchestration/tests/toolSurface.test.ts#L159) · [并行检索](../src/orchestration/tests/toolSurface.test.ts#L506) · [双语查询](../src/orchestration/tests/toolSurface.test.ts#L589) · [50 页核验](../src/tools/tests/browserTools.test.ts#L444) · [本机样本与统计](../scripts/benchmark-browser.mjs) · [统计测试](../scripts/benchmark-browser.test.mjs) |
+| 界面如何创建一次任务，服务如何连接 | [交互入口](../src/interaction/components/TaskInput.tsx) · [服务装配](../src/services.ts) · [会话调度](../src/orchestration/sessionController.ts) |
+| 请求如何组装、发送及继续运行 | [运行循环](../src/runtime/agentLoop.ts) · [模型协调](../src/runtime/modelCoordinator.ts) · [模型适配](../src/communication/providers.ts) · [历史持久化](../src/orchestration/storage/conversationStore.ts) |
+| 权限、常驻预算与按需检索 | [场景过滤](../src/tools/toolVisibility.ts) · [用途与优先级](../src/tools/toolDiscovery.ts) · [按需查询](../src/tools/deferredTools.ts) · [请求选择](../src/orchestration/context/contextBuilder.ts) · [执行核验](../src/tools/executor.ts) |
+| 长对话、历史来源、证据裁剪 | [系统指令](../src/orchestration/context/systemPrompt.ts) · [输入预算](../src/orchestration/context/contextBuilder.ts) · [结构化预览](../src/orchestration/context/toolResultBudget.ts) · [交接摘要](../src/orchestration/context/historySummary.ts) · [标题过滤](../src/orchestration/conversationManagement.ts) |
+| 文件和笔记的搜索范围、页数及出处 | [目录范围](../src/tools/searchTools.ts) · [字段分页](../src/tools/workspaceTools.ts) · [证据复用](../src/tools/noteEvidence.ts) · [真实行号](../src/tools/readTools.ts) · [缺口跟踪](../src/tools/support/readCoverage.ts) · [引用核对](../src/tools/programmaticRead.ts) · [轻应用读取](../src/tools/skillAppTool.ts) |
+| 网页观察、批次记录、核验与审批 | [可见内容](../src/tools/external/browserPage.ts) · [目录范围](../src/tools/external/browserCatalog.ts) · [批量提取](../src/tools/external/browserExtract.ts) · [成品校验](../src/tools/external/browserRecords.ts) · [审批返回](../src/runtime/toolCoordinator.ts) |
+| 网页摘要与外部工具的加载 | [原文节选](../src/tools/external/searchEvidence.ts) · [本机展开](../src/tools/external/webTools.ts) · [动态名额](../src/tools/external/mcpTools.ts) · [去除双层编码](../src/tools/external/mcpConnection.ts) |
+| 防止数量、召回和质量回退 | [常驻基线](../src/orchestration/tests/toolSurface.test.ts) · [并行检索](../src/orchestration/tests/toolSurface.test.ts) · [双语查询](../src/orchestration/tests/toolSurface.test.ts) · [50 页核验](../src/tools/tests/browserTools.test.ts) · [本机样本与统计](../scripts/benchmark-browser.mjs) · [统计测试](../scripts/benchmark-browser.test.mjs) |

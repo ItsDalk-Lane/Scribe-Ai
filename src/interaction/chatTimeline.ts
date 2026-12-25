@@ -2,6 +2,11 @@ import type { McpRestoreReason, Message, NoteRef, RunEvent, ShellOutputPreview, 
 import { isSubagentTool } from '../tools/subagentTools';
 import { isConversationSend } from './conversationPresentation';
 import { displayToolCall, toolPresentation } from './toolPresentation';
+import { fileTool } from './toolCardDetails';
+
+export function toolRowId(messageId: string, callId: string): string {
+	return `tool:${messageId}:${callId}`;
+}
 
 export type TextRow = { kind: 'text'; id: string; messageId: string; content: string; draft?: boolean; abandoned?: boolean; final?: true; progressUpdate?: true; segmentSummary?: string };
 export type ThinkingRow = {
@@ -79,7 +84,7 @@ export function applyTimelineChange(items: readonly TimelineItem[], change: Time
 }
 
 function groupKind({ id, call }: ToolRow): string {
-	if (call.name === 'read_skill' || isSubagentTool(call.name) || isConversationSend(call.name)) return `single:${id}`;
+	if (fileTool(call.name) || call.name === 'read_skill' || isSubagentTool(call.name) || isConversationSend(call.name)) return `single:${id}`;
 	const [, category, kind] = toolPresentation(call.name);
 	return !kind || category === 'page' ? 'tool:' + call.name : kind === 'notebook' ? 'edit' : kind;
 }

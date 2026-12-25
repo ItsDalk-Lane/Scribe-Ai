@@ -1,0 +1,1514 @@
+[
+  {
+    "heights": [],
+    "tag": "empty",
+    "width": 1015,
+    "height": 795,
+    "bytes": 53786,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-CN-light-1030-list",
+    "width": 1015,
+    "height": 795,
+    "bytes": 71075,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-light-1030-sent",
+    "width": 1015,
+    "height": 795,
+    "bytes": 87981,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本轮发送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-light-1030-history",
+    "width": 1015,
+    "height": 795,
+    "bytes": 89209,
+    "bg": "rgb(255, 255, 255)",
+    "page": "history",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理与历史"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-light-1030-settings",
+    "width": 1015,
+    "height": 795,
+    "bytes": 106158,
+    "bg": "rgb(255, 255, 255)",
+    "page": "settings",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "设置"
+  },
+  {
+    "tag": "zh-CN-light-390-keyboard",
+    "moved": true,
+    "changed": true
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-CN-light-390-list",
+    "width": 375,
+    "height": 718,
+    "bytes": 53192,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-light-390-sent",
+    "width": 375,
+    "height": 718,
+    "bytes": 61070,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本轮发送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-light-390-history",
+    "width": 375,
+    "height": 718,
+    "bytes": 61340,
+    "bg": "rgb(255, 255, 255)",
+    "page": "history",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理与历史"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-light-390-settings",
+    "width": 375,
+    "height": 718,
+    "bytes": 58142,
+    "bg": "rgb(255, 255, 255)",
+    "page": "settings",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "设置"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-CN-dark-1030-list",
+    "width": 1015,
+    "height": 795,
+    "bytes": 71378,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-dark-1030-sent",
+    "width": 1015,
+    "height": 795,
+    "bytes": 88364,
+    "bg": "rgb(30, 30, 46)",
+    "page": "sent",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本轮发送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-dark-1030-history",
+    "width": 1015,
+    "height": 795,
+    "bytes": 89523,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理与历史"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-dark-1030-settings",
+    "width": 1015,
+    "height": 795,
+    "bytes": 104157,
+    "bg": "rgb(30, 30, 46)",
+    "page": "settings",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "设置"
+  },
+  {
+    "tag": "zh-CN-dark-390-keyboard",
+    "moved": true,
+    "changed": true
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-CN-dark-390-list",
+    "width": 375,
+    "height": 718,
+    "bytes": 54354,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-dark-390-sent",
+    "width": 375,
+    "height": 718,
+    "bytes": 62146,
+    "bg": "rgb(30, 30, 46)",
+    "page": "sent",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本轮发送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-dark-390-history",
+    "width": 375,
+    "height": 718,
+    "bytes": 62378,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理与历史"
+  },
+  {
+    "heights": [],
+    "tag": "zh-CN-dark-390-settings",
+    "width": 375,
+    "height": 718,
+    "bytes": 56773,
+    "bg": "rgb(30, 30, 46)",
+    "page": "settings",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "设置"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-TW-light-1030-list",
+    "width": 1015,
+    "height": 795,
+    "bytes": 74047,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "記憶清單"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-light-1030-sent",
+    "width": 1015,
+    "height": 795,
+    "bytes": 90893,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本輪傳送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-light-1030-history",
+    "width": 1015,
+    "height": 795,
+    "bytes": 94563,
+    "bg": "rgb(255, 255, 255)",
+    "page": "history",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理與歷程"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-light-1030-settings",
+    "width": 1015,
+    "height": 795,
+    "bytes": 111271,
+    "bg": "rgb(255, 255, 255)",
+    "page": "settings",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "設定"
+  },
+  {
+    "tag": "zh-TW-light-390-keyboard",
+    "moved": true,
+    "changed": true
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-TW-light-390-list",
+    "width": 375,
+    "height": 718,
+    "bytes": 54876,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "記憶清單"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-light-390-sent",
+    "width": 375,
+    "height": 718,
+    "bytes": 63552,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本輪傳送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-light-390-history",
+    "width": 375,
+    "height": 718,
+    "bytes": 64417,
+    "bg": "rgb(255, 255, 255)",
+    "page": "history",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理與歷程"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-light-390-settings",
+    "width": 375,
+    "height": 718,
+    "bytes": 61669,
+    "bg": "rgb(255, 255, 255)",
+    "page": "settings",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "設定"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-TW-dark-1030-list",
+    "width": 1015,
+    "height": 795,
+    "bytes": 74567,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "記憶清單"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-dark-1030-sent",
+    "width": 1015,
+    "height": 795,
+    "bytes": 91314,
+    "bg": "rgb(30, 30, 46)",
+    "page": "sent",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本輪傳送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-dark-1030-history",
+    "width": 1015,
+    "height": 795,
+    "bytes": 95176,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理與歷程"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-dark-1030-settings",
+    "width": 1015,
+    "height": 795,
+    "bytes": 109188,
+    "bg": "rgb(30, 30, 46)",
+    "page": "settings",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "設定"
+  },
+  {
+    "tag": "zh-TW-dark-390-keyboard",
+    "moved": true,
+    "changed": false
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "zh-TW-dark-390-list",
+    "width": 375,
+    "height": 718,
+    "bytes": 55797,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "記憶清單"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-dark-390-sent",
+    "width": 375,
+    "height": 718,
+    "bytes": 64551,
+    "bg": "rgb(30, 30, 46)",
+    "page": "sent",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本輪傳送"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-dark-390-history",
+    "width": 375,
+    "height": 718,
+    "bytes": 65342,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理與歷程"
+  },
+  {
+    "heights": [],
+    "tag": "zh-TW-dark-390-settings",
+    "width": 375,
+    "height": 718,
+    "bytes": 60004,
+    "bg": "rgb(30, 30, 46)",
+    "page": "settings",
+    "title": "長期記憶 V2",
+    "tabs": [
+      "記憶清單",
+      "本輪傳送",
+      "整理與歷程",
+      "設定"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "設定"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "en-light-1030-list",
+    "width": 1015,
+    "height": 795,
+    "bytes": 75561,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "Memories"
+  },
+  {
+    "heights": [],
+    "tag": "en-light-1030-sent",
+    "width": 1015,
+    "height": 795,
+    "bytes": 85119,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "Sent this turn"
+  },
+  {
+    "heights": [],
+    "tag": "en-light-1030-history",
+    "width": 1015,
+    "height": 795,
+    "bytes": 89930,
+    "bg": "rgb(255, 255, 255)",
+    "page": "history",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Organize & history"
+  },
+  {
+    "heights": [],
+    "tag": "en-light-1030-settings",
+    "width": 1015,
+    "height": 795,
+    "bytes": 99399,
+    "bg": "rgb(255, 255, 255)",
+    "page": "settings",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Settings"
+  },
+  {
+    "tag": "en-light-390-keyboard",
+    "moved": true,
+    "changed": false
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "en-light-390-list",
+    "width": 375,
+    "height": 718,
+    "bytes": 56830,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "Memories"
+  },
+  {
+    "heights": [],
+    "tag": "en-light-390-sent",
+    "width": 375,
+    "height": 718,
+    "bytes": 57415,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "Sent this turn"
+  },
+  {
+    "heights": [],
+    "tag": "en-light-390-history",
+    "width": 375,
+    "height": 718,
+    "bytes": 60649,
+    "bg": "rgb(255, 255, 255)",
+    "page": "history",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Organize & history"
+  },
+  {
+    "heights": [],
+    "tag": "en-light-390-settings",
+    "width": 375,
+    "height": 718,
+    "bytes": 51282,
+    "bg": "rgb(255, 255, 255)",
+    "page": "settings",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Settings"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "en-dark-1030-list",
+    "width": 1015,
+    "height": 795,
+    "bytes": 76732,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "Memories"
+  },
+  {
+    "heights": [],
+    "tag": "en-dark-1030-sent",
+    "width": 1015,
+    "height": 795,
+    "bytes": 85767,
+    "bg": "rgb(30, 30, 46)",
+    "page": "sent",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "Sent this turn"
+  },
+  {
+    "heights": [],
+    "tag": "en-dark-1030-history",
+    "width": 1015,
+    "height": 795,
+    "bytes": 90688,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Organize & history"
+  },
+  {
+    "heights": [],
+    "tag": "en-dark-1030-settings",
+    "width": 1015,
+    "height": 795,
+    "bytes": 97561,
+    "bg": "rgb(30, 30, 46)",
+    "page": "settings",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Settings"
+  },
+  {
+    "tag": "en-dark-390-keyboard",
+    "moved": true,
+    "changed": false
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "en-dark-390-list",
+    "width": 375,
+    "height": 718,
+    "bytes": 58583,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "Memories"
+  },
+  {
+    "heights": [],
+    "tag": "en-dark-390-sent",
+    "width": 375,
+    "height": 718,
+    "bytes": 58527,
+    "bg": "rgb(30, 30, 46)",
+    "page": "sent",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "Sent this turn"
+  },
+  {
+    "heights": [],
+    "tag": "en-dark-390-history",
+    "width": 375,
+    "height": 718,
+    "bytes": 61424,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Organize & history"
+  },
+  {
+    "heights": [],
+    "tag": "en-dark-390-settings",
+    "width": 375,
+    "height": 718,
+    "bytes": 50661,
+    "bg": "rgb(30, 30, 46)",
+    "page": "settings",
+    "title": "Long-term memory V2",
+    "tabs": [
+      "Memories",
+      "Sent this turn",
+      "Organize & history",
+      "Settings"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "Settings"
+  },
+  {
+    "heights": [],
+    "tag": "request-target",
+    "width": 1015,
+    "height": 795,
+    "bytes": 87981,
+    "bg": "rgb(255, 255, 255)",
+    "page": "sent",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": true,
+    "selected": "本轮发送"
+  },
+  {
+    "heights": [],
+    "tag": "pending",
+    "width": 1015,
+    "height": 795,
+    "bytes": 89523,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理与历史"
+  },
+  {
+    "heights": [],
+    "tag": "export-warning",
+    "width": 1015,
+    "height": 795,
+    "bytes": 98732,
+    "bg": "rgb(30, 30, 46)",
+    "page": "history",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [
+      "将导出当前范围的生效条目。副本可能被普通笔记检索，遗忘原条目不会清除副本。 × 3"
+    ],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "整理与历史"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "concurrent-edit",
+    "width": 1015,
+    "height": 795,
+    "bytes": 97952,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [
+      "这条记忆已在别处变更，不会覆盖现有内容。当前短文：周报仅列已复核的风险。当前版本 · v2周报格式\n项目周报先列风险，再列进展。你的草稿周报格式\n项目周报先列风险，再列进展。\n项目"
+    ],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "over-budget",
+    "width": 1015,
+    "height": 795,
+    "bytes": 99621,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "foreign",
+    "width": 1015,
+    "height": 795,
+    "bytes": 56083,
+    "bg": "rgb(255, 255, 255)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": false,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        67,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ],
+      [
+        92,
+        65,
+        true
+      ]
+    ],
+    "tag": "disabled",
+    "width": 375,
+    "height": 718,
+    "bytes": 64283,
+    "bg": "rgb(30, 30, 46)",
+    "page": "list",
+    "title": "长期记忆 V2",
+    "tabs": [
+      "记忆列表",
+      "本轮发送",
+      "整理与历史",
+      "设置"
+    ],
+    "overflow": 0,
+    "alerts": [],
+    "hasRecord": true,
+    "hasDispatch": false,
+    "selected": "记忆列表"
+  },
+  {
+    "heights": [],
+    "tag": "rebind",
+    "width": 805,
+    "height": 795,
+    "bytes": 33509,
+    "bg": "rgb(255, 255, 255)",
+    "title": "长期记忆 V2",
+    "tabs": [],
+    "overflow": 0,
+    "alerts": [
+      "记忆主存不可用：需重新核对笔记库和设备绑定。"
+    ],
+    "hasRecord": false,
+    "hasDispatch": false
+  }
+]

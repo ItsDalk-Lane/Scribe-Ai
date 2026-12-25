@@ -1,0 +1,72 @@
+✖ S5-FIX4-B 取代在同一事务写入自动来源标志，人工更改后受到保护 (86.907583ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 明示本轮 (19.17075ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 省略限定 (21.983167ms)
+✖ S5-FIX4-C 完整语境及材料入口派发次数 注明日期 (23.070833ms)
+✖ S5-FIX4-C 完整语境及材料入口派发次数 完整条件 (27.007292ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 转告 (20.364333ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 没有长期承诺 (21.32275ms)
+✔ S5-FIX4-E 同一已提交任务的两份成功回执不可归纳 method (44.440416ms)
+✔ S5-FIX4-E 同一已提交任务的两份成功回执不可归纳 pattern (36.113958ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 6
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 368.592125
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-Imotbi/orchestration/memoryV2/tests/s5Fix4Boundaries.test.cjs:48094:35
+✖ S5-FIX4-B 取代在同一事务写入自动来源标志，人工更改后受到保护 (86.907583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + '周报先列风险，再列进展。'
+  - '从现在起周报改为只列进展。'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Imotbi/orchestration/memoryV2/tests/s5Fix4Boundaries.test.cjs:48102:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '周报先列风险，再列进展。',
+    expected: '从现在起周报改为只列进展。',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Imotbi/orchestration/memoryV2/tests/s5Fix4Boundaries.test.cjs:48117:38
+✖ S5-FIX4-C 完整语境及材料入口派发次数 注明日期 (23.070833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Imotbi/orchestration/memoryV2/tests/s5Fix4Boundaries.test.cjs:48125:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Imotbi/orchestration/memoryV2/tests/s5Fix4Boundaries.test.cjs:48117:38
+✖ S5-FIX4-C 完整语境及材料入口派发次数 完整条件 (27.007292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Imotbi/orchestration/memoryV2/tests/s5Fix4Boundaries.test.cjs:48125:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

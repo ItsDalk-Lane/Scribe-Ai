@@ -50,7 +50,9 @@ export interface UsageSummary {
 	pairedPrompt: number;
 	pairedCacheRead: number;
 	/** 按来源分组的 Token 合计：对话（含子代理与辅助调用）、行内补全、快捷操作与批注、知识库、记忆复盘。 */
-	bySource: { conversation: number; completion: number; quickAction: number; knowledge: number; memoryRetro: number };
+	bySource: { conversation: number; completion: number; quickAction: number; knowledge: number; memoryRetro: number; memoryDeep: number; memoryExtract: number; memoryReconcile: number; memoryConsolidate: number; memoryWiki: number; cacheWarming?: number };
+	/** 按来源分组的缺报请求数：缺失用量不能当作零，必须单独可见。 */
+	unreportedBySource: { conversation: number; completion: number; quickAction: number; knowledge: number; memoryRetro: number; memoryDeep: number; memoryExtract: number; memoryReconcile: number; memoryConsolidate: number; memoryWiki: number; cacheWarming?: number };
 	buckets: UsageBucket[];
 }
 
@@ -131,21 +133,32 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 	let unreported = 0;
 	let pairedPrompt = 0;
 	let pairedCacheRead = 0;
-	const bySource = { conversation: 0, completion: 0, quickAction: 0, knowledge: 0, memoryRetro: 0 };
+	const bySource = { conversation: 0, completion: 0, quickAction: 0, knowledge: 0, memoryRetro: 0, memoryDeep: 0, memoryExtract: 0, memoryReconcile: 0, memoryConsolidate: 0, memoryWiki: 0, cacheWarming: 0 };
+	const unreportedBySource = { conversation: 0, completion: 0, quickAction: 0, knowledge: 0, memoryRetro: 0, memoryDeep: 0, memoryExtract: 0, memoryReconcile: 0, memoryConsolidate: 0, memoryWiki: 0, cacheWarming: 0 };
+	const sourceKeyOf = (kind: UsageRecord['kind']): keyof typeof bySource => {
+		if (kind === 'completion') return 'completion';
+		if (kind === 'quick-action') return 'quickAction';
+		if (kind === 'knowledge') return 'knowledge';
+		if (kind === 'memory-retro') return 'memoryRetro';
+		if (kind === 'memory-deep') return 'memoryDeep';
+		if (kind === 'memory-extract') return 'memoryExtract';
+		if (kind === 'memory-reconcile') return 'memoryReconcile';
+		if (kind === 'memory-consolidate') return 'memoryConsolidate';
+		if (kind === 'memory-wiki') return 'memoryWiki';
+		if (kind === 'cache-warming') return 'cacheWarming';
+		return 'conversation';
+	};
 	for (const record of records) {
 		if (record.at < filter.start || record.at > filter.end) continue;
 		if (filter.providerId && record.providerId !== filter.providerId) continue;
 		if (filter.model && record.model !== filter.model) continue;
 		requests++;
 		const total = record.total;
-		if (total === undefined) unreported++;
+		const sourceKey = sourceKeyOf(record.kind);
+		if (total === undefined) { unreported++; unreportedBySource[sourceKey]++; }
 		else {
 			tokens += total;
-			if (record.kind === 'completion') bySource.completion += total;
-			else if (record.kind === 'quick-action') bySource.quickAction += total;
-			else if (record.kind === 'knowledge') bySource.knowledge += total;
-			else if (record.kind === 'memory-retro') bySource.memoryRetro += total;
-			else bySource.conversation += total;
+			bySource[sourceKey] += total;
 			const day = usageDayKey(record.at);
 			days.set(day, (days.get(day) ?? 0) + total);
 		}
@@ -173,5 +186,5 @@ export function summarizeUsage(records: readonly UsageRecord[], filter: UsageFil
 		}
 	}
 	return { tokens, requests, unreported, peakTokens, peakDay,
-		cacheRate: pairedPrompt > 0 ? pairedCacheRead / pairedPrompt : undefined, pairedPrompt, pairedCacheRead, bySource, buckets: [...index.values()] };
+		cacheRate: pairedPrompt > 0 ? pairedCacheRead / pairedPrompt : undefined, pairedPrompt, pairedCacheRead, bySource, unreportedBySource, buckets: [...index.values()] };
 }

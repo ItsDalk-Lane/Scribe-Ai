@@ -126,13 +126,15 @@ void test('长期记忆来源判定消费排除会话、排除消息、删除标
 	const run = service.createRun({ workspacePath: '/vault', conversationId: 'conv-current', taskId: 'task-policy' });
 
 	// 无 ID 首条消息按历史账本稳定标识匹配。
-	let request = await buildRequest(run);
+	const request = await buildRequest(run);
 	await request.beforeSend!('https://model.test/chat');
 	await retrieval.manage(firstRow, 'exclude');
-	await assert.rejects(request.beforeSend!('https://model.test/chat'));
+	assert.equal(await run.validate([memoryRef(pref1)]), false);
+	assert.doesNotMatch(request.messages.map(promptText).join('\n'), /无ID首条来源偏好/u);
 	assert.equal((await memory.get(pref1.id))?.status, 'active');
 	assert.equal((await memory.get(pref1.id))?.evidence.every(item => item.active), true, '可撤销排除不能持久撤回来源');
 	await retrieval.manage(firstRow, 'restore');
+	assert.equal(await run.validate([memoryRef(pref1)]), true);
 	await request.beforeSend!('https://model.test/chat');
 
 	// 任务级引用同样受消息排除影响。
@@ -146,11 +148,12 @@ void test('长期记忆来源判定消费排除会话、排除消息、删除标
 	const chatRequest = await buildRequest(run);
 	await chatRequest.beforeSend!('https://model.test/chat');
 	await retrieval.manage(firstRow, 'exclude-chat');
-	await assert.rejects(chatRequest.beforeSend!('https://model.test/chat'));
+	assert.equal(await run.validate([memoryRef(pref1), memoryRef(pref2)]), false);
 	const excludedEntry = await memory.get(pref1.id);
 	assert.equal(excludedEntry?.status, 'active');
 	assert.equal(excludedEntry?.evidence.every(item => item.active), true);
 	await retrieval.manage(firstRow, 'restore-chat');
+	assert.equal(await run.validate([memoryRef(pref1), memoryRef(pref2)]), true);
 	await chatRequest.beforeSend!('https://model.test/chat');
 
 	await memory.disable(pref2.id);
@@ -162,7 +165,7 @@ void test('长期记忆来源判定消费排除会话、排除消息、删除标
 	const editedRequest = await buildRequest(run);
 	await editedRequest.beforeSend!('https://model.test/chat');
 	await retrieval.manage(secondRow, 'exclude');
-	await assert.rejects(editedRequest.beforeSend!('https://model.test/chat'));
+	assert.equal(await run.validate([memoryRef(prefEdited)]), false);
 	assert.equal((await memory.get(prefEdited.id))?.status, 'active');
 	await retrieval.manage(secondRow, 'restore');
 	await editedRequest.beforeSend!('https://model.test/chat');
@@ -175,7 +178,7 @@ void test('长期记忆来源判定消费排除会话、排除消息、删除标
 	const combinedRequest = await buildRequest(run);
 	await combinedRequest.beforeSend!('https://model.test/chat');
 	await retrieval.manage(secondRow, 'delete');
-	await assert.rejects(combinedRequest.beforeSend!('https://model.test/chat'));
+	assert.equal(await run.validate([memoryRef(combined)]), false);
 	const afterDelete = await memory.get(combined.id);
 	assert.equal(afterDelete?.status, 'active');
 	const activeEvidence = afterDelete.evidence.filter(item => item.active);
@@ -186,9 +189,8 @@ void test('长期记忆来源判定消费排除会话、排除消息、删除标
 	assert.ok(deletedEvidence?.withdrawnReason);
 	const rebuilt = await buildRequest(run);
 	await rebuilt.beforeSend!('https://model.test/chat');
-	assert.match(rebuilt.messages.map(promptText).join('\n'), /双来源决定/u);
-	void pref2;
-	void memoryRef;
+	assert.doesNotMatch(rebuilt.messages.map(promptText).join('\n'), /双来源决定/u);
+	assert.equal(await run.validate([memoryRef(afterDelete)]), true);
 });
 
 void test('显式跨区读取在对话删除或来源排除后过滤过期正文', async (t) => {

@@ -1,0 +1,1 @@
+src/orchestration/memoryV2/tests/s5Fix3CoreWiring.test.ts(146,19): error TS2488: Type 'NodeListOf<HTMLButtonElement>' must have a '[Symbol.iterator]()' method that returns an iterator.

@@ -62,7 +62,7 @@ export interface AuxiliaryUsage extends ModelUsageReceipt {
 }
 
 /** 模型请求在用量账本里的类别。 */
-export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action' | 'completion' | 'knowledge' | 'memory-retro';
+export type ModelUsageKind = 'main' | 'review' | 'summary' | 'video' | 'pdf' | 'document' | 'quick-action' | 'completion' | 'knowledge' | 'memory-retro' | 'memory-deep' | 'memory-extract' | 'memory-reconcile' | 'memory-consolidate' | 'memory-wiki' | 'cache-warming';
 
 /** 一次实际发出的模型请求结算后交给用量账本的数据。 */
 export interface ModelUsageEvent {
@@ -82,8 +82,13 @@ export interface Message {
 	/** 只由发送层生成：本次请求的长期记忆常驻独立块，用于缓存断点识别跨轮历史边界；不写入历史。 */
 	residentMemory?: true;
 	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
+	memoryV2Disabled?: true;
 	/** 插话等真实输入随消息携带的冻结长期记忆授权，仅作本地授权核对。 */
 	memoryGrant?: TaskMemoryGrant;
+	/** 插话等真实输入随消息携带的 V2 授权快照，重启后按数据库记录复核。 */
+	memoryV2Grant?: import('./orchestration/memoryV2/types').MemoryV2TaskGrant;
+	/** 仅进程内状态使用：记忆 V2 工具回执的引用标识；持久化时转为正文引用标记。 */
+	memoryV2Receipt?: { token: string; tool: 'SearchMemory' | 'WriteMemory' };
 	requestAttempt?: number;
 	requestSend?: number;
 	usageReportStatus?: 'reported' | 'not-reported';
@@ -162,11 +167,17 @@ export interface Message {
 	segmentSummary?: string;
 	/** 保留同一模型继续当前任务时所需的原始内容和签名 */
 	rawAssistant?: AssistantRecord;
+	/** 原始助手回复为含记忆调用的多工具签名批次，去掉协议原始块后保留该标记供签名协议历史投影识别。 */
+	signedMemoryBatch?: true;
+	/** 仅运行时历史投影使用：标记进入历史上下文的混合签名记忆批次，不落盘。 */
+	historicalSignedMemoryBatch?: true;
 	providerResponseId?: string;
 }
 
 export interface NoteRef {
 	path: string;
+	/** 由原生文本编辑器的对话入口附带，仍须核对实际文件、权限和大小。 */
+	editorText?: true;
 	kind?: 'file' | 'folder';
 	pastedImage?: true;
 	/** 本次任务显式提交的库外资料，用于恢复任务时校验授权来源。 */
@@ -211,11 +222,15 @@ export interface TaskMemoryGrant {
 }
 
 export interface TaskRequest {
+	/** 发送前显式关闭本轮记忆。只作本地拒绝标记，入队、插话和恢复时沿用。 */
+	memoryV2Disabled?: true;
 	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
 	/** 用户通过 /knowledge 明确触发的只读知识库检索；仅由界面写入并与本轮问题一致。 */
 	knowledgeLookup?: { query: string; mode?: 'fast' | 'deep'; limit?: number };
 	/** 提交/入队/插话时冻结的长期记忆授权与聊天接收方；缺省按旧任务保守不注入。 */
 	memoryGrant?: TaskMemoryGrant;
+	/** 记忆 V2 各自目的、接收方与目标版本的持久授权记录；缺省视为旧任务无授权。 */
+	memoryV2Grant?: import('./orchestration/memoryV2/types').MemoryV2TaskGrant;
 	workspace?: Workspace;
 	conversationKind?: 'dialog';
 	conversationSource?: ConversationMessageSource;
@@ -345,6 +360,7 @@ export interface ToolResult {
 	imageRefs?: ImageReference[];
 	generatedMedia?: GeneratedMediaRef[];
 	generatedVideoJobId?: string;
+	memoryV2Receipt?: { token: string; tool: 'SearchMemory' | 'WriteMemory' };
 }
 
 export interface GeneratedMediaRef {
@@ -397,11 +413,14 @@ export interface RunChatTasks {
 export interface FileChangeReceipt {
 	path: string;
 	absolutePath?: string;
+	messageId?: string;
 	callId?: string;
 	beforeHash?: string;
 	afterHash?: string;
 	operation: 'created' | 'modified' | 'deleted';
 	change?: NoteChange;
+	/** 仅供本地界面回看。已有笔记前后快照时不重复存储。 */
+	diff?: import('./fileDiff').FileDiffHunk[];
 	backup?: string;
 	/** 变更前后的字节数；敏感文件只留这些元数据。 */
 	bytes?: { before?: number; after?: number };
@@ -461,6 +480,10 @@ export interface ToolCallContext {
 	subagentId?: string;
 	toolCallId?: string;
 	toolName?: string;
+	/** 当前请求允许执行的工具集合；执行器在直接与间接调用前复核。 */
+	toolAllowList?: ReadonlySet<string>;
+	/** 当 call_tool 实际声明时，允许经其调用的已合法发现目标集合。 */
+	channelTargetAllowList?: ReadonlySet<string>;
 	diagnosticOwner?: string;
 }
 
@@ -502,6 +525,9 @@ export interface ToolCollaboration {
 	knowledge?: RunContext['knowledge'];
 	memory?: RunContext['memory'];
 	memoryAuthorized?: RunContext['memoryAuthorized'];
+	memoryV2?: RunContext['memoryV2'];
+	memoryV2Access?: RunContext['memoryV2Access'];
+	openMemoryWritePreview?: RunContext['openMemoryWritePreview'];
 	goalReport?: RunContext['goalReport'];
 	chatTasks?: RunChatTasks;
 	plan?: import('./tools/planTools').RunPlanTools;
@@ -593,7 +619,7 @@ export interface ToolApproval {
 		replacement: string;
 		verify(): Promise<void>;
 	};
-	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media' | 'browser';
+	kind?: 'shell' | 'vault-shell' | 'access' | 'mcp' | 'web-search' | 'web-fetch' | 'web-image' | 'media' | 'browser' | 'memory-deep';
 	reason?: string;
 	/** 随搜索发给服务方的用户原始问题，供审批卡片展示并交给自动审核。 */
 	originalQuestion?: string;
@@ -676,6 +702,8 @@ export interface PreparedTool {
 	approval?: ToolApproval;
 	approvalIdentity?: string;
 	independent?: true;
+	/** 记忆 V2 工具回执的引用标识：模型请求正文为 JSON，会话持久层改存引用标记。 */
+	memoryV2Receipt?: { token: string; tool: 'SearchMemory' | 'WriteMemory' };
 	run(editedContent?: string): Promise<ToolDelivery> | string;
 }
 
@@ -741,28 +769,40 @@ export interface PrefixDiagnosticHost {
 }
 
 export interface ModelRequest {
+	/** 本轮实际允许执行的工具名（场景/权限允许集合减去硬上限裁掉或不可用的工具）；不随协议序列化。 */
+	toolExecutionAllowList?: readonly string[];
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
 	/** 长期记忆只记录引用与版本，不保存正文。 */
 	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
 	memoryWrite?: true;
 	/** 提示中包含授权检索到的本地原文；没有会话记录接管时，独立调用轨迹只保留发送元数据。 */
 	containsLocalEvidence?: true;
+	/** 提示中包含长期记忆 V2 的参考块或工具回执；请求快照与记录对象必须显式携带此脱敏标记。 */
+	containsMemoryEvidence?: true;
+	/** V2 记忆最终传输核对：适配器转换后的实际载荷必须与获授权快照一致；仅在发送前比对，不落盘。 */
+	memoryV2Wire?: {
+		residentPrompt?: string;
+		recallPrompt?: string;
+		taskPrompt?: string;
+	};
 	focusedTools?: true;
 	calculationDelivery?: true;
 	/** 主会话前缀稳定性诊断与缓存保温状态宿主；子代理、侧聊与辅助调用不提供。 */
 	prefixDiagnostic?: PrefixDiagnosticHost;
 	/** 空闲缓存保温重放前的非交互式权限与路由复核；不得弹窗或绕过权限。 */
-	revalidateForWarming?: (address: string) => Promise<boolean>;
+	revalidateForWarming?: (address: string, search?: string) => Promise<boolean>;
 	/** Local bookkeeping carried through SDK callbacks in the Electron renderer. */
 	diagnosticOwner?: string;
 	requestCapture?: import('./communication/diagnostics').RequestCapture;
-	onDispatch?: (address: string, send: number) => Promise<void>;
+	onDispatch?: (address: string, send: number, meta?: { requestId: string; attempt: number }) => Promise<void>;
 	/** 请求实际发出后提交本轮规划的工具声明窗口；试组装或发送前失败不会调用。返回的写入需要等完成。 */
 	commitTools?: () => void | Promise<void>;
 	auditApprovalId?: string;
-	beforeSend?: (address: string, destinationFingerprint?: string) => Promise<void>;
+	beforeSend?: (address: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => Promise<void>;
 	/** 地址及授权检查通过，即将向模型发出网络请求。 */
 	onTransmission?: (address: string) => Promise<void>;
+	/** 后台请求在协议与代理适配完成后，用实际发送体的字节数做最后一次授权和额度核验。 */
+	authorizeWire?: (address: string, bytes: number) => Promise<void>;
 	/** Local-only names for source attribution. The provider payload contains neither map. */
 	contextSources?: { mcpTools?: ReadonlyMap<string, string>; rules?: ReadonlyMap<string, string> };
 	onContextComposition?: (value: import('./contextMetrics').ContextComposition) => void;
@@ -1110,6 +1150,8 @@ export interface RunState {
 	finishedAt?: number;
 	resumed?: boolean;
 	error?: string;
+	/** 真实派发后交付记录写盘失败：存在无法确认的记忆交付/派发尝试记录；无正文，仅供任务状态与诊断消费。 */
+	deliveryUnconfirmed?: true;
 }
 
 /** 本地 MCP 恢复结果的原因分类；只传枚举与按服务去重的计数，不带服务名称或地址。 */
@@ -1117,6 +1159,7 @@ export type McpRestoreReason = 'disabled' | 'revoked' | 'auth' | 'failed' | 'def
 
 export type RunEvent =
 	| { type: 'state'; state: RunState }
+	| { type: 'file-change'; taskId: string; receipt: FileChangeReceipt }
 	| { type: 'auxiliary-usage'; auxiliaryUsage: AuxiliaryUsage[] }
 	| { type: 'turn-start'; turn: number }
 	| { type: 'context-compaction'; compaction: ContextCompaction }
@@ -1132,7 +1175,7 @@ export type RunEvent =
 	| { type: 'steer'; message: Message & { id: string }; dropped?: true };
 
 export type RunCheckpoint = Exclude<RunEvent, {
-	type: 'text-delta' | 'thinking-delta' | 'thinking-end' | 'model-retry' | 'model-intent' | 'mcp-restore' | 'tool-output' | 'auxiliary-usage' | 'steer';
+	type: 'text-delta' | 'thinking-delta' | 'thinking-end' | 'model-retry' | 'model-intent' | 'mcp-restore' | 'tool-output' | 'auxiliary-usage' | 'steer' | 'file-change';
 }>;
 
 export interface SavedRetry {
@@ -1153,6 +1196,11 @@ export interface RunObserver {
 	approve?: (approval: ToolApproval, signal: AbortSignal) => Promise<ApprovalResult>;
 	retryConnection?: (signal: AbortSignal) => Promise<void>;
 	confirmResume?: (preview: ResumePreview, signal: AbortSignal) => Promise<boolean>;
+	/** 记忆 V2 写入需要用户确认时展示可取消预览；确认与取消由宿主界面直接提交本地待办。 */
+	memoryWritePreview?: (preview: import('./orchestration/memoryV2/toolTypes').MemoryV2WritePreview, actions?: {
+		confirm(): Promise<import('./orchestration/memoryV2/toolTypes').MemoryV2WriteResult>;
+		cancel(): Promise<import('./orchestration/memoryV2/toolTypes').MemoryV2WriteResult>;
+	}) => void;
 }
 
 export interface AutoReviewDenial {
@@ -1660,7 +1708,7 @@ export type MainConversationEntry =
 	| { type: 'context-compaction'; taskId: string; compaction: ContextCompaction }
 	| { type: 'auxiliary-usage'; taskId: string; usage: AuxiliaryUsage }
 	| { type: 'subagent-result'; taskId: string }
-	| { type: 'finish'; taskId: string; status: TerminalRunStatus; turn: number; error?: string; partial?: string; resumed?: boolean; finishedAt?: number };
+	| { type: 'finish'; taskId: string; status: TerminalRunStatus; turn: number; error?: string; partial?: string; resumed?: boolean; finishedAt?: number; deliveryUnconfirmed?: true };
 
 export interface HistorySummary {
 	requestId?: string;
@@ -1689,6 +1737,10 @@ export interface SavedMediaAnalysisItem {
 }
 
 export interface SavedRun {
+	/** 本轮真实落盘的操作，独立于发给模型的消息。 */
+	fileChanges?: FileChangeReceipt[];
+	/** 从现有传输审计重放，只取请求编号和终态，不复制响应、错误详情或请求头。 */
+	transmissionOutcomes?: Record<string,'failed'|'cancelled'|'success'>;
 	recoveredReply?: Message;
 	openAudit?: import('./orchestration/storage/interruptedAudit').OpenAuditRun;
 	destination?: { address: string; fingerprint?: string; route?: QueuedModelDestination };
@@ -2117,12 +2169,29 @@ export interface RunContext {
 	recall?: import('./orchestration/semantic/recall').Recall;
 	/** 长期记忆运行时；只在主聊天/主助手提供，子代理、侧聊、审查与受限任务不注入。 */
 	memory?: import('./orchestration/memory/runtime').MemoryRun;
+	/** V2 快速路径运行绑定：只给允许入口提供，子代理、侧聊、审查与受限任务不注入。 */
+	memoryV2?: import('./orchestration/memoryV2/quickTypes').MemoryV2RunContext;
 	/** 真实会话入口要求请求携带冻结授权；缺省用于直接组装测试。 */
 	memoryGrantRequired?: true;
 	/** 本轮实时开关与冻结授权取交集后的结果，供工具可见性和执行核对。 */
 	memoryAuthorized?: boolean;
 	/** 本轮已确认的模型接收方，用于发送前核验带记忆请求的实际地址。 */
 	modelDestination?: QueuedModelDestination;
+	/** 当前请求允许执行的工具集合；供执行前复核直接与间接调用。 */
+	toolAllowList?: ReadonlySet<string>;
+	/** 当 call_tool 实际声明时，允许经其调用的已合法发现目标集合。 */
+	channelTargetAllowList?: ReadonlySet<string>;
+	/** 第四阶段记忆工具在当前入口与授权下的固定声明与执行许可；由上下文组装实时计算。 */
+	memoryV2Access?: {
+		query: boolean; write: boolean; deep: boolean;
+		entry: import('./orchestration/memoryV2/types').MemoryV2EntryKind;
+		userTexts: string[];
+		steeringTexts: string[];
+		/** 主请求剩余输入空间换算的工具结果预算上限（Token），用于约束同步深度结果。 */
+		resultBudgetTokens?: number;
+	};
+	/** 宿主界面打开可取消的写入预览待办。 */
+	openMemoryWritePreview?: RunObserver['memoryWritePreview'];
 	/** 当前模型实际支持的思考档位（用于兼容旧版把档位计入工具窗口路由的记录）。 */
 	reasoningLevels?: readonly string[];
 	directoryRules?: import('./orchestration/context/writingRules').DirectoryRules;
@@ -2229,8 +2298,10 @@ export interface ScribeSettings {
 	embeddingLimits?: import('./communication/embeddingLimits').EmbeddingLimits;
 	/** 本地知识库在聊天侧的检索偏好；索引范围与模型保存在库内独立配置。 */
 	knowledge?: import('./orchestration/knowledgeSettings').KnowledgeRetrievalSettings;
-	/** 长期记忆：启用即主聊天默认使用；默认关闭。 */
+	/** 保留旧版记忆配置，供定位旧资料和排除索引路径使用。 */
 	memory?: import('./orchestration/memory/settings').MemorySettings;
+	/** 默认加载 V2，历史旧版选择保持停用。 */
+	memoryV2?: import('./orchestration/memoryV2/settings').MemoryV2PluginSettings;
 	mcp?: McpSettings;
 	webSearch?: WebSearchSettings;
 	/** 编辑器自动补全（DeepSeek 中间填充通道）的配置。 */
@@ -2268,12 +2339,16 @@ export interface ScribeSettings {
 	browserMode: 'headless' | 'split-pane';
 	/** 单轮并发组的上限，1 即全串行；只来自插件设置。 */
 	toolConcurrency: number;
-	/** 删除、归档对话前是否弹出确认框；缺省视为开启。 */
+	/** 旧的共享开关只沿用到归档和取消归档。 */
 	confirmChatRemoval: boolean;
+	/** 永久删除对话独立确认。有文件备份时总是询问。 */
+	confirmChatDeletion: boolean;
 	/** 编辑器与聊天、批注输入框的平滑光标；缺省关闭，沿用系统光标。 */
 	smoothCaret: boolean;
 	/** 诊断日志保留天数；超过该天数没有新写入的日志文件会被清理，0 表示永久保留。 */
 	logRetentionDays: number;
+	/** 非对话请求正文保留天数。0 仅记录新请求用量，-1 永久保留。 */
+	standaloneTraceRetentionDays: number;
 	/** 对话闲置多少天后压缩原始记录。0 关闭自动压缩。 */
 	conversationArchiveDays: number;
 	/** Days before the one-shot startup cleanup removes spill files; 0 disables cleanup. */
@@ -2304,6 +2379,7 @@ export interface ScribeServices {
 	memoryRetrospective?: import('./orchestration/memory/retrospective').MemoryRetrospectiveService;
 	memoryConsolidation?: import('./orchestration/memory/consolidation').MemoryConsolidationService;
 	memoryConsolidationTrigger?: import('./orchestration/memory/consolidationTrigger').MemoryConsolidationTrigger;
+	memoryV2?: import('./orchestration/memoryV2/service').MemoryV2Service;
 	mediaVideos?: import('./orchestration/mediaVideoJobs').MediaVideoJobs;
 	app: App;
 	settings: ScribeSettings;
@@ -2312,6 +2388,7 @@ export interface ScribeServices {
 	logs: import('./orchestration/storage/conversationLog').ConversationLogStore;
 	/** 独立维护的模型用量账本，保存在数据目录的 usage/ 下，不随对话删除。 */
 	usageLedger: import('./orchestration/storage/usageLedger').UsageLedger;
+	standaloneTraces: import('./orchestration/storage/standaloneTraces').StandaloneTraceStore;
 	localState: import('./orchestration/storage/localState').LocalState;
 	communication: CommunicationLayer;
 	tools: ToolLayer;

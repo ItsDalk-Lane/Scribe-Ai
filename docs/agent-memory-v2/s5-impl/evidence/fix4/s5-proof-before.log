@@ -1,0 +1,199 @@
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 annual (57.907834ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 archive (26.450667ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 unsupported-limit (20.63425ms)
+✖ S5-FIX4-C 逐项核对自述、操作及完整结果 wrong-count (26.639792ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 reversed (19.718125ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 changed-condition (20.045583ms)
+✖ S5-FIX4-C 逐项核对自述、操作及完整结果 ambiguous (28.722708ms)
+✖ S5-FIX4-C 逐项核对自述、操作及完整结果 one-off-prefix (24.43075ms)
+✖ S5-FIX4-E 技能单独授权与人工审核 off (30.9945ms)
+✖ S5-FIX4-E 技能单独授权与人工审核 unproven (30.342708ms)
+✖ S5-FIX4-E 技能单独授权与人工审核 withdraw (27.70525ms)
+✖ S5-FIX4-E 技能单独授权与人工审核 decline (29.745667ms)
+✖ S5-FIX4-E 技能单独授权与人工审核 accept (27.969208ms)
+ℹ tests 13
+ℹ suites 0
+ℹ pass 5
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 439.441334
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48098:37
+✖ S5-FIX4-C 逐项核对自述、操作及完整结果 wrong-count (26.639792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48138:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48098:37
+✖ S5-FIX4-C 逐项核对自述、操作及完整结果 ambiguous (28.722708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48138:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48098:37
+✖ S5-FIX4-C 逐项核对自述、操作及完整结果 one-off-prefix (24.43075ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48138:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48162:108
+✖ S5-FIX4-E 技能单独授权与人工审核 off (30.9945ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   1,
+      0,
+      0,
+      0,
+  +   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48203:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0, 0 ],
+    expected: [ 1, 0, 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48162:108
+✖ S5-FIX4-E 技能单独授权与人工审核 unproven (30.342708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   1,
+      0,
+      0,
+      0,
+  +   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48203:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0, 0 ],
+    expected: [ 1, 0, 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48162:108
+✖ S5-FIX4-E 技能单独授权与人工审核 withdraw (27.70525ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   1,
+  -   1,
+      0,
+      0,
+  +   0,
+  +   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48203:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0, 0 ],
+    expected: [ 1, 1, 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48162:108
+✖ S5-FIX4-E 技能单独授权与人工审核 decline (29.745667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  -   1,
+  -   1,
+      0,
+      0,
+  +   0,
+  +   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48203:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0, 0 ],
+    expected: [ 1, 1, 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48162:108
+✖ S5-FIX4-E 技能单独授权与人工审核 accept (27.969208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-YoJpWA/orchestration/memoryV2/tests/s5Fix4Proof.test.cjs:48203:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0, 0 ],
+    expected: [ 1, 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

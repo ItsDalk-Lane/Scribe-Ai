@@ -1,6 +1,6 @@
 import type { RegisteredTool, ToolApproval, ToolCall, ToolContext, ToolDefinition, ToolImpact, ToolRegistry } from '../types';
 import { snapshotToolInput } from './support/toolSnapshot';
-import { deferredInvokeName, deferredSearchName, resolveDeferred, resolveDeferredTarget } from './deferredTools';
+import { deferredInvokeName, deferredSearchName, isDeferredTool, resolveDeferred, resolveDeferredTarget } from './deferredTools';
 import { isDirectMcpToolName, toolExecutionInput } from './support/toolInput';
 import { bindToolCall } from './defineTool';
 import { initialBehavior, finalizeBehavior, parallelAllowed } from './toolBehavior';
@@ -41,10 +41,30 @@ export function resolveInvocation(registry: ToolRegistry, call: ToolCall, ctx: T
 export function resolveInvocation(registry: ToolRegistry, call: ToolCall, ctx: ToolContext, probe = false): ToolInvocation | undefined {
 	const entry = currentEntry(registry, call.name, ctx, probe);
 	if (!entry) return;
+	if (ctx.toolAllowList && !ctx.toolAllowList.has(entry.tool.name)) {
+		// 未声明 call_tool 时严禁放行；仅当目标是本轮已直接声明的非通道工具时给出直接调用纠错提示，依然拒绝执行。
+		if (entry.category === 'channel' && call.name === deferredInvokeName
+			&& call.input && typeof call.input === 'object' && !Array.isArray(call.input)) {
+			const targetName = (call.input as { name?: unknown }).name;
+			if (typeof targetName === 'string' && !isDeferredTool(targetName) && !targetName.startsWith('mcp__')
+				&& ctx.toolAllowList.has(targetName)) {
+				throw new ToolError('tool-unavailable', `This tool was not offered via call_tool and was not executed. Call ${targetName} directly by name, without call_tool. No further search needed.`);
+			}
+		}
+		throw new ToolError('tool-unavailable', `This tool was not offered in the current request and was not executed: ${entry.tool.name}`);
+	}
 	const remote = entry.tool.mcp?.kind === 'tool' || entry.tool.mcp?.kind === 'resource' || isDirectMcpToolName(call.name);
 	const input = remote ? call.input : toolExecutionInput(call.input, ctx.callOrigin);
 	if (entry.category === 'channel' && call.name === deferredInvokeName) {
 		const resolved = resolveDeferred(input, ctx, name => lookupTool(registry, name));
+		const allowedTarget = resolved.target.tool.mcp
+			? (!ctx.channelTargetAllowList || ctx.channelTargetAllowList.has(resolved.target.tool.name) || Boolean(ctx.toolAllowList?.has(resolved.target.tool.name)) || Boolean(ctx.mcpRun?.resolve(resolved.target.tool.name, tool => ctx.permissions.canCallTool(tool))))
+			: (ctx.channelTargetAllowList
+				? ctx.channelTargetAllowList.has(resolved.target.tool.name)
+				: (!ctx.toolAllowList || ctx.toolAllowList.has(resolved.target.tool.name)));
+		if (!allowedTarget) {
+			throw new ToolError('tool-unavailable', `This tool was not offered in the current request and was not executed: ${resolved.target.tool.name}`);
+		}
 		return { entry, route: resolved.route, target: resolved.target, input: snapshotToolInput(resolved.input) };
 	}
 	return { entry, target: entry, input: snapshotToolInput(input) };

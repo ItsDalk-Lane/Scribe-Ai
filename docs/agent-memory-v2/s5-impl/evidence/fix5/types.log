@@ -1,0 +1,3 @@
+$ node_modules/.bin/tsc --noEmit --skipLibCheck --incremental false
+
+exit 0

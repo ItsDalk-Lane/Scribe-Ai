@@ -377,13 +377,13 @@ void test('设置面板展示状态、统计与限流，偏好持久化，小改
 			stats: { documents: 3, chunks: 9, knowledgePoints: 4, entities: 5, relations: 6, vectors: 18, searchMode: 'fts5', schemaVersion: 1 },
 			progress: { processed: 2, skipped: 1, failed: 0, active: 0, pending: 1, total: 4 },
 			usage: {
-				monthStart: 0, monthLimit: LIMITS.monthlyTokens, monthUsed: 1200, monthReserved: 0,
+				monthStart: 0, monthLimit: LIMITS.monthlyTokens, monthUsed: 1405, monthReserved: 120,
 				month: {
 					initial: { calls: 4, inputTokens: 900, outputTokens: 300 },
 					incremental: { calls: 1, inputTokens: 100, outputTokens: 20 },
 					deep: { calls: 2, inputTokens: 50, outputTokens: 10 },
 					query: { calls: 1, inputTokens: 20, outputTokens: 5 },
-					total: { calls: 8, inputTokens: 1070, outputTokens: 335 },
+					total: { calls: 8, inputTokens: 1070, outputTokens: 335, estimatedCalls: 2 },
 				},
 				allTime: { initial: breakdown(), incremental: breakdown(), deep: breakdown(), query: breakdown(), total: breakdown() },
 			},
@@ -398,7 +398,8 @@ void test('设置面板展示状态、统计与限流，偏好持久化，小改
 	assert.match(text, /Disabled/u);
 	for (const expected of ['Documents', 'Chunks', 'Knowledge points', 'Entities', 'Relations', 'Vectors',
 		'2 / 4 documents processed', '1 skipped · 0 failed · 1 pending', 'Initial build', 'Incremental', 'Deep retrieval',
-		'This month · 1,200 / 2,000,000 tokens', 'Concurrency 1 · 30/min · 2,000,000/mo', 'Last build · completed']) {
+		'Fast retrieval', '2 calls include estimates', 'In-flight requests reserve another 120 tokens',
+		'This month · 1,405 / 2,000,000 tokens', 'Concurrency 1 · 30/min · 2,000,000/mo', 'Last build · completed']) {
 		assert.ok(text.includes(expected), `missing ${expected}`);
 	}
 	const limitInputCount = view.container.querySelectorAll('input[type="number"]').length;

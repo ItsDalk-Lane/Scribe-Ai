@@ -32,6 +32,12 @@ jobs:
                   node-version: ${{ matrix.node-version }}
                   cache: 'npm'
             - run: npm ci
+            - name: Verify documentation against the product
+              if: matrix.node-version == '24.x'
+              run: |
+                  npm --prefix docs/site ci
+                  npm --prefix docs/site test
+                  node docs/site/verify-docs.mjs
             - run: npm run build:release
             - name: Compare a clean source build with the release
               run: bash scripts/check-source-build.sh

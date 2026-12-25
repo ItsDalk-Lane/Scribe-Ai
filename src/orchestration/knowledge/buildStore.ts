@@ -136,7 +136,7 @@ export function clearFailureRecords(db: SqliteDatabase, jobId?: string): number 
 	return Number(db.prepare('DELETE FROM build_failures WHERE job_id = ?').run(jobId).changes);
 }
 
-export function recordUsageRecord(db: SqliteDatabase, input: UsageInput): UsageRecord {
+export function recordUsageRecord(db: SqliteDatabase, input: UsageInput, dispatchedId?: number): UsageRecord {
 	if (!input || typeof input !== 'object') throw knowledgeError('invalid-argument', '用量记录格式无效。');
 	const stage = requireNonEmptyString(input.stage, '用量阶段');
 	const calls = input.calls === undefined ? 0 : nonNegativeInteger(input.calls, '调用次数');
@@ -146,12 +146,14 @@ export function recordUsageRecord(db: SqliteDatabase, input: UsageInput): UsageR
 	if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw knowledgeError('invalid-argument', '用量元数据必须是对象。');
 	const now = input.createdAt === undefined ? Date.now() : nonNegativeInteger(input.createdAt, '用量时间');
 	const result = db.prepare(
-		`INSERT INTO usage_records(job_id, doc_id, stage, model, calls, input_tokens, output_tokens, metadata, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-	).run(input.jobId ?? null, input.docId ?? null, stage, input.model ?? null, calls, inputTokens, outputTokens,
-		jsonStringify(metadata, '用量元数据'), now);
+		`INSERT INTO usage_records(id, job_id, doc_id, stage, model, calls, input_tokens, output_tokens, metadata, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET calls = excluded.calls, input_tokens = excluded.input_tokens,
+			output_tokens = excluded.output_tokens, metadata = excluded.metadata`,
+	).run(dispatchedId ?? null, input.jobId ?? null, input.docId ?? null, stage, input.model ?? null, calls,
+		inputTokens, outputTokens, jsonStringify(metadata, '用量元数据'), now);
 	return {
-		id: asNumber(result.lastInsertRowid),
+		id: dispatchedId ?? asNumber(result.lastInsertRowid),
 		jobId: input.jobId ?? null,
 		docId: input.docId ?? null,
 		stage,

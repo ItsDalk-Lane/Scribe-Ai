@@ -14,6 +14,15 @@ export interface OpenAuditRun {
 }
 
 export function rememberAudit(run: SavedRun, entry: ConversationEntry): void {
+	if(entry.type==='audit' && entry.audit.kind==='transmission'){
+		const {requestId,attempt,send,phase,status}=entry.audit;
+		const key=JSON.stringify([requestId,attempt,send]);
+		const states=run.transmissionOutcomes??={};
+		if(phase==='cancelled') states[key]='cancelled';
+		else if(phase==='error'||(status!==undefined && status>=400)) states[key]='failed';
+		else if(phase==='ended'&&!states[key]&&(status===undefined||status>=200&&status<300)) states[key]='success';
+		return;
+	}
 	if (entry.type === 'audit' && entry.audit.kind === 'run') {
 		if (entry.audit.phase === 'start') run.openAudit = { run: entry.audit, boundaries: [], streams: [], approvals: [], tools: [] };
 		else if (run.openAudit?.run.id === entry.audit.id) delete run.openAudit;

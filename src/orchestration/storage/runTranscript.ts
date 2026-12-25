@@ -293,6 +293,7 @@ export function trackRun(store: Pick<ConversationStore, 'append'> | undefined, t
 			entries.push({ type: 'audit', taskId, audit: { kind: 'run', id: runId, phase: 'end', at: finishedAt, status, reason: state.error } });
 			if (state.status !== 'interrupted') entries.push({
 				type: 'finish', taskId, status, turn: state.turn, error: state.error, resumed: state.resumed, finishedAt,
+				...(state.deliveryUnconfirmed ? { deliveryUnconfirmed: true as const } : {}),
 			});
 			await append(entries);
 			if (pendingUsage) {

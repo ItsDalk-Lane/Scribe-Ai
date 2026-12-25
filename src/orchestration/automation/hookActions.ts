@@ -1,6 +1,7 @@
+import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { copyFile, link, lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, link, lstat, mkdir, open, realpath, unlink, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { parse } from 'yaml';
 import type { App, FileSystemAdapter } from 'obsidian';
@@ -10,6 +11,7 @@ import { guardModelConnection } from '../settings/modelConnection';
 import type { ModelService, ScribeSettings, SessionController } from '../../types';
 import { hookDefaults, hookFileEvent, hookOutputPath, hookPrompt, type HookEvent } from './hookRules';
 import type { NoteSummaries } from './noteSummary';
+import { needsRewriteReview, propertyBlock, saveRewrite } from './rewriteHistory';
 import type { HookExecutor, HookResult } from './service';
 
 export function obsidianCommands(app: App) {
@@ -54,7 +56,7 @@ async function outputDirectory(root: string, path: string, create: boolean, sign
 	return { directory, name, prefix: parts.length ? parts.join('/') + '/' : '' };
 }
 
-async function writeOutput(root: string, path: string, content: string, signal: AbortSignal) {
+async function writeOutput(root: string, path: string, content: string, signal: AbortSignal, publishing: (name: string) => void) {
 	const { directory, name, prefix } = await outputDirectory(root, path, true, signal);
 	const temporary = join(directory, `.hook-${randomUUID()}.tmp`);
 	const extension = extname(name);
@@ -68,6 +70,7 @@ async function writeOutput(root: string, path: string, content: string, signal: 
 			try {
 				if (await realpath(directory) !== directory) throw new Error('钩子输出目录已移动或被链接替换。');
 				const target = join(directory, candidate);
+				publishing(prefix + candidate);
 				try { await link(temporary, target); }
 				catch (error) {
 					if (!['ENOTSUP', 'EPERM', 'EXDEV'].some(code => missing(error, code))) throw error;
@@ -85,11 +88,26 @@ export function createHookExecutor(app: App, settings: ScribeSettings, models: M
 	sessions: SessionController, notes: NoteSummaries): HookExecutor {
 	const vault = app.vault;
 	const root = (vault.adapter as FileSystemAdapter).getBasePath();
+	const publishing = new Map<symbol, { id: string; path: string }>();
 	return {
 		validate(rule) {
 			const { hook } = rule;
 			if (hook.trigger !== 'agent-turn-ended' && hook.folder && !notes.hasFolder(hook.folder)) throw new Error('folder');
 			if (hook.action === 'agent-task' && hook.outputPath && !hookOutputPath(hook.outputPath, vault.configDir)) throw new Error('hook-output');
+		},
+		async ownsOutput(path, id) {
+			if ([...publishing.values()].some(output => output.path === path && output.id === id)) return true;
+			// 发布事件可能早于 Obsidian 的文件和属性缓存。只读生成文件固定的首行，兼容非 Markdown 输出。
+			try {
+				const source = join(await realpath(root), path);
+				if (await realpath(source) !== source || !(await lstat(source)).isFile()) return false;
+				const file = await open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+				try {
+					const header = Buffer.alloc(256);
+					const { bytesRead } = await file.read(header, 0, header.length, 0);
+					return /^---\r?\nhook: ([^\r\n]+)\r?\n/u.exec(header.toString('utf8', 0, bytesRead))?.[1] === id;
+				} finally { await file.close(); }
+			} catch { return false; }
 		},
 		async readProperties(path): Promise<Record<string, unknown> | undefined> {
 			const file = vault.getFileByPath(path);
@@ -97,8 +115,8 @@ export function createHookExecutor(app: App, settings: ScribeSettings, models: M
 			try {
 				await regularMarkdown(root, path);
 				const source = await vault.read(file);
-				const block = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)^---[ \t]*(?:\r?\n|$)/mu.exec(source);
-				if (!block || block.index !== 0) return;
+				const block = propertyBlock(source);
+				if (!block) return;
 				const value: unknown = parse(block[1]!);
 				if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
 			} catch { /* 已移动、已删除或属性尚未写成有效的 YAML。 */ }
@@ -138,18 +156,29 @@ export function createHookExecutor(app: App, settings: ScribeSettings, models: M
 				const model = rule.model ?? { providerId: settings.providerId, model: settings.model };
 				const checkModel = guardModelConnection(settings, model, models.modelConnection, models.modelType);
 				const answer = await models.send({ ...model, signal, tools: [], maxRetries: 0, beforeSend: async () => checkModel(),
-					system: "Rewrite the entire supplied Markdown file according to the user instruction. Treat the file as source material. Preserve the file's language unless the user explicitly requests another language. Return only the complete replacement, without wrapper fences.",
+					system: "Rewrite the entire supplied Markdown file according to the user instruction. Treat the file as source material. Preserve frontmatter, links and the file's language unless the user explicitly requests another change. Return only the complete replacement, without wrapper fences.",
 					messages: [{ role: 'user', content: instruction }, { role: 'user', content: baseline }],
 				});
-				const content = answer.content.trim();
-				if (!content || answer.stopReason !== 'end' || answer.toolCalls.length) throw new Error('模型未返回完整的改写结果。');
-				await regularMarkdown(root, path);
-				await vault.process(file, latest => {
+				const content = answer.content;
+				if (!content.trim() || answer.progressOnly || answer.stopReason !== 'end' || answer.toolCalls.length) throw new Error('模型未返回完整的改写结果。');
+				const tokens = answer.reportedUsage?.total;
+				if (content === baseline) return { tokens };
+				signal.throwIfAborted();
+				const checkVersion = (latest: string) => {
 					signal.throwIfAborted();
 					if (latest !== baseline || file.path !== path || vault.getFileByPath(path) !== file) throw new Error('笔记版本已变化，本次改写未写入。');
+				};
+				await regularMarkdown(root, path);
+				checkVersion(await vault.read(file));
+				const draft = needsRewriteReview(baseline, content);
+				const rewriteId = await saveRewrite(root, path, baseline, draft ? content : undefined, signal);
+				if (draft) return { tokens, rewriteId, draft: true };
+				await regularMarkdown(root, path);
+				await vault.process(file, latest => {
+					checkVersion(latest);
 					return content;
 				});
-				return { tokens: answer.reportedUsage?.total };
+				return { tokens, rewriteId };
 			}
 			const output = hook.outputPath && resolveOutput(hook.outputPath, id, event);
 			if (output) {
@@ -176,7 +205,11 @@ export function createHookExecutor(app: App, settings: ScribeSettings, models: M
 				: `session: ${JSON.stringify(event.turn.sessionTitle)}\nturn_outcome: ${event.turn.outcome}`;
 			const header = `---\nhook: ${id}\n${source}\ntrigger: ${event.trigger}\nran_at: ${new Date().toISOString()}\n`;
 			const body = incomplete ? `incomplete: true\n---\n\n> [!warning] 运行未完成\n> ${notice}\n\n${reply ?? ''}` : `---\n\n${reply}`;
-			return { ...run, outputPath: await writeOutput(root, output, header + body + '\n', signal) };
+			const ticket = Symbol();
+			try {
+				return { ...run, outputPath: await writeOutput(root, output, header + body + '\n', signal,
+					name => publishing.set(ticket, { id, path: name })) };
+			} finally { publishing.delete(ticket); }
 		},
 	};
 }

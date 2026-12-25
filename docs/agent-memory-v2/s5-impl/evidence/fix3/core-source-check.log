@@ -1,0 +1,165 @@
+✔ S5-FIX3-D 授权跨会话实际自动召回 quoted (60.146208ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 exception (33.566333ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 false-method (30.343416ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 real-method (44.027708ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 positive (44.153458ms)
+✔ S5-FIX3-R 真实裁决和版本关系 add (87.494583ms)
+✔ S5-FIX3-R 真实裁决和版本关系 parallel (77.743792ms)
+✖ S5-FIX3-R 真实裁决和版本关系 enrich (74.083ms)
+✔ S5-FIX3-R 真实裁决和版本关系 correct (150.371667ms)
+✔ S5-FIX3-R 真实裁决和版本关系 supersede (56.198166ms)
+✖ S5-FIX3-R 真实裁决和版本关系 conflict (53.9025ms)
+✔ S5-FIX3-R 真实裁决和版本关系 review (51.484292ms)
+✔ S5-FIX3-R 真实裁决和版本关系 ignore (50.167958ms)
+✖ S5-FIX3-R 真实裁决和版本关系 contradiction (50.634333ms)
+✔ S5-FIX3-R 真实裁决和版本关系 sensitive (50.759417ms)
+✔ S5-FIX3-R 真实裁决和版本关系 rollback (51.539083ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 replace (52.426583ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 block (26.632333ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 deny (21.373666ms)
+✖ S5-FIX3-A 适配器收到历史请求后重新核对 workspace (26.904166ms)
+✔ S5-FIX3-A 新身份不能列出旧身份的任何状态或会话编号 (29.503167ms)
+✔ S5-FIX3-H 旧批次必须重新预览授权 missing (14.704833ms)
+✔ S5-FIX3-H 旧批次必须重新预览授权 empty (18.359833ms)
+✔ S5-FIX3-H 费用预览覆盖任务数、实际消息封装和最多四次裁决 (20.005542ms)
+✖ S5-FIX3-S 同条消息独立事实及最小进度 forget (61.251375ms)
+✖ S5-FIX3-S 同条消息独立事实及最小进度 purge (36.607125ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 progress (43.991792ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 summary (23.86ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 quote (25.844375ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 result (27.37925ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 steps (20.057167ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 topic (53.0465ms)
+{"cap":2200,"bytes":[],"ledger":[["main",120,5]],"counts":{"day":0,"month":0},"records":0}
+✔ S5-FIX3-X 真会话、自动调度、最终协议和生产账本 2200 (2486.791375ms)
+{"cap":12000,"bytes":[2226,2217,2335,1876,2603],"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-wiki",120,5],["memory-consolidate",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX3-X 真会话、自动调度、最终协议和生产账本 12000 (4393.856917ms)
+✔ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 off (735.394208ms)
+✔ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 unavailable (713.202666ms)
+ℹ tests 36
+ℹ suites 0
+ℹ pass 30
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8572.496209
+
+✖ failing tests:
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreAdmission.test.cjs:47590:91
+✖ S5-FIX3-R 真实裁决和版本关系 enrich (74.083ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    ok(latest.sourceIds.includes(old.sourceIds[0]))
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreAdmission.test.cjs:47638:54)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreAdmission.test.cjs:47590:91
+✖ S5-FIX3-R 真实裁决和版本关系 conflict (53.9025ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'conflict',
+  -   'active',
+      '周报先列风险，再列进展。'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreAdmission.test.cjs:47621:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'conflict', '周报先列风险，再列进展。' ],
+    expected: [ 'active', '周报先列风险，再列进展。' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreAdmission.test.cjs:47590:91
+✖ S5-FIX3-R 真实裁决和版本关系 contradiction (50.634333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreAdmission.test.cjs:47625:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreSource.test.cjs:47554:99
+✖ S5-FIX3-A 适配器收到历史请求后重新核对 workspace (26.904166ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  -   0,
+      {
+  +     day: 1,
+  +     month: 1
+  -     day: 0,
+  -     month: 0
+      }
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreSource.test.cjs:47584:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, { day: 1, month: 1 } ],
+    expected: [ 0, { day: 0, month: 0 } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreSource.test.cjs:47631:92
+✖ S5-FIX3-S 同条消息独立事实及最小进度 forget (61.251375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'invalid' !== 'ok'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreSource.test.cjs:47647:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'invalid',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreSource.test.cjs:47631:92
+✖ S5-FIX3-S 同条消息独立事实及最小进度 purge (36.607125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'invalid' !== 'ok'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-63zcKT/orchestration/memoryV2/tests/s5Fix3CoreSource.test.cjs:47647:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'invalid',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

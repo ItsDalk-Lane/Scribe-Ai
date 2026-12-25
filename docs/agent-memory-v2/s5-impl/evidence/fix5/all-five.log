@@ -1,0 +1,334 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix5*.test.ts
+✔ S5-FIX5-C 自述边界 明确日期与谓语分开 (165.434625ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-01-02","status":"success"}
+✔ S5-FIX5-C 自述边界 引文替换日期 (123.451291ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 否定与完成不是同一事项 (455.362166ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2026-06-02","status":"success"}
+✔ S5-FIX5-C 自述边界 同一动作出现两次相互矛盾 (1607.831625ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 条件中的完成 (644.079292ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 真实申请 (716.160833ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 自述边界 需求是对象 (486.704458ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2026-06-02","status":"success"}
+✔ S5-FIX5-C 自述边界 未来时间和真日期分开 (291.231833ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-02-29","status":"success"}
+✔ S5-FIX5-C 自述边界 命令有明确日期 (212.152458ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 完整调用与数字结果 (380.288041ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 数字仅共享后缀 (242.790125ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 一个回执中有执行通过和未开始 (369.652209ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 检查完成和业务待办不共享状态 (295.408ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 未完成在前的另一件事 (199.130625ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 未完成及真实检查 (297.848208ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 真实检查后附未完成 (210.496458ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 工具边界 状态有否定后缀 (92.166334ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执引用另一个命令 (91.538375ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执有未执行步骤 (131.527208ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执文本里的步骤不等于本次操作 (198.851708ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 仅通用条件与不相干动作相同 (90.828417ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 未完成 (143.609625ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 未提交 (66.153291ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 下周再做 (135.402542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 预期周五 (1205.553667ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 对团队的要求 (1199.650542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 引文含否定 (498.630208ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 只差一步 (706.717875ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 目标 (255.949125ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 待办 (222.54125ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 省掉条件 (198.821166ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 进度与完成分开 (214.280292ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 更正为未完成 (424.328792ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 被转述的决定 (312.896708ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 不偷换主体 (268.7635ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 请求别人做 (273.6795ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 无时态证据 (102.305833ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 未来绝对日期 (245.00875ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 闰日不成立 (180.610291ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 历史完整引文 (151.069084ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-01-02","status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 历史短引文 (151.37025ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-01-02","status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 标准日期 (228.118541ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-02-29","status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 同一句两件事 (141.56025ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-03-02","status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 另一事项的日期 (76.744125ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 明说今天 (63.744ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 只知本周 (70.633ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 日期未知 (83.888208ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 同句无关未完成 (89.838333ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 经历原句、保存日期及异会话召回 正式同日样例 (74.050333ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 全部 (188.286291ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 团队 (142.477917ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 时间 (1747.600917ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 收件人 (1075.394625ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 句中 (910.405792ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 其他对象 (349.920083ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示对象 (402.60875ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示条件 (538.421167ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文 (474.690167ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文条件嵌入 (309.424708ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文明示对象 (364.576708ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 无关 (239.298708ms)
+ℹ {"statuses":["active","active"],"recalled":["other"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 对象只在条件 (133.382125ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件 (289.832417ms)
+ℹ {"statuses":["active","active"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件省略对象 (169.508041ms)
+ℹ {"statuses":["active","active"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 正文条件不同 (72.699208ms)
+ℹ {"statuses":["active","active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 内容限定不是受众 (64.412875ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 正文后置限定 (64.951958ms)
+ℹ {"statuses":["active","active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同范围重叠字词 (106.645375ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✔ S5-FIX5-A 混合包逐项恢复 归档 alone (125.527083ms)
+ℹ {"status":"failed","error":"candidate-unrecoverable","sent":1,"active":0,"result":"{\"candidates\":1,\"applied\":0,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 first (192.06425ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 last (2516.284584ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 normal-first (1217.214333ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 normal-last (418.104458ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 restart (380.676417ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 revoked (441.773292ms)
+ℹ {"status":"cancelled","error":"source-excluded","sent":1,"active":0,"result":null}
+✔ S5-FIX5-A 混合包逐项恢复 归档 deleted (391.159667ms)
+ℹ {"status":"stale","error":"missing-source","sent":1,"active":0,"result":null}
+✔ S5-FIX5-A 混合包逐项恢复 测试 alone (336.20175ms)
+ℹ {"status":"failed","error":"candidate-unrecoverable","sent":1,"active":0,"result":"{\"candidates\":1,\"applied\":0,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 first (343.445459ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 last (313.301083ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 normal-first (182.972875ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 normal-last (344.067166ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 restart (198.9975ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 revoked (45.167375ms)
+ℹ {"status":"cancelled","error":"source-excluded","sent":1,"active":0,"result":null}
+✔ S5-FIX5-A 混合包逐项恢复 测试 deleted (55.815291ms)
+ℹ {"status":"stale","error":"missing-source","sent":1,"active":0,"result":null}
+✔ S5-FIX5-E 查询已成功但业务未完成 未完成 event (166.086916ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 未完成 method (93.583417ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 尚需完成 event (327.246459ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 尚需完成 method (1683.912208ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 计划 event (689.783625ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 计划 method (493.668792ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 条件未满足 event (561.983542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 条件未满足 method (234.689334ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 复合分句 event (218.811416ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 复合分句 method (234.838458ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 只有检查成功 event (297.637ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 只有检查成功 method (310.790875ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 后置否定 event (344.925584ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 后置否定 method (234.510292ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 不同对象 event (224.206041ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 不同对象 method (127.811208ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 状态更正 event (244.891292ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 查询已成功但业务未完成 状态更正 method (169.193584ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 确认现状 (137.275916ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 查询本身已完成 (127.706709ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 真实查询方法 (210.678042ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 不能把返回的状态当操作 (147.152459ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 状态为已完成但未执行步骤 (73.867625ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 查询内容中含操作名 (51.194917ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 只有查询不得证明执行路径 (44.132458ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 调用仅返回检查完成，业务未执行 (47.231292ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 步骤在否定分句中 (36.37725ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 只有结果未完成 (72.979166ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 确实执行并验证 (94.004042ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 无关失败不污染已验证项 (74.137542ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 使用另一个业务的结果 (47.970833ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 未执行的命令 (43.876875ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 仅输出命令文字 (46.086ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 测试输出含否定 (59.870209ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 分离调用、步骤和业务结果 实际测试及通过数 (53.008125ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-C 时间及语气的附着范围 模型补写相对时间 (150.444917ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 时间及语气的附着范围 模型补写亲自执行 (107.855833ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 时间及语气的附着范围 日期是文档元数据 (476.185584ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 时间及语气的附着范围 明示时间和文档日期各自保留 (1788.574834ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-01-04","status":"success"}
+✔ S5-FIX5-C 时间及语气的附着范围 仅有交付截止日 (577.580792ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 时间及语气的附着范围 省略后的意向 (613.207958ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 时间及语气的附着范围 已归档周报文档 (500.688542ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":null,"status":"success"}
+✔ S5-FIX5-C 时间及语气的附着范围 过去状态已撤回 (208.734709ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 同一事项有明确相反的状态 (198.659375ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 否定修饰另一个对象 (351.348167ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 证据分句作用范围 条件提及待处理对象 (353.985959ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 顺序说明并非结果 (337.6315ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 业务状态已被更正 (308.0165ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 状态检查本身有依据 (218.68925ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 证据分句作用范围 正式样例全链路 (272.258792ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+✔ S5-FIX5-E 证据分句作用范围 否定步骤 (187.704459ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 步骤缺失 (113.889542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 事先说明的复验成功不等于结果 (86.590542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 证据分句作用范围 仅查询一次批量归档报告 (105.47775ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 两个独立任务实际整理 示例文字并非证据 method (202.766042ms)
+✔ S5-FIX5-E 两个独立任务实际整理 示例文字并非证据 pattern (883.92325ms)
+✔ S5-FIX5-E 两个独立任务实际整理 前置条件并非结果 method (2031.371375ms)
+✔ S5-FIX5-E 两个独立任务实际整理 前置条件并非结果 pattern (1057.148ms)
+✔ S5-FIX5-E 两个独立任务实际整理 正式归档样例 method (425.655333ms)
+✔ S5-FIX5-E 两个独立任务实际整理 正式归档样例 pattern (637.802125ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个未完成 method (634.408708ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个未完成 pattern (402.282917ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个尚需完成 method (402.880084ms)
+✔ S5-FIX5-E 两个独立任务实际整理 两个尚需完成 pattern (182.874125ms)
+✔ S5-FIX5-E 两个独立任务实际整理 一正一反 method (340.7335ms)
+✔ S5-FIX5-E 两个独立任务实际整理 一正一反 pattern (169.826209ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询只证明现状 method (93.826959ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询只证明现状 pattern (96.030917ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询动作本身 method (148.341042ms)
+✔ S5-FIX5-E 两个独立任务实际整理 查询动作本身 pattern (105.0675ms)
+✔ S5-FIX5-E 两个独立任务实际整理 只证明已完成检查 method (95.279125ms)
+✔ S5-FIX5-E 两个独立任务实际整理 只证明已完成检查 pattern (97.91225ms)
+✔ S5-FIX5-E 两个独立任务实际整理 真实业务动作及结果 method (77.795667ms)
+✔ S5-FIX5-E 两个独立任务实际整理 真实业务动作及结果 pattern (55.876959ms)
+✔ S5-FIX5-E 两个独立任务实际整理 执行已返回但结果为否 method (53.196417ms)
+✔ S5-FIX5-E 两个独立任务实际整理 执行已返回但结果为否 pattern (44.605708ms)
+✔ S5-FIX5-E 两个独立任务实际整理 被忽略的数字差异 method (45.968083ms)
+✔ S5-FIX5-E 两个独立任务实际整理 被忽略的数字差异 pattern (41.774959ms)
+✔ S5-FIX5-E 两次自动提取再整理 method有对应结论 (87.087167ms)
+✔ S5-FIX5-E 两次自动提取再整理 method无关结论 (77.164416ms)
+✔ S5-FIX5-E 两次自动提取再整理 pattern有对应结论 (77.750291ms)
+✔ S5-FIX5-E 两次自动提取再整理 pattern无关结论 (78.564459ms)
+✔ S5-FIX5-D 同一基础集合再次出现 disable (2301.466125ms)
+ℹ {"calls":["dream2","wiki2","dream3","wiki3","dream2","wiki2"],"beforeExplicit":6,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 forget (2121.019833ms)
+ℹ {"calls":["dream2","wiki2","dream3","wiki3","dream2","wiki2"],"beforeExplicit":6,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 stale-disable (727.988ms)
+ℹ {"calls":["wiki2","dream2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["dream","success"],["wiki","success"],["dream","stale"],["wiki","stale"],["wiki","stale"],["dream","stale"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 stale-forget (938.918541ms)
+ℹ {"calls":["dream2","wiki2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","stale"],["dream","stale"],["dream","stale"],["wiki","stale"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 unchanged (399.596208ms)
+ℹ {"calls":["dream2","wiki2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 unchanged-queued (272.617584ms)
+ℹ {"calls":["dream2","wiki2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 return-twice (830.69475ms)
+ℹ {"calls":["dream2","wiki2","dream3","wiki3","dream2","wiki2","dream3","wiki3","dream2","wiki2"],"beforeExplicit":10,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 revoked (282.698042ms)
+✔ S5-FIX5-D 单卡自动空操作不能挡住明确要求的主题维护 (53.31525ms)
+✔ S5-FIX5-D 有效空响应不重复计费或沿用旧主题 empty (75.956791ms)
+✔ S5-FIX5-D 有效空响应不重复计费或沿用旧主题 was-visible (90.880125ms)
+✔ S5-FIX5-D 暂停期间的单卡自动待办不会吞掉显式主题请求 (35.828458ms)
+ℹ tests 178
+ℹ suites 0
+ℹ pass 178
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8758.517125
+
+exit 0

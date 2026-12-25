@@ -1,0 +1,14 @@
+$ JITI_FS_CACHE=false node_modules/.bin/eslint src/orchestration/memoryV2/{backgroundOps,backgroundProgress}.ts src/orchestration/memoryV2/tests/s5Fix5{Mixed,Rebuild,Manual}.test.ts
+
+<REPO>/src/orchestration/memoryV2/tests/s5Fix5Rebuild.test.ts
+  45:41  error  A method that is not declared with `this: void` may cause unintentional scoping of `this` when separated from its object.
+Consider using an arrow function or explicitly `.bind()`ing the method to avoid calling the method with an unintended `this` value. 
+If a function does not access `this`, it can be annotated with `this: void`  @typescript-eslint/unbound-method
+  45:64  error  A method that is not declared with `this: void` may cause unintentional scoping of `this` when separated from its object.
+Consider using an arrow function or explicitly `.bind()`ing the method to avoid calling the method with an unintended `this` value. 
+If a function does not access `this`, it can be annotated with `this: void`  @typescript-eslint/unbound-method
+
+✖ 2 problems (2 errors, 0 warnings)
+
+
+exit 1

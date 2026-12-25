@@ -1,0 +1,209 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/{s7Save,s4Fix3Wiring}.test.ts
+✔ S4-FIX3-3a：中性输入下未声明的共享待办工具不得执行，合法发现后仍可创建 (422.689375ms)
+✔ S4-FIX3-3b：35 个工具只搜索 Extra1 后，未声明的 ListConversations 不得经 call_tool 执行 (188.953916ms)
+✔ S4-FIX3-8b：真实会话中非对象与嵌套敏感记忆参数不进入会话文件与关闭记忆后的历史 (245.053ms)
+✔ S4-FIX3-4c：真实会话中途关闭原文许可后，来源查询与深度发送均不再外发原文 (295.083167ms)
+✔ S4-FIX3-4b：真实服务装配在关闭当前原文许可后不得放行来源摘录 (48.457791ms)
+✔ S4-FIX3-9：真实签名协议转换中混合记忆批次整批省略且普通正文与结果保留 (170.173333ms)
+✔ S4-FIX3-10：同一任务暂停并重启恢复时仍按原引用还原工具回执 (235.19775ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true direct (99.904458ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true unnamed (96.52ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true mismatch (96.983ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true indirect (97.035542ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true alias (97.705375ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false direct (98.89475ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false unnamed (93.85ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false mismatch (93.021125ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false indirect (93.740167ms)
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false alias (94.055375ms)
+✖ S7 M05 设置队列与接收方撤权 save (2117.872709ms)
+✖ S7 M05 设置队列与接收方撤权 catalog (2026.296541ms)
+✖ S7 M05 设置队列与接收方撤权 restart (2020.498333ms)
+✖ S7 M05 设置队列与接收方撤权 both (2016.581125ms)
+✖ S7 M05 设置界面与真实保存队列衔接，授权、撤销、写错接收方和选项 (15.870209ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 9
+ℹ fail 13
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8509.338417
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true unnamed (96.52ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true mismatch (96.983ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"Read","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"Read","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"Read","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"Read","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true indirect (97.035542ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"call_tool","input":{"name":"SearchMemory","arguments":{}}},{"id":"r2","name":"call_tool","input":{"name":"WriteMemory","arguments":{}}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"call_tool","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"call_tool","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"call_tool","input":{"name":"SearchMemory","arguments":{}}},{"id":"r2","name":"call_tool","input":{"name":"WriteMemory","arguments":{}}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"call_tool","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"call_tool","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true alias (97.705375ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"MemorySearch","input":{}},{"id":"r2","name":"MemorySave","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"MemorySearch","input":{}},{"id":"r2","name":"MemorySave","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false unnamed (93.85ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false mismatch (93.021125ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"Read","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"Read","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"SearchMemory","input":{}},{"id":"r2","name":"WriteMemory","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"Read","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"Read","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false indirect (93.740167ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"call_tool","input":{"name":"SearchMemory","arguments":{}}},{"id":"r2","name":"call_tool","input":{"name":"WriteMemory","arguments":{}}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"call_tool","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"call_tool","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"call_tool","input":{"name":"SearchMemory","arguments":{}}},{"id":"r2","name":"call_tool","input":{"name":"WriteMemory","arguments":{}}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","toolName":"call_tool","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","toolName":"call_tool","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365881:38
+✖ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false alias (94.055375ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /历史正文-ONLY/u. Input:
+  
+  '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"MemorySearch","input":{}},{"id":"r2","name":"MemorySave","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:365921:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"","promptSections":[{"tag":"available-subagents","text":"Delegation policy: delegate proactively as needed.\\n{\\"name\\":\\"default\\",\\"description\\":\\"Handles independent tasks that do not need a specialized role.\\"}\\n{\\"name\\":\\"worker\\",\\"description\\":\\"Completes well-scoped writing, organization, or editing tasks.\\"}\\n{\\"name\\":\\"explorer\\",\\"description\\":\\"Searches and verifies materials to locate evidence directly relevant to a question.\\"}"},{"tag":"session-snapshot","text":"OS darwin, working directory is the vault root (.).\\nDate 2026-12-24 (Thursday, local timezone Asia/Shanghai); weeks start on Monday."}]},{"role":"user","content":"继续处理普通文件"},{"role":"assistant","content":"","toolCalls":[{"id":"r1","name":"MemorySearch","input":{}},{"id":"r2","name":"MemorySave","input":{}},{"id":"r3","name":"Read","input":{"path":"note.md"}}]},{"role":"tool","toolCallId":"r1","content":"历史正文-ONLY-R1"},{"role":"tool","toolCallId":"r2","content":"历史正文-ONLY-R2"},{"role":"tool","toolCallId":"r3","toolName":"Read","content":"普通文件结果"},{"role":"user","content":"","promptSections":[{"tag":"subagent-state","text":"You may continue independent work after delegating; if only waiting on delegated work remains, finish this turn. Normal submissions and failures stay in the background inbox for the main chat’s next turn."},{"tag":"system-reminder","text":"Current permission mode: Full Access."}]},{"role":"user","content":"Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval."},{"role":"user","content":"","promptSections":[{"tag":"system-reminder","text":"Resumed from local records. Current permission mode: Full Access."}],"transient":true}]',
+    expected: /历史正文-ONLY/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505621:96
+✖ S7 M05 设置队列与接收方撤权 save (2117.872709ms)
+  Error: 设置保存或撤权未结束
+      at Timeout.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505556:40)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505621:96
+✖ S7 M05 设置队列与接收方撤权 catalog (2026.296541ms)
+  Error: 设置保存或撤权未结束
+      at Timeout.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505556:40)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505621:96
+✖ S7 M05 设置队列与接收方撤权 restart (2020.498333ms)
+  Error: 设置保存或撤权未结束
+      at Timeout.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505556:40)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505621:96
+✖ S7 M05 设置队列与接收方撤权 both (2016.581125ms)
+  Error: 设置保存或撤权未结束
+      at Timeout.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505556:40)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+test at <tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505654:36
+✖ S7 M05 设置界面与真实保存队列衔接，授权、撤销、写错接收方和选项 (15.870209ms)
+  Error: partial
+      at applyAction (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:127972:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-q75zs0/orchestration/memoryV2/tests/s7Save.test.cjs:505661:7)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    issue: 'partial'
+  }
+
+exit 1

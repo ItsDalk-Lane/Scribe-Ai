@@ -1,0 +1,113 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s6Review.test.ts
+✖ S6 M01 个人对话与只读管理视图均不能控制其他工作区的任务 (127.072375ms)
+✖ S6 M06 常驻预览确认之后并发变更 body (143.779792ms)
+✔ S6 M06 常驻预览确认之后并发变更 order (154.801833ms)
+✖ S6 M06 常驻预览确认之后并发变更 settings (144.776542ms)
+✖ S6 M07 事件日期参与预算并且不会用有效期冒充日期 (57.481125ms)
+✖ S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同 (147.391667ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 1
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 843.50275
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40676:35
+✖ S6 M01 个人对话与只读管理视图均不能控制其他工作区的任务 (127.072375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   {
+  +     createdAt: 1798110541700,
+  +     id: 'bj_cf3df011315e4d79a3ec3fad',
+  +     kind: 'index',
+  +     retryCount: 0,
+  +     status: 'queued',
+  +     updatedAt: 1798110541700
+  +   }
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40683:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ { id: 'bj_cf3df011315e4d79a3ec3fad', kind: 'index', status: 'queued', createdAt: 1798110541700, updatedAt: 1798110541700, retryCount: 0 } ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40695:87
+✖ S6 M06 常驻预览确认之后并发变更 body (143.779792ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40710:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'conflict' },
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40695:87
+✖ S6 M06 常驻预览确认之后并发变更 settings (144.776542ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40710:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'conflict' },
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40713:35
+✖ S6 M07 事件日期参与预算并且不会用有效期冒充日期 (57.481125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  200 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40720:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 200,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40723:35
+✖ S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同 (147.391667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'M-5cb47ea360cfa801'
+  -   'M-3c4e11d15346a9dc'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-oTyVQ2/orchestration/memoryV2/tests/s6Review.test.cjs:40733:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'M-5cb47ea360cfa801' ],
+    expected: [ 'M-3c4e11d15346a9dc' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+exit 1

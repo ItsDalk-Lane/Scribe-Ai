@@ -26,3 +26,6 @@ data.json
 
 # Browser automation tool output (page snapshots, screenshots, console logs)
 .playwright-mcp/
+
+# Scribe Ai runtime data that the test suite writes into the repo root
+/.scribe-ai/

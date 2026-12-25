@@ -62,6 +62,11 @@ const UNDO_LIMIT = 100;
 /** 同一驱动上的队列跨存储实例共享，避免两个工作区窗口同时改写私有索引。 */
 const journalQueues = new WeakMap<object, Promise<void>>();
 
+/** 停止接收新事务后，只等待已获准的事务完整提交或回滚，不打开旧目录、不清理日志。 */
+export function pendingMemoryJournalWrites(journal: MemoryJournalStore): Promise<void> {
+	return journalQueues.get(journal.lockKey ?? journal) ?? Promise.resolve();
+}
+
 type ChangeInput = Pick<MemoryChangeSet, 'added' | 'updated' | 'moved' | 'deleted' | 'invalid'>;
 
 interface OperationPlan {
@@ -229,10 +234,9 @@ class LongTermMemoryStore implements MemoryStore {
 		const key = this.journal.lockKey ?? this.journal;
 		const tail = journalQueues.get(key) ?? Promise.resolve();
 		const next = tail.then(async () => {
-			if (this.isRootCurrent && !this.isRootCurrent()) {
-				throw new MemoryError('invalid', '记忆根目录已切换，此操作已失效。');
-			}
+			this.assertCurrent();
 			const stored = await this.journal.load();
+			this.assertCurrent();
 			if (stored) this.state = stored;
 			return task();
 		});
@@ -242,7 +246,14 @@ class LongTermMemoryStore implements MemoryStore {
 		return next;
 	}
 
+	private assertCurrent(): void {
+		if (this.isRootCurrent && !this.isRootCurrent()) {
+			throw new MemoryError('invalid', '记忆根目录或运行模式已切换，此操作已失效。');
+		}
+	}
+
 	private async saveState(next: MemoryJournalState): Promise<void> {
+		if (!this.state.pending) this.assertCurrent();
 		await this.journal.save(next);
 		this.state = next;
 	}
@@ -372,6 +383,8 @@ class LongTermMemoryStore implements MemoryStore {
 			...(plan.recordUndo === false ? { recordUndo: false } : {}),
 			...(plan.removeUndoIds?.length ? { removeUndoIds: plan.removeUndoIds } : {}),
 		};
+		// 新事务从首次写入日志起必须完整提交或回滚，切换期间不在半途拆开。
+		this.assertCurrent();
 		const pendingState: MemoryJournalState = { ...this.state, pending };
 		await this.journal.save(pendingState);
 		this.state = pendingState;

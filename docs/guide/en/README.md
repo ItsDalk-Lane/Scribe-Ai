@@ -2,7 +2,7 @@
 
 Use Scribe Ai to connect AI models to Obsidian desktop. Ask questions about a note, or give the Agent a task that involves finding sources, drafting a plan, or making approved changes. An Agent can call tools and use their results to carry a task forward.
 
-This guide is written for **1.2.4** and covers reviewing Agent actions, expanding search snippets, and extracting and merging web pages in batches. Check your installed version under **Settings → Scribe Ai → Advanced**. Use the language switch at the top to change this guide. The plugin follows Obsidian's interface language.
+This guide covers **1.2.5**. Check your installed version under **Settings → Scribe Ai → Advanced**. Use the language switch at the top to change this guide. The plugin follows Obsidian's interface language.
 
 ## Get started
 
@@ -18,8 +18,9 @@ This guide is written for **1.2.4** and covers reviewing Agent actions, expandin
 | --- | --- |
 | [Chats and history](workflows/chats.md) | Regular chat, Agent chat, side chat, queues, history, and export |
 | [References and attachments](workflows/attachments.md) | Notes and selections, paths and line numbers, images, PDF, Office documents, and video |
-| [Workspaces](workflows/projects.md) | Local folders, instructions, local knowledge base, and history search |
-| [Long-term memory](workflows/memory.md) | Memory center, review authorization, history distillation, cleanup and skill suggestions, legacy import, and purging |
+| [Workspaces](workflows/projects.md) | Local folders, instructions and the local knowledge base |
+| [Long-term memory V2](workflows/memory-v2.md) | Scopes, pinned text, chat originals, deep recall, model permissions and legacy memory imports |
+| [Legacy long-term memory](workflows/memory.md) | Archived guide for identifying older files and settings |
 | [Agent tasks, plans, and goals](workflows/agent.md) | Review changes, approve a plan, track a checklist, and verify a goal |
 | [Editor, quick actions, and annotations](workflows/editor.md) | Work on selected text, use completion, and create comments or remarks |
 | [Skills and subagents](workflows/skills.md) | Add and use skills, define roles, and monitor background assistants |

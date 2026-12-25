@@ -49,9 +49,9 @@ try {
 		logLevel: 'silent',
 	});
 	const bundles = tests.map((file) => path.join(outdir, path.relative('src', file).replace(/\.tsx?$/u, '.cjs')));
-	// 高并发机器上并行测试的临时文件 I/O 竞争更重，all/agent 将文件并发限制到 6；低并发沿用默认。
-	const concurrency = (suite === 'all' || suite === 'agent') && availableParallelism() - 1 > 6
-		? ['--test-concurrency=6'] : [];
+	// 高并发机器上并行测试的临时文件 I/O 竞争更重，all/agent 将文件并发限制到 3；低并发沿用默认。
+	const concurrency = (suite === 'all' || suite === 'agent') && availableParallelism() - 1 > 3
+		? ['--test-concurrency=3'] : [];
 	if (powershell) {
 		const titles = [
 			'reports both live streams and returns the approved command result',

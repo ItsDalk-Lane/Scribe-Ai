@@ -31,14 +31,15 @@ function mockChatHost(t: TestContext) {
 }
 
 async function openMainChat(t: TestContext, options: {
-	runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[]; canSteer?: boolean; note?: boolean;
+	runs?: SavedRun[]; draft?: string; conversations?: ConversationSummary[]; canSteer?: boolean; note?: boolean | ChatProps['noteDialog'];
 } = {}) {
 	mockChatHost(t);
 	const { default: App } = await import('../App');
 	const { DEFAULT_SETTINGS } = await import('../../orchestration/settings/defaults');
 	const conversation: ConversationSnapshot = { id: 'main-chat-fixture', runs: options.runs ?? [] };
 	if (options.note) conversation.kind = 'dialog';
-	const noteDialog = options.note ? { path: 'Fixture.md', attachNote: false, async onSend() {}, async verify() {} } : undefined;
+	const noteDialog = typeof options.note === 'object' ? options.note : options.note
+		? { path: 'Fixture.md', attachNote: false, async onSend() {}, async verify() {} } : undefined;
 	const model = { providerId: 'fixture-provider', model: 'fixture-model' };
 	const agents: SubagentSnapshot = { agents: [], requests: [] };
 	const lifecycle: string[] = [];
@@ -73,7 +74,7 @@ async function openMainChat(t: TestContext, options: {
 	const onActivity = t.mock.fn<ChatProps['onActivity']>(() => { lifecycle.push('activity'); });
 	const historyToggle = t.mock.fn<NonNullable<ChatProps['historyTrigger']>['registerToggle']>();
 	const plugin = {
-		app: { secretStorage: { getSecret: () => null, setSecret: () => {} } },
+		app: { secretStorage: { getSecret: () => null, setSecret: () => {} }, vault: { getAbstractFileByPath: (path: string) => ({ path }) } },
 		activeNote: { note: () => null },
 		openLinkedConversation: openLinked,
 		subscribeSettings: () => subscribed('settings'),
@@ -297,7 +298,7 @@ void test('main chat restores draft focus and moves one accepted submission from
 	chat.setDraft(prompt);
 	const active = await chat.start();
 	const [request, , replacement, options] = chat.submit.mock.calls[0]?.arguments ?? [];
-	assert.deepEqual(request, { conversationId: conversation.id, instruction: prompt, refs: [], skillScope: ['fixture-scope'], skillNotePaths: [] });
+	assert.deepEqual(request, { conversationId: conversation.id, instruction: prompt, refs: [], skillScope: ['fixture-scope'], skillNotePaths: [], memoryV2Disabled: true });
 	assert.equal(replacement, undefined);
 	assert.deepEqual(options?.model, { ...model, reasoning: undefined });
 	assert.equal(options?.executionMode, 'ask');
@@ -871,4 +872,49 @@ void test('同一窗口接收后台回答时逐段可见，切换任务保留旧
 		assert.equal(view.getAllByText(done.request.instruction).length, 1);
 		assert.equal(chat.draft.value, '保留输入');
 	}
+});
+
+void test('从非 Markdown 编辑器发起对话时附带原文件，旧的敏感引用不会自动跟进', async t => {
+	const note = { path: 'src/main.py', attachNote: true, async onSend() {}, async verify() {} };
+	const chat = await openMainChat(t, { note, runs: [{
+		request: { conversationId: 'main-chat-fixture', instruction: 'Question', refs: [{ path: '.env' }, { path: 'src/main.py' }] },
+		state: runState('previous', 'done', 'Question', 'Answer'), model: { providerId: 'fixture-provider', model: 'fixture-model' },
+	}] });
+	chat.setDraft('Explain this file');
+	const active = await chat.start();
+	const [request] = chat.submit.mock.calls[0]?.arguments ?? [];
+	assert.equal(request?.conversationKind, 'dialog');
+	assert.deepEqual(request?.refs, [{ kind: 'file', path: 'src/main.py', editorText: true }]);
+	active.finish(runState(active.taskId, 'cancelled'));
+});
+
+void test('敏感文件对话取消后保留草稿和引用的选区，明确同意后只发送该选区', async t => {
+	const path = 'config/.env.local';
+	const quote = 'selected line';
+	const onSend = t.mock.fn(async () => {});
+	const chat = await openMainChat(t, { note: { path, attachNote: false, quote, onSend,
+		async verify() {
+			const { confirmEditorSend } = await import('../editorSend');
+			await confirmEditorSend({ modalHost: confirmation } as unknown as import('obsidian').App, path);
+		} } });
+	const confirmation = document.body.createDiv();
+	t.after(() => confirmation.remove());
+	chat.setDraft('Explain this selection');
+	const send = async () => {
+		chat.click(chat.button('Submit'));
+		await waitFor(() => assert.ok(confirmation.textContent.includes(path)));
+	};
+	await send();
+	chat.click(confirmation.querySelector<HTMLButtonElement>('button')!);
+	await waitFor(() => assert.ok(chat.view.container.textContent.includes('Cancelled')));
+	assert.equal(chat.submit.mock.callCount(), 0);
+	assert.equal(onSend.mock.callCount(), 0);
+	assert.equal(chat.draft.value, 'Explain this selection');
+	await send();
+	chat.click(confirmation.querySelector<HTMLButtonElement>('.mod-warning')!);
+	await waitFor(() => assert.equal(chat.submit.mock.callCount(), 1));
+	assert.equal(onSend.mock.callCount(), 1);
+	const request = chat.submit.mock.calls[0]?.arguments[0];
+	assert.deepEqual(request?.refs, []);
+	assert.deepEqual(request?.chatQuotes, [quote]);
 });

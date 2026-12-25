@@ -308,17 +308,22 @@ export class FakeKnowledgeGateway implements KnowledgeGateway {
 			const parsed = JSON.parse(request.user) as Record<string, unknown>;
 			const path = typeof parsed['文档路径'] === 'string' ? parsed['文档路径'] : '';
 			const title = typeof parsed['文档标题'] === 'string' ? parsed['文档标题'] : '';
-			const list = Array.isArray(parsed['片段列表']) ? parsed['片段列表'] as Record<string, unknown>[] : [];
-			call.batchIds = list.map((item) => String(item['片段编号'] ?? ''));
+			const list = parsed['片段列表'];
+			assert.ok(Array.isArray(list), '批量提炼缺少片段列表');
+			const chunks = list.map((item: Record<string, unknown>) => {
+				const { 片段编号: id, 片段原文: text, 标题路径: headingPath } = item;
+				assert.ok(typeof id === 'string' && typeof text === 'string', '片段编号和原文必须是字符串');
+				assert.ok(Array.isArray(headingPath) && headingPath.every(part => typeof part === 'string'), '标题路径必须是字符串数组');
+				return { id, text, headingPath };
+			});
+			call.batchIds = chunks.map(({ id }) => id);
 			call.extractPath = path;
-			call.extractText = list.map((item) => String(item['片段原文'] ?? '')).join('\n');
+			call.extractText = chunks.map(({ text }) => text).join('\n');
 			defaultContent = JSON.stringify({
-				results: list.map((item) => ({
-					id: String(item['片段编号'] ?? ''),
+				results: chunks.map(({ id, text, headingPath }) => ({
+					id,
 					...JSON.parse(defaultExtractionJson({
-						model: request.choice.model, path, title,
-						headingPath: Array.isArray(item['标题路径']) ? (item['标题路径'] as unknown[]).map(String) : [],
-						text: String(item['片段原文'] ?? ''),
+						model: request.choice.model, path, title, headingPath, text,
 					})) as Record<string, unknown>,
 				})),
 			});

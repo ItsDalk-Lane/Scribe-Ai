@@ -1,0 +1,169 @@
+S4-FIX6 本地测试与证据命令
+相对独立副本根目录执行。每个编号对应 fix6-<编号>.log 和 fix6-<编号>.exit。
+按执行开始时间排列。有重叠的范围不叠加计数。历史失败记录保留当时版本和退出状态。
+运行环境使用 zsh -f、Node.js v24.16.0、已安装依赖。临时文件位于获准副本内单独创建的目录。
+
+export TMPDIR="$(mktemp -d "$PWD/.s4-fix6-XXXXXXXX")"
+export npm_config_offline=true npm_config_cache="$TMPDIR/npm-cache"
+
+本次修复前、后及回归记录
+
+[start-hashes] 退出码 0
+sed -n '4,$p' docs/agent-memory-v2/s4-impl/evidence/fix4-start-protected.sha256 | shasum -a 256 -c -
+
+[red] 退出码 1  tests=15 pass=10 fail=5 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[red-matrix] 退出码 1  tests=22 pass=15 fail=7 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[trial] 退出码 1  tests=22 pass=21 fail=1 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[green-1] 退出码 0  tests=22 pass=22 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[tsc-1] 退出码 0
+node_modules/.bin/tsc -noEmit -skipLibCheck
+
+[lint-1] 退出码 0
+node_modules/.bin/eslint src/orchestration/memoryV2/{materialPolicy,deepOps}.ts src/orchestration/memoryV2/tests/{s4MemorySession,s4Fix5Wiring.test,s4Fix6Wiring.test}.ts
+
+[red-context] 退出码 1  tests=26 pass=22 fail=4 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[green-2] 退出码 0  tests=26 pass=26 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[merged] 退出码 0  tests=335 pass=335 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/*.test.ts src/runtime/tests/s[34]*.test.ts src/interaction/tests/memoryV2*.test.ts*
+
+[tools] 退出码 0  tests=78 pass=78 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/toolSurface.test.ts src/runtime/tests/{taskListRestart,receiptFoldRestart,recallReplayRestart,skillsRestart}.test.ts
+
+[warm] 退出码 0  tests=34 pass=34 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/runtime/tests/prefixWarmingRestart.test.ts src/orchestration/tests/subagentSkills.test.ts
+
+[old] 退出码 0  tests=212 pass=212 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memory/tests/*.test.ts src/orchestration/tests/longTermMemory.test.ts src/interaction/tests/memory*.test.tsx
+
+[timeout-isolated] 退出码 0  tests=35 pass=35 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix1.test.ts src/orchestration/tests/subagentSkills.test.ts src/orchestration/tests/subagentSession.test.ts
+
+[tsc-final] 退出码 0
+node_modules/.bin/tsc -noEmit -skipLibCheck
+
+[eslint-final] 退出码 0
+node_modules/.bin/eslint src/orchestration/memoryV2/{materialPolicy,deepOps}.ts src/orchestration/memoryV2/tests/{s4MemorySession,s4Fix5Wiring.test,s4Fix6Wiring.test}.ts
+
+[check-ui] 退出码 0
+npm run check:ui
+
+[check-release] 退出码 0
+npm run check:release
+
+[prompts] 退出码 0
+node docs/agent-memory-v2/prompts/check.mjs
+
+[build] 退出码 0
+node scripts/memory-v2-s4/build-isolated.mjs
+
+[hashes] 退出码 0
+sed -n '4,$p' docs/agent-memory-v2/s4-impl/evidence/fix4-start-protected.sha256 | shasum -a 256 -c -
+
+[diff-check] 退出码 0
+git diff --check -- src/orchestration/memoryV2/{materialPolicy,deepOps}.ts src/orchestration/memoryV2/tests/{s4MemorySession,s4Fix5Wiring.test,s4Fix6Wiring.test}.ts
+
+[receipts] 退出码 0  tests=26 pass=26 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix6*.test.ts
+
+[full-c3] 退出码 0  tests=78 pass=78 fail=0 cancelled=0 skipped=0 tests=2681 pass=2674 fail=0 cancelled=0 skipped=7
+set -o pipefail
+node --test scripts/*.test.mjs && sed -e "s|from '\\./|from './scripts/|g" -e "s|'--test', \\.\\.\\.bundles|'--test', '--test-concurrency=3', ...bundles|" scripts/test-bundle.mjs | node --input-type=module - all
+
+[npm-test] 退出码 1  tests=78 pass=78 fail=0 cancelled=0 skipped=0 tests=2681 pass=2672 fail=1 cancelled=1 skipped=7
+npm test
+
+[protected-final] 退出码 0
+sed -n '4,$p' docs/agent-memory-v2/s4-impl/evidence/fix4-start-protected.sha256 | shasum -a 256 -c -
+
+[recheck-timing] 退出码 0  tests=16 pass=16 fail=0 cancelled=0 skipped=0
+node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s3QuickSelection.test.ts src/orchestration/tests/subagentSkills.test.ts
+
+[verify-delivery] 退出码 0
+python3 - <<'PY'
+from collections import Counter
+import csv, hashlib, json, re
+from pathlib import Path
+
+folder = Path('docs/agent-memory-v2/s4-impl')
+evidence = folder/'evidence'
+rows=list(csv.reader((folder/'s4-mapping.csv').open()))
+assert all(len(row)==5 for row in rows)
+keys={row[0] for row in rows}
+assert len(keys)==len(rows)
+assert {f'M{i:02}' for i in range(1,25)} <= keys
+assert 'S4-FIX6-G1' in keys
+print('24 original acceptance rows and FIX6 group, unique keys, five columns')
+def output(run):
+    return (evidence/f'fix6-{run}.log').read_text().split('✖ failing tests:')[0]
+def cases(run, status='✔✖﹣'):
+    return Counter(re.findall(r'^\s*['+status+r'] (.+?) \([\d.]+ms\)',output(run),re.M))
+def count(run,prefix):
+    return sum(n for title,n in cases(run,'✔').items() if title.startswith(prefix))
+special=cases('receipts')
+assert sum(special.values())==len(special)==26
+assert cases('red') <= cases('red-matrix') <= cases('red-context') == special
+for name,num in [('red',5), ('red-matrix',7), ('trial',1), ('red-context',4)]:
+    assert sum(cases(name,'✖').values())==num
+    print(name,num,'prior failures retained')
+assert all(cases(prev) <= special for prev in ['green-1','green-2','trial'])
+for name in ['receipts','merged','full-c3','npm-test']:
+    assert special <= cases(name,'✔')
+    counts = [count(name, 'S4-FIX6-'+part) for part in 'ABC']
+    assert counts == [9,16,1]
+    if name!='receipts':
+        assert count(name,'S4-FIX4-')==22 and count(name,'S4-FIX5-')==41
+    print(name, 'all FIX6 cases passed', counts)
+assert sum(cases('merged').values())==335
+assert cases('merged') <= cases('full-c3','✔')
+assert cases('npm-test')==cases('full-c3')
+assert sum(cases('full-c3').values())==78+2655+26
+print('identical full suite, 2759 case names and occurrences including all skips and cancellations')
+previous=Counter(re.findall(r'^\s*[✔✖﹣] (.+?) \([\d.]+ms\)',(evidence/'fix5-full-c3.log').read_text().split('✖ failing tests:')[0],re.M))
+assert previous + special == cases('full-c3')
+print('all 2733 named FIX5 occurrences plus precisely 26 new FIX6 cases')
+entries=[json.loads(line[2:]) for line in output('receipts').splitlines() if line.startswith('ℹ {')]
+positive=[entry for entry in entries if 'write' in entry]
+private=[entry for entry in entries if 'write' not in entry]
+assert len(positive)==9 and len(private)==16
+for entry in positive:
+    assert entry['write']=='applied' and entry['version']==1 and entry['state']=='active'
+    assert entry['approved']==1 and entry['evidenceCount']==0
+    assert all(entry[key]['status']=='ok' and entry[key]['text']==entry['sent'] for key in ['fast','detail','deep'])
+    assert entry['sent']==entry['deep']['fact']
+for entry in private:
+    assert (entry['fast'],entry['detail'],entry['deep'],entry['sent']) == ('empty','unavailable','empty',0)
+for expected in ['周报可以外发，未经授权不得转发附件。','周报可以外发。例外是内部草稿不得外发。']:
+    assert sum(entry['sent']==expected for entry in positive)==1
+print('9 complete round trips including both original conditions, 16 protected records with zero dispatch')
+base=Path('src/orchestration/memoryV2')
+original=(base/'tests/s4Fix5Wiring.test.ts').read_text()
+body=original[original.index('for (const [instruction, quote, action, summary] of ['):]
+assert hashlib.sha256(body.encode()).hexdigest()=='969a09580aeecdcdc707204f551899cf3fc7813d94e16cad58e06a1670e54528'
+print('previous FIX5 session test body digest unchanged')
+for f in ['materialPolicy.ts','deepOps.ts','tests/s4Fix5Wiring.test.ts','tests/s4MemorySession.ts','tests/s4Fix6Wiring.test.ts']:
+    assert all(line.rstrip()==line for line in (base/f).read_text().splitlines()), f
+print('all five source and test files checked for trailing whitespace')
+index=(evidence/'fix6-commands.txt').read_text()
+for log in evidence.glob('fix6-*.log'):
+    if log.name.startswith('fix6-verify-delivery'): continue
+    code=log.with_suffix('.exit').read_text().strip()
+    assert code in ('0','1','2')
+    assert '['+log.stem.removeprefix('fix6-')+'] 退出码 '+code in index
+    assert not re.search(r'FICTION_ONLY_|FIXTURE_ONLY_DEEP_',log.read_text())
+print('all preceding logs indexed with original exit codes, no sensitive fixture values in logs')
+PY
+
+[check-evidence] 退出码 0
+node scripts/memory-v2-s4/check-evidence.mjs

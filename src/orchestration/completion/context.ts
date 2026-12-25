@@ -1,3 +1,4 @@
+import type { TextFormat } from '../../textFormat';
 import { COMPLETION_TUNING } from './settings';
 import { back, forward, sentenceEnds } from './text';
 import { noteLines } from './evidence';
@@ -5,6 +6,7 @@ import { noteLines } from './evidence';
 export type CompletionMode = 'prose' | 'list' | 'quote' | 'table' | 'heading' | 'inline' | 'code' | 'unsupported';
 
 export interface CompletionInput {
+	format?: TextFormat;
 	doc: string;
 	/** UTF-16 索引，窗口按码点截取。 */
 	cursor: number;
@@ -15,6 +17,7 @@ export interface CompletionInput {
 }
 
 export interface CompletionContext {
+	format?: TextFormat;
 	mode: CompletionMode;
 	prefix: string;
 	suffix: string;
@@ -170,7 +173,11 @@ export function analyzeContext(input: CompletionInput, options: { includeHeading
 	const lineEnd = nextBreak < 0 ? doc.length : nextBreak;
 	const lineBefore = doc.slice(lineStart, cursor);
 	const lineAfter = doc.slice(cursor, lineEnd);
-	const found = scan(doc, cursor, lineBefore, lineAfter);
+	// 原生编辑器也可以承载普通文本和整份源码，不能把 YAML 文档头、注释等当作笔记标记。
+	const format = input.format?.kind === 'markdown' ? undefined : input.format;
+	const found: Scan = format?.kind === 'code' ? { mode: 'code' }
+		: format ? { mode: /\S/u.test(lineAfter) ? 'inline' : 'prose' }
+		: scan(doc, cursor, lineBefore, lineAfter);
 	if (found.mode === 'unsupported') return null;
 
 	const rawStart = back(doc, cursor, COMPLETION_TUNING.prefixMax);
@@ -181,7 +188,7 @@ export function analyzeContext(input: CompletionInput, options: { includeHeading
 		if (cursor - found.fenceLineStart <= COMPLETION_TUNING.fenceExtendMax) start = found.fenceLineStart;
 		else prepended = (found.fenceLine ?? '') + '\n';
 	}
-	if (options.includeHeadingContext && found.mode !== 'code' && doc.slice(start, cursor).trim()) {
+	if (!format && options.includeHeadingContext && found.mode !== 'code' && doc.slice(start, cursor).trim()) {
 		const { text, sentence } = supplementalPrefix(input, start, lineBefore, found.mode);
 		prepended = text;
 		// 两侧原文均能精确对齐同一个已有句子时，直接补中间缺字。
@@ -202,6 +209,7 @@ export function analyzeContext(input: CompletionInput, options: { includeHeading
 		: LIMITS[found.mode];
 	return {
 		mode: found.mode,
+		...(format && { format }),
 		prefix,
 		suffix: trimSuffix(suffixHead, headEnd < doc.length),
 		lineBefore,

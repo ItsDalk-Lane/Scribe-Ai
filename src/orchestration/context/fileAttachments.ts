@@ -14,7 +14,7 @@ export const MAX_FILE_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 /** 需要走文件解析通道的附件；普通文本笔记仍由 Read 工具处理。 */
 export function fileAttachmentPath(ref: NoteRef): boolean {
-	if (ref.kind === 'folder' || ref.lines !== undefined || (isAbsolute(ref.path) && ref.addedExternal !== true)) return false;
+	if (ref.editorText || ref.kind === 'folder' || ref.lines !== undefined || (isAbsolute(ref.path) && ref.addedExternal !== true)) return false;
 	const kind = parseKind(ref.path);
 	// 原生图片通道已支持 PNG/JPEG/GIF/WebP；只有它也不支持的图片在正常路由中直接走文件解析。
 	return kind === 'document' || (kind === 'image' && !isImageFile(ref.path));
@@ -22,7 +22,7 @@ export function fileAttachmentPath(ref: NoteRef): boolean {
 
 /** 与原生图片通道相同的本地附件范围，供主模型不支持图片时改走文件解析。 */
 export function imageAttachmentPath(ref: NoteRef): boolean {
-	return ref.kind !== 'folder' && ref.lines === undefined && isImageFile(ref.path);
+	return !ref.editorText && ref.kind !== 'folder' && ref.lines === undefined && isImageFile(ref.path);
 }
 
 export function imageAttachmentSources(request: Pick<TaskRequest, 'refs'>): string[] {

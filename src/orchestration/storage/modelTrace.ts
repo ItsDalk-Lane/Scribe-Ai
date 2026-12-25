@@ -83,6 +83,7 @@ export interface TraceConversation {
 
 export interface TraceList { sessions: TraceConversation[]; unreadable: number }
 export interface ModelTraces {
+	onContentChange?(listener: () => void): () => void;
 	list(signal: AbortSignal, showCached?: (list: TraceList) => void): Promise<TraceList>;
 	read(id: string, key: string | undefined, signal: AbortSignal): Promise<TraceDetail[]>;
 }

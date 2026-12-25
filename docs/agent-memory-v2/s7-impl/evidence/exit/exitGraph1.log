@@ -1,0 +1,14 @@
+$ src="$PWD"; out="<audit>/exitGraph1-copy"; test ! -e "$out" && mkdir -m700 "$out" && cp -R src dev scripts docs *.md *.json *.mjs *.mts styles.css main.js LICENSE "$out/" && ln -s "$src/node_modules" "$out/node_modules" && cd "$out" && python3 -c 'from pathlib import Path;p=Path("esbuild.config.mjs");s=p.read_text().replace("const [bundle] = result.outputFiles;", "const [bundle] = result.outputFiles; await writeFile(\"output-metafile.json\",JSON.stringify(result.metafile.outputs));");p.write_text(s)' && node esbuild.config.mjs production && shasum -a 256 main.js manifest.json styles.css
+main.js  10.5mb ⚠️
+
+⚡ Done in 303ms
+file://<audit>/exitGraph1-copy/esbuild.config.mjs:99
+	if (retained.length) throw new Error('Retired memory modules in production bundle: ' + retained.join(', '));
+	                           ^
+
+Error: Retired memory modules in production bundle: src/orchestration/memory/search.ts
+    at file://<audit>/exitGraph1-copy/esbuild.config.mjs:99:29
+
+Node.js v24.16.0
+
+exit 1

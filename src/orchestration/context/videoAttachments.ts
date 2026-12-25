@@ -21,8 +21,8 @@ export function mediaInstruction({ instruction, imageLinkEnd }: Pick<TaskRequest
 }
 
 export function videoSources(request: TaskRequest, detect = videoMime): VideoSource[] {
-	const files = request.refs.flatMap(({ path, kind, lines, addedExternal }) => {
-		const mimeType = kind !== 'folder' && !lines && (!isAbsolute(path) || addedExternal) && detect(path);
+	const files = request.refs.flatMap(({ path, kind, lines, addedExternal, editorText }) => {
+		const mimeType = !editorText && kind !== 'folder' && !lines && (!isAbsolute(path) || addedExternal) && detect(path);
 		return mimeType ? [{ path, mimeType }] : [];
 	});
 	const links = [...mediaInstruction(request).matchAll(/!\[[^\]\n]*\]\((https:\/\/[^\s)]+)\)/gu)].flatMap((match) => {

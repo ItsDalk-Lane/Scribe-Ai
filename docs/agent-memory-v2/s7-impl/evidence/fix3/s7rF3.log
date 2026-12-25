@@ -1,0 +1,108 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s7Save.test.ts
+✔ S7 M05 设置队列与接收方撤权 save (216.076708ms)
+✔ S7 M05 设置队列与接收方撤权 catalog (104.706291ms)
+✔ S7 M05 设置队列与接收方撤权 restart (71.872625ms)
+✔ S7 M05 设置队列与接收方撤权 both (91.184666ms)
+✔ S7 M05 设置界面与真实保存队列衔接，授权、撤销、写错接收方和选项 (82.590666ms)
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 changed (85.803792ms)
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 revoked (54.910083ms)
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 queued (58.951959ms)
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 pause (51.978833ms)
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 direct (51.000042ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 5
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1181.272583
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505728:38
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 changed (85.803792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505763:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505728:38
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 revoked (54.910083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505763:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505728:38
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 queued (58.951959ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505763:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505728:38
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 pause (51.978833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505763:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505728:38
+✖ S7 M05 过时选项不得恢复撤销的原文或技能 direct (51.000042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ScdEi2/orchestration/memoryV2/tests/s7Save.test.cjs:505763:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+exit 1

@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "2.1.0",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "card": {
@@ -425,6 +425,7 @@
             "relation",
             "timeline",
             "source",
+            "history",
             "deep"
           ]
         },
@@ -489,6 +490,7 @@
                 "type": "string",
                 "enum": [
                   "fast",
+                  "history",
                   "deep"
                 ]
               }
@@ -572,6 +574,36 @@
                 ]
               }
             ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "history"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "id"
+              ]
+            },
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "workspace"
+                ]
+              }
+            }
           }
         },
         {
@@ -842,7 +874,7 @@
         "items": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/card"
+            "$ref": "#/$defs/searchCard"
           },
           "minItems": 0,
           "maxItems": 20,
@@ -1130,6 +1162,94 @@
           }
         }
       ]
+    },
+    "searchCard": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/card/properties/id"
+        },
+        "v": {
+          "$ref": "#/$defs/card/properties/v"
+        },
+        "scope": {
+          "$ref": "#/$defs/card/properties/scope"
+        },
+        "text": {
+          "$ref": "#/$defs/card/properties/text"
+        },
+        "when": {
+          "$ref": "#/$defs/card/properties/when"
+        },
+        "at": {
+          "$ref": "#/$defs/card/properties/at"
+        },
+        "refs": {
+          "$ref": "#/$defs/card/properties/refs"
+        },
+        "origin": {
+          "type": "string",
+          "enum": [
+            "长期记忆",
+            "用户原话",
+            "助手原话"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "v",
+        "scope",
+        "text",
+        "when",
+        "at",
+        "refs",
+        "origin"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "id": {
+            "pattern": "^H_[a-f0-9]{32}$"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "scope": {
+            "const": "workspace"
+          }
+        },
+        "oneOf": [
+          {
+            "properties": {
+              "origin": {
+                "const": "用户原话"
+              },
+              "when": {
+                "pattern": "^聊天原话 · 用户 · "
+              }
+            }
+          },
+          {
+            "properties": {
+              "origin": {
+                "const": "助手原话"
+              },
+              "when": {
+                "pattern": "^聊天原话 · 助手 · "
+              }
+            }
+          }
+        ]
+      },
+      "else": {
+        "properties": {
+          "origin": {
+            "const": "长期记忆"
+          }
+        }
+      }
     }
   },
   "stages": {
@@ -1622,7 +1742,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/card"
+              "$ref": "#/$defs/searchCard"
             },
             "minItems": 0,
             "maxItems": 20,

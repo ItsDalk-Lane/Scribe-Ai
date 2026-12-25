@@ -405,3 +405,40 @@ void test('旁路请求同样留下完整请求快照，标识与主请求区分
 	await plain.send({ providerId: 'p', model: 'm', messages: [], tools: [] });
 	assert.equal(snapshots.length, 2);
 });
+
+void test('普通文本的差异只随本地文件操作回看，重开聊天仍使用写入时的片段', async t => {
+	const { app, cwd } = await fixture(t);
+	const { createConversationStore } = await import('../../orchestration/storage/conversationStore');
+	const { turnFileChanges } = await import('../../interaction/turnFileChanges');
+	const { emptyExecution, restoreExecution, updateExecution } = await import('../../interaction/context');
+	const target = { file_path: 'card.ts' };
+	const calls = [
+		{ name: 'Write', id: 'save', input: { ...target, content: 'a\nb\nc\nd\nold\nf\ng\nh\n' } },
+		{ name: 'Edit', id: 'edit', input: { ...target, old_string: 'old', new_string: 'new' } },
+	];
+	let live = emptyExecution;
+	let turn = 0;
+	const sessions = sessionsFor(app, {
+		stream(request) {
+			assert.doesNotMatch(JSON.stringify(request.messages), /"oldStart"|"newStart"|"fileChanges"/u);
+			const call = calls[turn++];
+			return fakeStream(call ? emptyModelResponse('', [call]) : emptyModelResponse('完成'));
+		},
+	}, [writeTools]);
+	const result = await sessions.submit({ conversationId: 'code-review', instruction: '创建并修改一个文件。', refs: [] },
+		{ approve: async () => true, onEvent(event) { live = updateExecution(live, event); } }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(live.fileChanges?.length, 2);
+	assert.deepEqual(live.fileChanges?.[1]?.diff, [{ oldStart: 3, newStart: 3, lines: [' c\n', ' d\n', '-old\n', '+new\n', ' f\n', ' g\n'] }]);
+	await writeFile(join(cwd, target.file_path), 'later\n');
+	const store = createConversationStore(join(cwd, 'transcripts'));
+	const run = (await store.load('code-review')).runs[0]!;
+	const reopened = restoreExecution(run);
+	assert.deepEqual(reopened.fileChanges?.map(change => change.diff), live.fileChanges?.map(change => change.diff));
+	for (const execution of [live, reopened]) {
+		const changes = turnFileChanges(execution.items, cwd, execution.fileChanges);
+		assert.equal(changes.files.length, 1);
+		assert.deepEqual(changes.totals, { added: 9, removed: 1, unknown: 0 });
+		assert.equal(changes.byRow.size, 2);
+	}
+});

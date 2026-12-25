@@ -10,11 +10,12 @@ import { SCRIBE_DATA_DIRECTORY, scribeConversationPaths, scribeDataRoot } from '
 import { openStoredFile } from '../../orchestration/storage/jsonFile';
 import type { FileChangeReceipt, ShellOutputPreview, ToolContext } from '../../types';
 import { captureNoteChange } from '../support/noteChange';
+import { captureFileDiff, maxDiffBytes, privateDiffPath } from '../../fileDiff';
 import { createSpillDirectory, SHELL_SPILL_PREFIX } from '../support/resultSpill';
 import type { ShellOutputCapture } from './shellOutput';
 
 interface FileState { bytes: number; hash: string; text?: string }
-interface VaultState { files: Map<string, FileState | undefined>; incomplete: boolean; unreadableFolders: string[] }
+interface VaultState { files: Map<string, FileState | undefined>; incomplete: boolean; unreadableFolders: string[]; directory?: boolean }
 
 async function inspectFile(path: string, keepText: boolean): Promise<FileState> {
 	if (await realpath(path) !== path) throw new Error('File moved during verification.');
@@ -23,12 +24,12 @@ async function inspectFile(path: string, keepText: boolean): Promise<FileState> 
 		const hash = createHash('sha256');
 		const chunks: Buffer[] = [];
 		let bytes = 0;
-		const readText = keepText && stat.size <= 65_536;
+		const readText = keepText && stat.size <= maxDiffBytes;
 		for await (const part of file.createReadStream({ autoClose: false })) {
 			const chunk = part as Buffer;
 			bytes += chunk.length;
 			hash.update(chunk);
-			if (readText && bytes <= 65_536) chunks.push(chunk);
+			if (readText && bytes <= maxDiffBytes) chunks.push(chunk);
 		}
 		const after = await file.stat();
 		if (bytes !== stat.size || after.mtimeMs !== stat.mtimeMs || after.ctimeMs !== stat.ctimeMs) throw new Error('File changed during verification.');
@@ -51,6 +52,7 @@ export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFi
 	const base = actual;
 	const deadline = performance.now() + 2_000;
 	let bytesLeft = 64 * 1024 * 1024;
+	let textBytesLeft = 16 * 1024 * 1024;
 	let entriesLeft = 20_000;
 	const protectedPaths = generic ? [join(ctx.vaultRoot ?? ctx.cwd, ctx.app.vault.configDir), scribeDataRoot(ctx.vaultRoot ?? ctx.cwd)] : [];
 	const files: VaultState['files'] = new Map();
@@ -71,7 +73,12 @@ export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFi
 			const config = ctx.app.vault.configDir.toLowerCase();
 			if (generic && (stat.size > bytesLeft || stat.size > 8 * 1024 * 1024)) { incomplete = true; return; }
 			if (generic) bytesLeft -= stat.size;
-			const keepText = !generic && name.toLowerCase().endsWith('.md') && !name.toLowerCase().startsWith(config + '/');
+			// 只在已授权工作区内暂留文本，外部命令目录和局部行授权仍只记录文件元数据。
+			const note = !generic && name.toLowerCase().endsWith('.md');
+			const keepText = root === ctx.cwd && !name.toLowerCase().startsWith(config + '/')
+				&& !privateDiffPath(name) && ctx.permissions.canRead(path) && !ctx.permissions.readLines?.(path)
+				&& stat.size <= maxDiffBytes && (note || stat.size <= textBytesLeft);
+			if (keepText && !note) textBytesLeft -= stat.size;
 			files.set(name, await inspectFile(path, keepText));
 		} catch { incomplete = true; }
 	}
@@ -114,7 +121,7 @@ export async function snapshotShellVault(ctx: ToolContext, root = ctx.cwd, maxFi
 	}
 	await walk(base);
 	await Promise.all(pending);
-	return { files, incomplete, unreadableFolders };
+	return { files, incomplete, unreadableFolders, ...(generic && { directory: true }) };
 }
 
 export function shellVaultChanges(before: VaultState, after: VaultState, tool: string, callId?: string, absoluteBase?: string): FileChangeReceipt[] {
@@ -129,11 +136,15 @@ export function shellVaultChanges(before: VaultState, after: VaultState, tool: s
 		// 库外改动用绝对路径，和文件工具的库外回执口径一致；库内仍用相对路径。
 		const path = absoluteBase ? join(absoluteBase, name) : name;
 		const operation = !first ? 'created' : !last ? 'deleted' : 'modified';
-		const change = (!first || first.text !== undefined) && (!last || last.text !== undefined)
-			? captureNoteChange(path, first?.text, last?.text ?? '') : undefined;
+		const hasText = !absoluteBase && (!first || first.text !== undefined) && (!last || last.text !== undefined)
+			&& !first?.text?.includes('\0') && !last?.text?.includes('\0');
+		const change = hasText && !before.directory && !after.directory ? captureNoteChange(path, first?.text, last?.text ?? '') : undefined;
+		const diff = hasText && !change ? captureFileDiff(first?.text, last?.text ?? '') : undefined;
 		changes.push({ path, operation, tool, callId, change,
+			...(diff && { diff }),
 			bytes: { before: first?.bytes, after: last?.bytes }, beforeHash: first?.hash, afterHash: last?.hash,
-			...(!change || 'omitted' in change ? { omittedReason: 'Snapshots unsupported for this file scope, format or size.' } : {}),
+			...(diff ? { omittedReason: 'Only the changed lines and nearby context are saved.' }
+				: !change || 'omitted' in change ? { omittedReason: 'Snapshots unsupported for this file scope, format or size.' } : {}),
 		});
 	}
 	return changes;

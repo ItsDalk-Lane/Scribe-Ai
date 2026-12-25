@@ -6,7 +6,7 @@ import { runUsage } from '../../interaction/chatMetrics';
 import type { SessionController } from '../../types';
 import { readStoredJson, writeStoredJson } from '../storage/jsonFile';
 import { inIdleWindow, localDay, minute, occurrence, ruleIssues, sameSchedule, type AutomationRule } from './rules';
-import { hookDefaults, hookFileEvent, matchesHook, type HookEvent } from './hookRules';
+import { hookDefaults, hookFileEvent, hookHourlyLimit, matchesHook, type HookEvent } from './hookRules';
 
 export interface AutomationRun {
 	id: string;
@@ -24,14 +24,17 @@ export interface AutomationRun {
 	steps?: number;
 	hookTrigger?: HookEvent['trigger'];
 	outputPath?: string;
+	rewriteId?: string;
+	draft?: boolean;
 	response?: string;
 	incomplete?: boolean;
 }
 
 export type HookRule = Extract<AutomationRule, { kind: 'hook' }>;
-export type HookResult = Pick<AutomationRun, 'outputPath' | 'response' | 'tokens' | 'partialUsage' | 'steps' | 'incomplete' | 'error'>;
+export type HookResult = Pick<AutomationRun, 'outputPath' | 'rewriteId' | 'draft' | 'response' | 'tokens' | 'partialUsage' | 'steps' | 'incomplete' | 'error'>;
 export interface HookExecutor {
 	validate(rule: HookRule): void;
+	ownsOutput?(path: string, id: string): Promise<boolean>;
 	readProperties?(path: string): Promise<Record<string, unknown> | undefined>;
 	run(rule: HookRule, id: string, event: HookEvent, signal: AbortSignal): Promise<HookResult>;
 }
@@ -417,6 +420,7 @@ export function createAutomationService({
 		const now = clock();
 		for (const task of state.tasks) {
 			if (!eligibleHook(task) || !matchesHook(task.rule.hook, event, !hooks.readProperties || event.trigger === 'file-deleted')) continue;
+			if (hookFileEvent(event) && event.frontmatter?.hook === task.id) continue;
 			const path = hookFileEvent(event) ? event.path : ':agent-turn';
 			const key = JSON.stringify([task.id, path]);
 			if ([...hookFlights.values()].some(flight => flight.key === key)) continue;
@@ -441,11 +445,16 @@ export function createAutomationService({
 				if (!task || !eligibleHook(task)) { pendingHooks.delete(key); continue; }
 				const { hook } = task.rule;
 				const { event } = pending;
+				if (hookFileEvent(event) && event.trigger !== 'file-deleted' && hook.action === 'agent-task' && hooks?.ownsOutput) {
+					const own = await hooks.ownsOutput(event.path, task.id);
+					if (disposed || pendingHooks.get(key) !== pending) continue;
+					if (own) { pendingHooks.delete(key); continue; }
+				}
 				if (hookFileEvent(event) && event.trigger !== 'file-deleted' && hooks?.readProperties
 					&& hook.frontmatterFilter && Object.keys(hook.frontmatterFilter).length) {
 					const frontmatter = await hooks.readProperties(event.path);
 					if (disposed || pendingHooks.get(key) !== pending) continue;
-					if (!matchesHook(hook, { ...event, frontmatter })) { pendingHooks.delete(key); continue; }
+					if (frontmatter?.hook === task.id || !matchesHook(hook, { ...event, frontmatter })) { pendingHooks.delete(key); continue; }
 				}
 				const runtime: HookRuntime = task.hookRuntime ?? { running: [], fires: [], lastFire: {}, failures: 0 };
 				const fires = runtime.fires.filter(at => now - at < 60 * minute);
@@ -456,7 +465,8 @@ export function createAutomationService({
 					onAutoPause?.(paused);
 					continue;
 				}
-				if (hook.maxRunsPerHour && fires.length >= hook.maxRunsPerHour) { pendingHooks.delete(key); continue; }
+				const hourly = hookHourlyLimit(hook);
+				if (hourly && fires.length >= hourly) { pendingHooks.delete(key); continue; }
 				const path = hookFileEvent(event) ? event.path : undefined;
 				const started: AutomationRun = { id: randomUUID(), startedAt: now, hookTrigger: event.trigger, notePath: path };
 				const cooldown = hook.cooldownMs ?? hookDefaults.cooldownMs;

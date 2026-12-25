@@ -1,0 +1,9 @@
+$ src="$PWD"; out="<audit>/x1graph-copy"; test ! -e "$out" && mkdir -m700 "$out" && cp -R src dev scripts docs *.md *.json *.mjs *.mts styles.css main.js LICENSE "$out/" && ln -s "$src/node_modules" "$out/node_modules" && cd "$out" && python3 -c 'from pathlib import Path;p=Path("esbuild.config.mjs");s=p.read_text().replace("const [bundle] = result.outputFiles;", "const [bundle] = result.outputFiles; await writeFile(\"output-metafile.json\",JSON.stringify(result.metafile.outputs));");Path("audit-observer.mjs").write_text(s)' && node audit-observer.mjs production && shasum -a 256 main.js manifest.json styles.css
+main.js  10.5mb ⚠️
+
+⚡ Done in 404ms
+a8db67e31544dcf84d4f9e9fa9ffba361ca92fe9d88f678eadad89557d4afbdc  main.js
+f1085f9b7ebf5f13ad5c5fbf1f88c6e348516f59f3f22c7859002a536a786257  manifest.json
+12ccf58fc37bdcfbc2f3d599ac7bbc52a419bb59ca190e8e656b4509d62029ca  styles.css
+
+exit 0

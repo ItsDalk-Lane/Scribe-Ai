@@ -130,6 +130,8 @@ export class EmbeddingBudget {
 			try {
 				signal.throwIfAborted();
 				check();
+				// 预留写盘可能很慢。先记下交给发送方的时间，结算时再合并实际发送时间。
+				state.last = Math.max(state.last, Date.now());
 				return await send(meter);
 			} catch (error) {
 				if (error instanceof EmbeddingPause && (error.reason === 'quota' || error.reason === 'rate-limit')) {

@@ -1,0 +1,134 @@
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 method (85.564583ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 pattern (53.116541ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 condition (50.506041ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 wrong-result (50.792833ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 unrelated (61.19075ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 different (51.457541ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 outside (51.811875ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 skill (59.2005ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid (107.516208ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid-pattern (75.475541ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 duplicate (112.518542ms)
+✔ S5-FIX4-D 递增时钟下同一版本集只生成一份有效建议 (81.624583ms)
+✔ S5-FIX4-D 基础集合新增成员 dream dispatch (35.506291ms)
+✔ S5-FIX4-D 基础集合新增成员 dream commit (55.458792ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki dispatch (38.599042ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki commit (36.641666ms)
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 continuous (1827.181834ms)
+ℹ {"mode":"continuous","idle":300,"idleTimers":3,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 staggered (1970.450833ms)
+ℹ {"mode":"staggered","idle":300,"idleTimers":4,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 default-staggered (10497.861625ms)
+ℹ {"mode":"default-staggered","idle":2000,"idleTimers":0,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+ℹ tests 19
+ℹ suites 0
+ℹ pass 13
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14541.739875
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47937:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 method (85.564583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47963:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47937:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 pattern (53.116541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47963:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47937:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 condition (50.506041ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47963:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47937:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 wrong-result (50.792833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47963:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47937:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 unrelated (61.19075ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47963:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47937:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 different (51.457541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-THWCKN/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47963:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

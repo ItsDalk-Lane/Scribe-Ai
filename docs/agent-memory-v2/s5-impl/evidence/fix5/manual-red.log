@@ -1,0 +1,243 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix5Manual.test.ts
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 全部 (70.542625ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 团队 (36.365834ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 时间 (35.005875ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 收件人 (35.702709ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 句中 (34.114833ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 其他对象 (34.846791ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示对象 (37.3115ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示条件 (33.639375ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文 (31.103417ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文明示对象 (33.344959ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 无关 (32.860125ms)
+ℹ {"statuses":["active","active"],"recalled":["other"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 对象只在条件 (32.28725ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件 (36.065083ms)
+ℹ {"statuses":["active","conflict"],"recalled":[]}
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件省略对象 (30.11075ms)
+ℹ {"statuses":["active","conflict"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 正文条件不同 (31.275208ms)
+ℹ {"statuses":["active","active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同范围重叠字词 (33.101167ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+ℹ tests 16
+ℹ suites 0
+ℹ pass 7
+ℹ fail 9
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 650.488
+
+✖ failing tests:
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 全部 (70.542625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 团队 (36.365834ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 时间 (35.005875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 收件人 (35.702709ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 句中 (34.114833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 其他对象 (34.846791ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 对象只在条件 (32.28725ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'active'
+  -   'conflict'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'active' ],
+    expected: [ 'active', 'conflict' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件 (36.065083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'conflict'
+  -   'active'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'conflict' ],
+    expected: [ 'active', 'active' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48175:37
+✖ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件省略对象 (30.11075ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      'active',
+  +   'conflict'
+  -   'active'
+    ]
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-iIdxz2/orchestration/memoryV2/tests/s5Fix5Manual.test.cjs:48204:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'active', 'conflict' ],
+    expected: [ 'active', 'active' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+exit 1

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { createToolRegistry } from '../index';
 import { createToolExecutor } from '../executor';
 import { conversationTools } from '../conversationTools';
+import { memoryTools } from '../memoryTools';
 import { deferredTools } from '../deferredTools';
 import { skillTools } from '../skillTools';
 import { createRunContext } from '../../orchestration/runContext';
@@ -22,7 +23,7 @@ function fixture(intent?: 'plan') {
 				run: () => { asked.push('deleted'); return '已删除'; } }
 			: { independent: true, run: () => JSON.stringify({ referenceOnly: true, conversations: [] }) },
 	};
-	const registry = createToolRegistry([conversationTools, skillTools, deferredTools(() => registry.all())]);
+	const registry = createToolRegistry([conversationTools, skillTools, memoryTools, deferredTools(() => registry.all())]);
 	const executor = createToolExecutor(registry);
 	const run = async () => {
 		const ctx = await createRunContext({ id: 'run', createdAt: 0, updatedAt: 0, status: 'running',
@@ -33,6 +34,25 @@ function fixture(intent?: 'plan') {
 	};
 	return { registry, executor, run, asked };
 }
+
+void test('按历史原话发现工具时优先返回已获准的记忆查询，不把会话管理当作跨会话检索', async () => {
+	const { executor, run } = fixture();
+	const ctx = await run();
+	const lookup = async (query: string) => {
+		const result = await executor.execute({ id: 'find', name: 'search_tools', input: { query } }, ctx);
+		return (JSON.parse(result.content) as { tools: { name: string; direct?: boolean }[] }).tools;
+	};
+	const phrase = '搜索会话历史 memory history';
+	assert.ok(!(await lookup(phrase)).some(tool => tool.name === 'SearchMemory'));
+	ctx.memoryV2Access = { query: true, write: false, deep: true, entry: 'agent', userTexts: [], steeringTexts: [] };
+	for (const query of [phrase, '历史 原话 回忆 回忆', 'deep recall across chats']) {
+		assert.deepEqual((await lookup(query))[0], { name: 'SearchMemory', direct: true });
+	}
+	assert.ok(!(await lookup('当前会话原话')).some(tool => tool.name === 'SearchMemory'));
+	assert.equal((await lookup('列出最近会话'))[0]?.name, 'ListConversations');
+	ctx.memoryV2Access.query = false;
+	assert.ok(!(await lookup(phrase)).some(tool => tool.name === 'SearchMemory'));
+});
 
 void test('英文工具说明不会替换技能写入的中文审批文案', async () => {
 	const { registry, run } = fixture();

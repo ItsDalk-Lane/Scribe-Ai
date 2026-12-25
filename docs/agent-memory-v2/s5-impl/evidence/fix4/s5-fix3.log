@@ -1,0 +1,109 @@
+✔ S5-FIX3-D 完整表达语境 转述 (88.605375ms)
+✔ S5-FIX3-D 完整表达语境 限制 (42.790292ms)
+✔ S5-FIX3-D 完整表达语境 完整 (75.723709ms)
+✔ S5-FIX3-I 本机推理暂时不可用仍清理已删除来源的向量 (128.580333ms)
+✔ S5-FIX3-R 撤销一次冲突按新版本同时恢复旧事实并停用新候选 (157.122583ms)
+✔ S5-FIX3-W 在工具预览确认后按个人共享归属安排自动整理 (58.516041ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 quoted (93.390708ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 exception (44.749208ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 false-method (60.964208ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 real-method (94.787917ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 positive (94.079959ms)
+✔ S5-FIX3-R 真实裁决和版本关系 add (144.726166ms)
+✔ S5-FIX3-R 真实裁决和版本关系 parallel (145.016209ms)
+✔ S5-FIX3-R 真实裁决和版本关系 enrich (214.35525ms)
+✔ S5-FIX3-R 真实裁决和版本关系 correct (97.040125ms)
+✔ S5-FIX3-R 真实裁决和版本关系 supersede (63.513667ms)
+✔ S5-FIX3-R 真实裁决和版本关系 conflict (72.211083ms)
+✔ S5-FIX3-R 真实裁决和版本关系 review (75.61175ms)
+✔ S5-FIX3-R 真实裁决和版本关系 ignore (73.454958ms)
+✔ S5-FIX3-R 真实裁决和版本关系 contradiction (62.579042ms)
+✔ S5-FIX3-R 真实裁决和版本关系 sensitive (55.810292ms)
+✔ S5-FIX3-R 真实裁决和版本关系 rollback (63.934375ms)
+✔ S5-FIX3-M 整理与主题实际证据 merge (221.947125ms)
+✔ S5-FIX3-M 整理与主题实际证据 dream-sensitive (212.841917ms)
+✔ S5-FIX3-M 整理与主题实际证据 wiki-sensitive (157.144125ms)
+✔ S5-FIX3-M 整理与主题实际证据 evidence (838.568333ms)
+✔ S5-FIX3-W 自动维护、跨包汇总和续跑 different (74.225292ms)
+✔ S5-FIX3-W 自动维护、跨包汇总和续跑 same (72.15975ms)
+✔ S5-FIX3-W 自动维护、跨包汇总和续跑 personal (19.125083ms)
+✔ S5-FIX3-W 自动维护、跨包汇总和续跑 days (81.072667ms)
+✔ S5-FIX3-I 计算中阻止迟到索引落盘 cancel (13.051667ms)
+✔ S5-FIX3-I 计算中阻止迟到索引落盘 pause (11.5765ms)
+✔ S5-FIX3-I 来源撤回后自动清理旧向量 delete (42.096583ms)
+✔ S5-FIX3-I 来源撤回后自动清理旧向量 replace (47.884791ms)
+✔ S5-FIX3-I 来源撤回后自动清理旧向量 preferences (35.791167ms)
+✔ S5-FIX3-C 跨进程共享数据库与领取租约 before (181.834916ms)
+✔ S5-FIX3-C 跨进程共享数据库与领取租约 after (144.705375ms)
+✔ S5-FIX3-C 跨进程共享数据库与领取租约 expired (165.631458ms)
+✔ S5-FIX3-C 真进程退出且核实事务边界 judgment (282.055209ms)
+✔ S5-FIX3-C 真进程退出且核实事务边界 partial (198.355291ms)
+✔ S5-FIX3-C 真进程退出且核实事务边界 exit-before (121.205583ms)
+✔ S5-FIX3-Q 第二个请求未发出只归还它自己的预留一次 (55.867083ms)
+✔ S5-FIX3-Q 按实际尝试原子核对限额和唯一标识 1 (29.672625ms)
+✔ S5-FIX3-Q 按实际尝试原子核对限额和唯一标识 2 (29.999708ms)
+✔ S5-FIX3-Q 已知裁决输出错误允许人工重试且不重复提取 (86.087792ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 replace (79.62525ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 block (49.632458ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 deny (53.106584ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 workspace (39.620208ms)
+✔ S5-FIX3-A 新身份不能列出旧身份的任何状态或会话编号 (71.547333ms)
+✔ S5-FIX3-H 旧批次必须重新预览授权 missing (37.494542ms)
+✔ S5-FIX3-H 旧批次必须重新预览授权 empty (37.317625ms)
+✔ S5-FIX3-H 费用预览覆盖任务数、实际消息封装和最多四次裁决 (37.024166ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 forget (78.231125ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 purge (76.579375ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 progress (78.206625ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 summary (74.288791ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 quote (91.938083ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 result (57.709917ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 steps (28.490041ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 topic (36.836167ms)
+✔ S5-FIX3-X 真会话、自动调度、最终协议和生产账本 2200 (2684.161792ms)
+ℹ {"cap":2200,"bytes":[],"ledger":[["main",120,5]],"counts":{"day":0,"month":0},"records":0}
+✔ S5-FIX3-X 真会话、自动调度、最终协议和生产账本 12000 (4386.4695ms)
+ℹ {"cap":12000,"bytes":[2226,2217,2335,2603,1876],"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 off (790.349542ms)
+✔ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 unavailable (734.074292ms)
+✔ S5-FIX3-E01 冷库：授权后重新构造服务、数据库尚未打开，会话写完通知前进程结束，重启仍须处理一次 (154.944459ms)
+ℹ [["extract","success",null]]
+ℹ S5-FIX3-E01 冷库中断: {"recovered":0,"events":1,"consumed":1,"calls":1,"records":1}
+✔ S5-FIX3-E02 热库：数据库已打开，会话写完通知前进程结束，重启恢复一次通过 (171.4315ms)
+ℹ [["extract","success",null]]
+ℹ S5-FIX3-E02 热库中断: {"calls":1,"records":1}
+✔ S5-FIX3-E03 正常登记后进程结束：重启恢复只处理一次，不重复提取 (160.307333ms)
+ℹ [["wiki","waiting-auth","feature-disabled"],["index","success",null],["dream","waiting-auth","feature-disabled"],["extract","success",null]]
+ℹ S5-FIX3-E03 正常登记中断: {"calls":1,"records":1}
+✔ S5-FIX3-E04 已登记完成意图、会话尚未写完时另一轮恢复先读取：不得提前消费，真正完成后仍须处理 (78.876541ms)
+ℹ S5-FIX3-E04 提前消费: {"records":1,"pendingEvents":0,"dispatches":1}
+✔ S5-FIX3-E05 长请求期间追加任务与临时读取故障：恢复后仍只处理一次 (272.227667ms)
+ℹ S5-FIX3-E05 追加任务 {"records":2,"dispatches":2,"failures":1}
+✔ S5-FIX3-I01 旧决定和写有测试通过的经验缺少来源时均保持待核 (65.477708ms)
+ℹ {"imported":2,"states":["pending","pending"]}
+✔ S5-FIX3-I02 其他身份旧主题只计数量及跳过原因 (15.909792ms)
+✔ S5-FIX3-I03 未确认及已确认的预览都不留标题、摘要、条件或正文，清除后仍不可恢复 (40.23825ms)
+ℹ {"previews":2,"retained":0}
+✔ S5-FIX3-I04 只改证据版本、正文不变也应使旧预览失效 (13.20675ms)
+✔ S5-FIX3-I05 嵌套根事务变化按完整目录重核且不能半批导入 (34.35825ms)
+✔ S5-FIX3-I06 已核验的其他工作区也不能替换首次确认的目标 (20.114416ms)
+✔ S5-FIX3-I07 第二批撤销产生第三版，下次导入产生第四版，保留历史及来源关联 (51.651834ms)
+ℹ {"restored":3,"versions":[1,2,3,4],"sources":[1,2,3,4]}
+✔ S5-FIX3-I08 并发确认同一预览只有一次成功且不产生重复批次 (37.730542ms)
+✔ S5-FIX3-I09 同一旧身份在两个目录中内容矛盾时不自动覆盖 (23.94075ms)
+✔ S5-FIX3-I10 已停用旧项遇到未完成事务仍不能导入 (35.895875ms)
+✔ S5-FIX3-I11 导入第二项失败时不留半批，恢复后同一预览能重新确认 (41.477041ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 denied (126.181834ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 second-forgotten (90.453167ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 second-purged (127.08225ms)
+✔ S5-FIX3-S 撤销只释放本事实来源保护 ok (89.412333ms)
+✔ S5-FIX3-S 老格式进度不保留候选副本 reopen (60.800167ms)
+✔ S5-FIX3-S 老格式进度不保留候选副本 purge (65.126083ms)
+✔ S5-FIX3-Q 多次实际派发不得遗留未结算的预留或在途请求 (59.509833ms)
+ℹ tests 88
+ℹ suites 0
+ℹ pass 88
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8866.209708

@@ -33,6 +33,9 @@ void test('spill cleanup days default to 30, accept 0 and reject invalid values'
 void test('removal confirmation defaults to on and accepts an explicit off', () => {
 	assert.equal(normalizeSettings({}).confirmChatRemoval, true);
 	assert.equal(normalizeSettings({ confirmChatRemoval: false }).confirmChatRemoval, false);
+	assert.equal(normalizeSettings({ confirmChatRemoval: false }).confirmChatDeletion, true);
+	assert.equal(normalizeSettings({ confirmChatDeletion: false }).confirmChatRemoval, true);
+	assert.equal(normalizeSettings({ confirmChatDeletion: false }).confirmChatDeletion, false);
 	assert.equal(normalizeSettings({ confirmChatRemoval: 'no' as unknown as boolean }).confirmChatRemoval, true);
 });
 

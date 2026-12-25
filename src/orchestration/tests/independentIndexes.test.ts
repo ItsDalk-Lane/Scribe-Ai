@@ -95,7 +95,7 @@ async function setup(t: TestContext, saved?: unknown) {
 	return { root, r, enable, settle, rows, calls, documents, history, settings, base, offline, create, models };
 }
 
-void test('Go 两路共用额度，暂停期间使用关键词，重启不透支，补充后从未完成片段继续', async t => {
+void test('聊天不占用 Go 嵌入额度，笔记用量跨重启保留，超出额度时仍可用关键词', async t => {
 	const { r, enable, settle, settings, models, create, base } = await setup(t);
 	const go = { providerId: 'opencode-go', model: 'qwen3-embedding-8b' };
 	base[go.providerId] = 'https://opencode.ai/inference/go/openai/v1';
@@ -119,43 +119,37 @@ void test('Go 两路共用额度，暂停期间使用关键词，重启不透支
 		}, { batchSize: 1 });
 	await Promise.all([enable('notes', go), enable('chats', go)]);
 	await settle();
-	for (const index of [r.notes, r.chats]) {
-		// A fully indexed corpus can be unaware of the pause until the next request.
-		const result = await index.search('星河项目');
-		assert.ok(result.items.length);
-		assert.equal(result.hybrid, false);
-		assert.equal(index.status.issue, 'quota');
-	}
-	assert.equal(gets, 2);
+	assert.equal(r.notes.status.vectors, 1);
+	assert.equal(r.chats.status.vectors, 0);
 	assert.equal(sent.length, 1);
-	assert.equal(r.chats.status.failedMessages, 0);
+	assert.equal((await r.chats.search('星河项目')).hybrid, false);
+	assert.equal(gets, 1);
+	assert.equal((await r.notes.search('星河项目')).issue, 'quota');
+	assert.equal(gets, 2);
 	r.dispose();
 	const reopened = create();
 	t.after(() => reopened.dispose());
 	await reopened.initialize();
 	await settle(reopened);
 	assert.equal(gets, 2);
-	assert.equal(reopened.notes.status.issue, 'quota');
-	assert.equal(reopened.chats.status.issue, 'quota');
-	assert.equal(reopened.chats.budget?.tokens, 6);
+	assert.equal(reopened.chats.budget, undefined);
+	assert.equal(reopened.notes.budget?.tokens, 6);
 	paid = true;
-	await reopened.retryIndex('chats');
+	await reopened.retryIndex('notes');
 	await settle(reopened);
 	assert.equal(reopened.notes.status.vectors, 1);
-	assert.equal(reopened.chats.status.vectors, 4);
-	assert.equal(sent.length, 5);
-	assert.equal(new Set(sent).size, 5);
-	assert.equal(reopened.notes.budget?.tokens, 30);
-	settings.embeddingLimits.monthlyTokens = 30;
+	assert.equal(reopened.chats.status.vectors, 0);
+	assert.equal(sent.length, 1);
+	settings.embeddingLimits.monthlyTokens = 6;
 	assert.equal((await reopened.notes.search('星河项目')).issue, 'budget');
-	assert.equal(sent.length, 5);
+	assert.equal(sent.length, 1);
 	settings.embeddingLimits.monthlyTokens = 1000;
 	reopened.limitsChanged();
 	assert.ok((await reopened.notes.search('星河项目')).hybrid);
-	assert.equal(sent.length, 6);
+	assert.equal(sent.length, 2);
 });
 
-void test('两路索引可选不同模型，独立建库、降级、重试、切换和清空', async t => {
+void test('旧配置的聊天嵌入模型离线不影响关键词查询，切换或清空笔记模型不会触发聊天向量化', async t => {
 	const { r, enable, settle, calls, documents, offline } = await setup(t);
 	offline.add(b.providerId);
 	await Promise.all([enable('notes'), enable('chats')]);
@@ -165,7 +159,7 @@ void test('两路索引可选不同模型，独立建库、降级、重试、切
 	assert.equal(r.notes.status.vectors, 1);
 	assert.equal(r.notes.status.dimensions, 2);
 	assert.equal(r.chats.status.messages, 4);
-	assert.equal(r.chats.status.issue, 'offline');
+	assert.equal(r.chats.status.issue, undefined);
 	assert.equal(r.chats.status.vectors, 0);
 	assert.doesNotMatch(documents().join(''), /拒绝发送|附加资料/u);
 	const lexical = await r.chats.search('星河项目');
@@ -176,7 +170,8 @@ void test('两路索引可选不同模型，独立建库、降级、重试、切
 	r.chats.retryPending();
 	await settle();
 	assert.equal(r.chats.status.completed, 4);
-	assert.equal(r.chats.status.dimensions, 3);
+	assert.equal(r.chats.status.dimensions, undefined);
+	assert.ok(calls.every(request => request.providerId !== b.providerId));
 	assert.equal((await r.chats.search('我喜欢海蓝色')).items.some(i => i.id === 'archived'), false);
 	await r.configure('chats', { archived: true });
 	assert.equal((await r.chats.search('我喜欢海蓝色')).items.some(i => i.id === 'archived'), true);
@@ -188,7 +183,7 @@ void test('两路索引可选不同模型，独立建库、降级、重试、切
 	await r.configure('notes', {}, 'clear');
 	assert.equal(r.notes.config.enabled, false);
 	assert.equal(r.notes.status.vectors, 0);
-	assert.equal(r.chats.status.vectors, 4);
+	assert.equal(r.chats.status.vectors, 0);
 });
 
 void test('单条排除、恢复和删除仅处理其独有片段，身份跨重启保留，重建不会让已删记忆复活', async t => {
@@ -201,19 +196,19 @@ void test('单条排除、恢复和删除仅处理其独有片段，身份跨重
 	assert.equal(calls.length, 0);
 	const db = await openCache(root, 'device');
 	const cache = () => readFile(join(db, 'chats', digest('old') + '.json'), 'utf8');
-	assert.ok((await cache()).includes(digest(row.text)));
+	await assert.rejects(cache(), { code: 'ENOENT' });
 	await r.manage(row, 'exclude');
 	await settle();
 	assert.equal((await rows({ status: 'excluded' })).length, 1);
-	assert.equal(r.chats.status.vectors, 3);
-	assert.ok(!(await cache()).includes(digest(row.text)));
+	assert.equal(r.chats.status.vectors, 0);
+	await assert.rejects(cache(), { code: 'ENOENT' });
 	assert.equal(documents().length, 0);
 	await r.manage(row, 'restore');
 	await settle();
-	assert.deepEqual(documents(), [row.text]);
+	assert.deepEqual(documents(), []);
 	await r.manage(row, 'delete');
 	await settle();
-	assert.deepEqual(documents(), [row.text]);
+	assert.deepEqual(documents(), []);
 	assert.equal((await rows()).length, 3);
 	assert.equal(history.get('old')!.runs[0]!.request.instruction, row.text);
 	r.dispose();
@@ -222,11 +217,12 @@ void test('单条排除、恢复和删除仅处理其独有片段，身份跨重
 	await reopened.initialize();
 	await settle(reopened);
 	assert.equal((await rows({}, reopened)).length, 3);
-	assert.equal(documents().length, 1);
+	assert.deepEqual(documents(), []);
 	await reopened.configure('chats', {}, 'rebuild');
 	await settle(reopened);
-	assert.equal(reopened.chats.status.vectors, 3);
-	assert.equal(documents().filter(text => text === row.text).length, 1);
+	assert.equal(reopened.chats.status.vectors, 0);
+	assert.deepEqual(documents(), []);
+	assert.equal((await rows({}, reopened)).length, 3);
 });
 
 void test('接收方变化后尚未确认时，恢复记忆不能代替“确认授权”，也不会向新地址发送任何文字', async t => {
@@ -251,7 +247,54 @@ void test('接收方变化后尚未确认时，恢复记忆不能代替“确认
 	assert.equal(r.chats.authorized, true);
 	await r.manage(row, 'restore');
 	await settle();
-	assert.ok(documents().length);
+	assert.equal(documents().length, 0);
+});
+
+void test('升级后仅清理本设备的历史向量，保留消息身份及排除记录，旧授权无法重新开启检索', async t => {
+	const { r, root, create, enable, settle, calls, rows, history } = await setup(t);
+	await enable('chats');
+	await settle();
+	const [first, second] = await rows();
+	assert.ok(first && second);
+	await r.manage(first, 'exclude');
+	await r.manage(second, 'delete');
+	const old = r.capture(destination);
+	r.dispose();
+	const db = await openCache(root, 'device');
+	const other = await openCache(root, 'other-device');
+	const vector = [{ hash: 'old', vector: new Float32Array([1, 0]) }];
+	for (const cache of [table(db, 'chats'), table(db, 'notes'), table(other, 'chats')]) {
+		await cache.write('old', 'old', vector, () => true);
+	}
+	const pending = await prepareCache(db, 'chats', 'new', true, new Set(['old']), () => true);
+	await pending.table.write('old', 'new', vector, () => true);
+	await writeFile(join(db, 'chats', 'unrelated.txt'), 'keep');
+	const current = create();
+	t.after(() => current.dispose());
+	current.retireNotes();
+	current.retireChats();
+	await current.initialize();
+	assert.ok(current.historyPolicy());
+	assert.equal(current.canRead('chats', old), false);
+	assert.equal(current.chats.config.consent, '');
+	assert.equal(current.chats.status.sources, 0);
+	assert.deepEqual(current.references(b.providerId), []);
+	await assert.rejects(current.configure('chats', { enabled: true }));
+	await assert.rejects(readFile(join(db, 'chats', digest('old') + '.json')), { code: 'ENOENT' });
+	assert.deepEqual(await pending.table.read('old', 'new'), []);
+	assert.equal(await readFile(join(db, 'chats', 'unrelated.txt'), 'utf8'), 'keep');
+	assert.deepEqual(await table(other, 'chats').read('old', 'old'), vector);
+	assert.deepEqual(await table(db, 'notes').read('old', 'old'), vector);
+	assert.equal((await rows({ status: 'excluded' }, current))[0]?.id, first.id);
+	assert.ok(!(await rows({}, current)).some(row => row.id === second.id));
+	assert.ok(history.has(first.conversationId));
+	const policy = current.historyPolicy();
+	await current.manage(first, 'restore');
+	await current.manage(first, 'exclude');
+	assert.notEqual(current.historyPolicy(), policy, '来回切换不能使排队任务的旧授权复活');
+	await current.manage(first, 'restore');
+	assert.equal((await rows({ status: 'excluded' }, current)).length, 0);
+	assert.equal(calls.length, 0);
 });
 
 void test('只有启用、换模型或点击“确认授权”才算同意接收方，扩大范围仅在接收方已确认时顺延', () => {
@@ -339,7 +382,7 @@ void test('排队上限、撤权、接收方变更、工作区及原文版本都
 	base[b.providerId] = 'https://changed.example/v1';
 	r.modelsChanged();
 	await settle();
-	assert.equal(r.chats.status.issue, 'authorization');
+	assert.equal(r.chats.status.issue, undefined);
 	assert.equal(r.canRead('chats', snapshot), false);
 	assert.equal((await r.chats.search('更正')).hybrid, false);
 	assert.equal(calls.length, 0);
@@ -368,7 +411,7 @@ void test('不可用模型不会默认切换，参数调整只会使相关向量
 	await settle();
 	assert.equal(r.notes.status.issue, 'missing');
 	assert.equal((await r.notes.search('星河项目')).hybrid, false);
-	assert.equal(r.chats.status.vectors, 4);
+	assert.equal(r.chats.status.vectors, 0);
 	assert.equal(documents().length, 0);
 });
 

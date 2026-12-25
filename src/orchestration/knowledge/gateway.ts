@@ -2,13 +2,13 @@ import { Buffer } from 'node:buffer';
 import { EmbeddingPause } from '../../communication/embeddingLimits';
 import { reportedCost } from '../../communication/reportedUsage';
 import { isLoopbackHost, isSecureServiceUrl } from '../../communication/serviceAddress';
-import type { ModelRequest, ModelResponse, ModelService, ScribeSettings } from '../../types';
+import type { ModelRequest, ModelResponse, ModelService, ModelUsageReceipt, ScribeSettings } from '../../types';
 import type { EmbeddingRef, EmbeddingService, EmbeddingTarget } from '../semantic/backend';
 import { guardModelConnection, queuedModelDestination } from '../settings/modelConnection';
 import { isModelAvailable } from '../settings/modelAvailability';
 import type { KnowledgeModelChoice } from './config';
 import { sha256Hex } from './hashing';
-import { KnowledgeError, knowledgeError } from './types';
+import { KnowledgeError, knowledgeAbortError, knowledgeError } from './types';
 
 export interface KnowledgeReceiverBindingInfo {
 	providerId: string;
@@ -30,6 +30,13 @@ export interface KnowledgeEmbeddingBindingInfo extends KnowledgeReceiverBindingI
 	totalLimit?: number;
 }
 
+export interface KnowledgeCallUsage {
+	inputTokens?: number;
+	outputTokens?: number;
+	cost?: number;
+	estimated?: boolean;
+}
+
 export interface KnowledgeCompletionRequest {
 	choice: KnowledgeModelChoice;
 	purpose: 'extract' | 'extract-batch' | 'query-entities' | 'rerank';
@@ -39,7 +46,8 @@ export interface KnowledgeCompletionRequest {
 	signal: AbortSignal;
 	responseSchema?: Record<string, unknown>;
 	authorize: (info: { binding: KnowledgeReceiverBindingInfo; address?: string }) => void;
-	onUsage?: (usage: { inputTokens?: number; outputTokens?: number; cost?: number }) => void;
+	onDispatch?: () => void;
+	onUsage?: (usage: KnowledgeCallUsage) => void;
 }
 
 export interface KnowledgeEmbeddingRequest {
@@ -48,6 +56,7 @@ export interface KnowledgeEmbeddingRequest {
 	query: boolean;
 	signal: AbortSignal;
 	authorize: (binding: KnowledgeEmbeddingBindingInfo) => void;
+	onDispatch?: () => void;
 	onUsage?: (usage: { count: number; tokens?: number; durationMs?: number }) => void;
 }
 
@@ -56,7 +65,7 @@ export interface KnowledgeGateway {
 	embeddingBinding(ref: EmbeddingRef): KnowledgeEmbeddingBindingInfo | undefined;
 	completionBinding(choice: KnowledgeModelChoice): KnowledgeReceiverBindingInfo | undefined;
 	embed(request: KnowledgeEmbeddingRequest): Promise<Float32Array[]>;
-	complete(request: KnowledgeCompletionRequest): Promise<{ content: string; usage: { inputTokens?: number; outputTokens?: number; cost?: number } }>;
+	complete(request: KnowledgeCompletionRequest): Promise<{ content: string; usage: KnowledgeCallUsage }>;
 	/** 仅由用户主动恢复触发：清除无重置时间的额度暂停；带重置时间的限制保持到时间到。 */
 	retryEmbeddingQuota?(ref: EmbeddingRef): Promise<void>;
 	modelPrice?(choice: KnowledgeModelChoice): { input: number; output: number; endpoint: string } | undefined;
@@ -70,27 +79,37 @@ export function estimateTextTokens(text: string): number {
 }
 
 function asTokenCount(value: number | undefined): number | undefined {
-	return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 }
 
 function responseUsage(
-	response: ModelResponse,
+	response: ModelResponse | undefined, receipt: ModelUsageReceipt | undefined,
 	fallback: { inputEstimate: number; outputEstimate: number },
-): { inputTokens: number; outputTokens: number; cost?: number } {
-	const reported = response.reportedUsage;
-	const evaluated = response.estimatedUsage;
-	const prompt = asTokenCount(reported?.prompt)
-		?? asTokenCount((reported?.input ?? 0) + (reported?.cacheRead ?? 0) + (reported?.cacheWrite ?? 0));
-	const completion = asTokenCount(reported?.output);
-	const inputTokens = prompt ?? asTokenCount(evaluated?.prompt) ?? fallback.inputEstimate;
-	const outputTokens = completion ?? asTokenCount(evaluated?.output) ?? fallback.outputEstimate;
-	const cost = reportedCost(response.usage) ?? reportedCost(response.raw?.usage);
-	return { inputTokens, outputTokens, ...(cost !== undefined ? { cost } : {}) };
-}
-
-function abortError(signal: AbortSignal): Error {
-	const reason: unknown = signal.reason;
-	return reason instanceof Error ? reason : new DOMException('知识库任务已中止。', 'AbortError');
+): KnowledgeCallUsage {
+	// 返回值带有完整的最终统计时，不能再拼入流式回执的旧合计或当时估算的尾部。
+	const latest = response?.reportedUsage;
+	const final = latest && response?.usageStatus !== 'provisional' && (latest.total !== undefined
+		|| (latest.output !== undefined && (latest.prompt !== undefined || latest.input !== undefined)));
+	const reported = final ? latest : { ...receipt?.reportedUsage, ...latest };
+	const evaluated = final ? undefined : response?.estimatedUsage ?? receipt?.estimatedUsage;
+	const prompt = asTokenCount(reported.prompt)
+		?? (reported.input === undefined ? undefined : asTokenCount(reported.input + (reported.cacheRead ?? 0) + (reported.cacheWrite ?? 0)));
+	const provisional = !final && (response?.usageStatus ?? receipt?.usageStatus) === 'provisional';
+	const completion = asTokenCount(evaluated?.output) ?? asTokenCount(reported.output);
+	// 流中断时，通信层的估算可能包含最后一次回执之后的输出。仅预估了输入时不能把它当完整合计。
+	const total = asTokenCount(reported.total) === undefined ? undefined : asTokenCount(evaluated?.total) ?? reported.total;
+	const estimated = provisional || evaluated?.output !== undefined || evaluated?.total !== undefined
+		|| (total === undefined && (prompt === undefined || completion === undefined));
+	const inputEstimate = asTokenCount(evaluated?.prompt) ?? fallback.inputEstimate;
+	let inputTokens = prompt ?? inputEstimate;
+	let outputTokens = completion ?? fallback.outputEstimate;
+	if (total !== undefined) {
+		if (prompt === undefined && completion !== undefined) inputTokens = Math.max(0, total - completion);
+		inputTokens = Math.min(inputTokens, total);
+		outputTokens = total - inputTokens;
+	}
+	const cost = reportedCost(response?.usage) ?? reportedCost(response?.raw?.usage) ?? receipt?.cost;
+	return { inputTokens, outputTokens, ...(estimated && { estimated }), ...(cost !== undefined ? { cost } : {}) };
 }
 
 export interface ProductionGatewayOptions {
@@ -188,16 +207,17 @@ export class ProductionKnowledgeGateway implements KnowledgeGateway {
 				signal: request.signal,
 				dimensions: target.dimensions,
 				authorize: (live) => check(live),
+				onDispatch: request.onDispatch,
 				onUsage: (usage) => request.onUsage?.({ count: usage.count, tokens: usage.tokens, durationMs: usage.duration }),
 			});
 		} catch (error) {
-			if (request.signal.aborted) throw abortError(request.signal);
+			if (request.signal.aborted) throw knowledgeAbortError(request.signal);
 			if (error instanceof EmbeddingPause || error instanceof KnowledgeError) throw error;
 			throw knowledgeError('embedding-failed', '嵌入调用失败（' + (error instanceof Error ? error.name : 'unknown') + '）。');
 		}
 	}
 
-	async complete(request: KnowledgeCompletionRequest): Promise<{ content: string; usage: { inputTokens?: number; outputTokens?: number; cost?: number } }> {
+	async complete(request: KnowledgeCompletionRequest): Promise<{ content: string; usage: KnowledgeCallUsage }> {
 		request.signal.throwIfAborted();
 		const { settings, models } = this.options;
 		const choice = request.choice;
@@ -220,7 +240,8 @@ export class ProductionKnowledgeGateway implements KnowledgeGateway {
 			request.authorize({ binding: live, ...(address ? { address } : {}) });
 		};
 		check();
-		let lastReceipt: import('../../types').ModelUsageReceipt | undefined;
+		let lastReceipt: ModelUsageReceipt | undefined;
+		let dispatched = false;
 		const payload: ModelRequest = {
 			providerId: choice.providerId,
 			model: choice.model,
@@ -236,28 +257,33 @@ export class ProductionKnowledgeGateway implements KnowledgeGateway {
 			maxRetries: 0,
 			beforeSend: async (address) => { check(address); },
 			onTransmission: async (address) => { check(address); },
+			onDispatch: async () => {
+				if (!dispatched) request.onDispatch?.();
+				dispatched = true;
+			},
 		};
+		let response: ModelResponse | undefined;
+		let usage: KnowledgeCallUsage | undefined;
+		const measure = (outputEstimate: number) => responseUsage(response, lastReceipt, {
+			inputEstimate: estimateTextTokens(request.system + request.user), outputEstimate,
+		});
 		try {
-			const response = await models.send(payload, (receipt) => { lastReceipt = receipt; });
+			response = await models.send(payload, (receipt) => { lastReceipt = receipt; });
 			request.signal.throwIfAborted();
 			if (response.toolCalls.length || response.stopReason !== 'end' || response.progressOnly) {
 				throw knowledgeError('model-failed', '模型未完整返回结果。');
 			}
-			const usage = responseUsage(response, {
-				inputEstimate: estimateTextTokens(request.system + request.user),
-				outputEstimate: estimateTextTokens(response.content ?? ''),
-			});
-			const merged = {
-				inputTokens: usage.inputTokens,
-				outputTokens: usage.outputTokens,
-				...((usage.cost ?? lastReceipt?.cost) !== undefined ? { cost: usage.cost ?? lastReceipt?.cost } : {}),
-			};
-			request.onUsage?.(merged);
-			return { content: response.content, usage: merged };
+			usage = measure(estimateTextTokens(response.content ?? ''));
+			return { content: response.content, usage };
 		} catch (error) {
-			if (request.signal.aborted) throw abortError(request.signal);
+			if (request.signal.aborted) throw knowledgeAbortError(request.signal);
 			if (error instanceof KnowledgeError) throw error;
 			throw knowledgeError('model-failed', '模型调用失败（' + (error instanceof Error ? error.name : 'unknown') + '）。');
+		} finally {
+			// 结果是否可用和请求是否产生费用是两件事。未派发且没有回执的本地失败不计费。
+			if (response || dispatched || lastReceipt?.cost !== undefined || Object.keys(lastReceipt?.reportedUsage ?? {}).length) {
+				request.onUsage?.(usage ?? measure(request.maxTokens));
+			}
 		}
 	}
 }

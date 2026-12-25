@@ -1,18 +1,11 @@
-import { isAbsolute, resolve } from 'node:path';
 import { isFileBackupPath } from '../orchestration/storage/paths';
 import { userPromptParts } from '../orchestration/context/contextBuilder';
-import { backupToolName, deleteToolName, restoreToolName } from '../tools/backupTools';
+import { backupToolName, deleteToolName } from '../tools/backupTools';
 import type { Message, RunState, RunStep, SavedRetry, SavedRun, SubagentView, ToolCall } from '../types';
 import { isSteeringMessage } from '../runtime/continuationText';
-import { blockId, retryNotice, timelineRows } from './chatTimeline';
+import { blockId, retryNotice, timelineRows, toolRowId } from './chatTimeline';
 import type { SteerRow, TimelineItem, ToolRow } from './chatTimeline';
 import type { ChatExecution } from './context';
-import { displayToolCall } from './toolPresentation';
-import { actionTarget, toolKind } from './toolCardDetails';
-
-export function toolRowId(messageId: string, callId: string): string {
-	return `tool:${messageId}:${callId}`;
-}
 
 /** 用户在本轮插入的消息；跨对话投递另有来源标签，不在此列。 */
 export function steerRow(message: Message): SteerRow | undefined {
@@ -109,6 +102,7 @@ export function recordedTimeline(state: RunState, step?: RunStep, retries?: Save
 					callId: call.id, content: result.content, isError: result.isError ?? false,
 					...(result.execution && { execution: result.execution }),
 					...(result.fileRead && { fileRead: result.fileRead }),
+					...(result.noteChange && { noteChange: result.noteChange }),
 					...(result.approvalId && { approvalId: result.approvalId }),
 					...(result.shellStatus && { shellStatus: result.shellStatus }),
 					...(result.approvalReview && { approvalReview: result.approvalReview }),
@@ -277,25 +271,6 @@ export function conversationFileBackups(history: readonly Pick<SavedRun, 'state'
 		}
 	}
 	return backups;
-}
-
-/** 本轮实际改动的文件：成功的文件工具按目标路径计，命令按观测到的改动路径计，按绝对位置去重。 */
-export function turnChangedFiles(items: readonly TimelineItem[], vaultBase: string): number {
-	const paths = new Set<string>();
-	const add = (path: string) => paths.add(isAbsolute(path) ? path : resolve(vaultBase, path));
-	for (const item of items) {
-		if (item.kind !== 'tool' || !item.result || item.skipped) continue;
-		const call = displayToolCall(item.call);
-		const kind = toolKind(call.name);
-		const fileTool = kind === 'write' || kind === 'edit' || kind === 'notebook'
-			|| call.name === deleteToolName || call.name === restoreToolName;
-		if (fileTool && !item.result.isError) {
-			const path = actionTarget(call);
-			if (path) add(path);
-		}
-		for (const path of item.result.changedPaths ?? []) add(path);
-	}
-	return paths.size;
 }
 
 export function chatTurnContent(execution: ChatExecution) {

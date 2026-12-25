@@ -28,6 +28,7 @@ import { vaultItemsToReferences } from './interaction/droppedReferences';
 import { ScribeAiSettingTab } from './interaction/SettingsTab';
 import { registerSmoothCaret } from './interaction/smoothCaret';
 import { registerRibbonMenu } from './interaction/ribbonMenu';
+import { registerNovelWorkbench } from './interaction/novel/NovelView';
 import { openScribeSettings } from './interaction/slashActions';
 import { openMemories, openMemorySettings } from './interaction/MemoryManager';
 import { slashCommandText } from './interaction/slashCommandText';
@@ -35,8 +36,8 @@ import { uiText } from './interaction/uiText';
 import { isModelAvailable, isPdfAnalysisModelAvailable, reconcileDefaultModel, setProviderEnabled } from './orchestration/settings/modelAvailability';
 import { normalizePromptCacheSettings } from './orchestration/settings/defaults';
 import { normalizeMediaSettings, type MediaSettings } from './orchestration/settings/mediaSettings';
-import { normalizeMemorySettings, planMemoryRootChange, setMemoryEnabled, updateMemoryConsolidationSettings, updateMemoryRecallSettings, updateMemoryRetrospectiveSettings, type MemoryConsolidationSettings, type MemoryRecallSettings, type MemoryRetrospectiveSettings } from './orchestration/memory/settings';
-import { validateMemoryRoot } from './orchestration/memory/paths';
+import { normalizeMemoryV2Settings } from './orchestration/memoryV2/settings';
+import { selectedMemoryPipeline, type MemoryRuntimeLifecycle } from './orchestration/memoryV2/runtime';
 import { normalizeKnowledgeRetrievalSettings, readKnowledgeRetrievalSettings, type KnowledgeRetrievalSettings } from './orchestration/knowledgeSettings';
 import { updateChatThinking } from './orchestration/settings/thinking';
 import { initializePluginStorage } from './orchestration/storage/pluginStorage';
@@ -61,8 +62,10 @@ import { onPluginLayoutReady } from './ui/host/pluginLayout';
 
 declare const __SCRIBE_UI_GALLERY__: boolean;
 
+type PluginServices = ScribeServices & { memoryRuntime?: MemoryRuntimeLifecycle };
+
 export default class ScribeAiPlugin extends Plugin {
-	services!: ScribeServices;
+	services!: PluginServices;
 	automation!: AutomationService;
 	conversationViews = new ConversationViews(this.app.workspace);
 	readonly noteDialogs = new NoteDialogs(this);
@@ -71,12 +74,24 @@ export default class ScribeAiPlugin extends Plugin {
 	private settingsPage?: ScribeAiSettingTab;
 	/** 最近聚焦的活动聊天工作区；无聊天时回退库根。 */
 	activeChatWorkspacePath?: string;
+	/** 活动聊天的完整已签工作区对象；目录工作区必须携带签名与设备。 */
+	activeChatWorkspace?: import('./orchestration/workspace').Workspace;
+	/** 最近聚焦的活动聊天会话绑定；普通对话只绑定本对话。 */
+	activeChatConversationId?: string;
+	activeChatConversationKind?: 'dialog';
 
-	setActiveChatWorkspace(path?: string): void {
+	setActiveChatWorkspace(path?: string, workspace?: import('./orchestration/workspace').Workspace): void {
 		this.activeChatWorkspacePath = path;
+		this.activeChatWorkspace = workspace;
+	}
+
+	setActiveChatConversation(id?: string, kind?: 'dialog'): void {
+		this.activeChatConversationId = id;
+		this.activeChatConversationKind = id && kind === 'dialog' ? 'dialog' : undefined;
 	}
 
 	async openSettingsPage(section: 'knowledge' | 'notes' | 'chats' | 'advanced' | 'models' | 'personalization') {
+		if (section === 'chats') { openMemorySettings(this); return; }
 		this.settingsPage?.selectPage(section);
 		await openScribeSettings(this);
 	}
@@ -104,7 +119,7 @@ export default class ScribeAiPlugin extends Plugin {
 		this.services = createServices(this.app, settings, this.manifest, conversations, localState, cache, () => this.saveSettings(), {
 			draft: (...args) => openSkillDraftReview(this.app, ...args),
 			install: (...args) => openGithubSkillReview(this.app, ...args),
-		}, (next) => this.saveMcpSettings(next), async (id) => {
+		}, (next) => this.saveMcpSettings(next), async (id, memoryUpdateFailed) => {
 			this.conversationViews.closeConversation(id);
 			this.services.logs.remove(id);
 			try {
@@ -112,6 +127,8 @@ export default class ScribeAiPlugin extends Plugin {
 			} catch {
 				new Notice(uiText().saveFailed);
 			}
+			// 控制器已通知来源失效。此处只呈现失败，避免同一删除触发两次失效写入。
+			if (memoryUpdateFailed) new Notice(uiText().saveFailed);
 		}, automationDraftTool(async (rule, signal) => {
 			await this.automation.load();
 			signal.throwIfAborted();
@@ -207,6 +224,7 @@ export default class ScribeAiPlugin extends Plugin {
 
 		registerRibbonMenu(this, [
 			{ icon: CHAT_VIEW_ICON, label: uiText().openChatCommand, run: () => { void this.activateChatView(); } },
+			registerNovelWorkbench(this),
 			{ icon: ANNOTATION_VIEW_ICON, label: tr('annotations-settings-tab'), run: () => {
 				void this.annotationView.open(normalizePanelLocation(settings.annotationLocation))
 					.catch(() => new Notice(tr('annotations-view-failed')));
@@ -228,11 +246,12 @@ export default class ScribeAiPlugin extends Plugin {
 		registerSmoothCaret(this);
 		// 补全扩展常驻注册，读取已校验的配置，避免每次按键重新归一。
 		this.registerEditorExtension(completionExtension(this.services.completion,
-			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS));
+			() => this.services.settings.completion ?? DEFAULT_COMPLETION_SETTINGS, this.app));
 		this.noteDialogs.register();
 		this.registerEditorExtension(annotationEditor(this));
 		this.registerMarkdownPostProcessor(annotationReadingView(this));
 		const { annotations } = this.services;
+		this.register(annotations.onStorageIssue(issue => { new Notice(tr(issue), 10_000); }));
 		this.registerEvent(this.app.vault.on('modify', ({ path }) => annotations.saved(path)));
 		this.registerEvent(this.app.vault.on('rename', ({ path }, oldPath) => { void annotations.rename(oldPath, path); }));
 		this.register(() => { void annotations.flush().catch(console.error).finally(annotations.dispose); });
@@ -265,6 +284,11 @@ export default class ScribeAiPlugin extends Plugin {
 		this.automationView.dispose();
 		this.conversationViews.closeModals();
 		this.automation?.dispose();
+		if (this.services?.memoryRuntime) {
+			void this.services.memoryRuntime.stop('unload').catch(() => console.error('Scribe Ai 记忆服务关闭失败。'));
+		} else {
+			void this.services?.memoryV2?.dispose();
+		}
 		this.services?.communication.models.dispose?.();
 		diagnostics.useSink(undefined);
 		this.services?.orchestration.sessions.dispose();
@@ -272,9 +296,6 @@ export default class ScribeAiPlugin extends Plugin {
 		this.services?.tools.disposeBrowser?.();
 		this.services?.interactiveViews?.dispose();
 		this.services?.knowledge?.dispose();
-		this.services?.memoryConsolidationTrigger?.dispose();
-		this.services?.memoryConsolidation?.dispose();
-		this.services?.memoryRetrospective?.dispose();
 	}
 
 	private openAutomation() {
@@ -475,6 +496,7 @@ export default class ScribeAiPlugin extends Plugin {
 			} else if (settings.providerId === current.providerId && settings.model === current.model && (!selection || hasModel())) {
 				Object.assign(settings, selected);
 			}
+			await this.services.memoryRuntime?.connectionsChanged(() => this.writeSettings({ ...settings }));
 		});
 		this.services.communication.models.cancelCacheWarming?.('settings-changed');
 		this.services.retrieval?.modelsChanged();
@@ -490,6 +512,7 @@ export default class ScribeAiPlugin extends Plugin {
 			await this.writeSettings(next);
 			settings.disabledProviderIds = next.disabledProviderIds;
 			reconcileDefaultModel(settings, communication.models.modelType);
+			await this.services.memoryRuntime?.connectionsChanged(() => this.writeSettings({ ...settings }));
 		});
 		this.services.communication.models.cancelCacheWarming?.('settings-changed');
 		this.services.retrieval?.modelsChanged();
@@ -525,6 +548,7 @@ export default class ScribeAiPlugin extends Plugin {
 			retireProxyCredential(previousId, updated, this.app.secretStorage);
 			Object.assign(settings.communication, updated);
 			communication.transport.configure(settings.communication);
+			await this.services.memoryRuntime?.connectionsChanged(() => this.writeSettings({ ...settings }));
 			communication.models.cancelCacheWarming?.('settings-changed');
 		});
 	}
@@ -592,90 +616,60 @@ export default class ScribeAiPlugin extends Plugin {
 		});
 	}
 
-	async saveMemorySettings(enabled: boolean): Promise<void> {
+	/** 只有当前加载的 V2 实例可以调整模型与限额。普通选项不得改变版本或回退标记。 */
+	async saveMemoryV2Options(next: import('./orchestration/memoryV2/settings').MemoryV2PluginSettings, scope?: 'pause'): Promise<void> {
+		const snapshot = normalizeMemoryV2Settings(next);
+		const runtime = this.services.memoryRuntime;
+		const reservation = runtime?.reserveOptions(snapshot);
 		await this.enqueueSettingsSave(async () => {
-			const { settings } = this.services;
-			const memory = setMemoryEnabled(settings.memory, enabled);
-			await this.writeSettings({ ...settings, memory });
-			settings.memory = memory;
-			if (!enabled) {
-				this.services.longTermMemory?.clearTemporary();
+			try {
+				const { settings, memoryV2 } = this.services;
+				if (!memoryV2 || !runtime?.active('v2') || runtime !== this.services.memoryRuntime || selectedMemoryPipeline(settings) !== 'v2') {
+					throw new Error('当前记忆服务未启用或已退出，请重新加载插件。');
+				}
+				// 队列页的暂停操作只更新暂停字段，沿用执行时的模型与授权。
+				const current = normalizeMemoryV2Settings(settings.memoryV2);
+				const update = scope === 'pause' ? {
+					...current,
+					background: { extractModel: null, consolidateModel: null, ...current.background, paused: snapshot.background?.paused === true },
+				} : reservation!.options;
+				await runtime.saveOptions(update, async options => {
+					await this.writeSettings({ ...settings, memoryV2: options });
+					settings.memoryV2 = options;
+				});
+			} finally {
+				reservation?.release();
+			}
+		});
+	}
+
+	/** 先阻断旧实例并等已开始的落盘结束。新选择只在下次加载时装配。 */
+	async saveMemoryV2Runtime(runtime: 'legacy' | 'v2'): Promise<void> {
+		if (runtime !== 'v2' && runtime !== 'legacy') throw new Error('记忆版本无效。');
+		await this.enqueueSettingsSave(async () => {
+			const { settings, memoryRuntime } = this.services;
+			const previous = normalizeMemoryV2Settings(settings.memoryV2);
+			if (previous.runtime === runtime) return;
+			const memoryV2 = normalizeMemoryV2Settings({
+				...previous, runtime, rolledBackFromV2: runtime === 'legacy',
+				consentVersion: (previous.consentVersion ?? 0) + 1,
+				// 回退保留配置，再次启用时须分别重授两类原文权限。
+				...(previous.rolledBackFromV2 ? {
+					originalTextAuthorized: false,
+					deep: previous.deep && { ...previous.deep, originalTextAuthorized: false, originalTextRecipient: undefined },
+					background: previous.background && { ...previous.background, skillsEnabled: false, skillsRecipient: undefined },
+				} : {}),
+			});
+			if (memoryRuntime) {
+				await memoryRuntime.stop('switch');
+				if (previous.rolledBackFromV2) await memoryRuntime.prepareReactivation();
+			} else {
+				// 兼容没有生命周期句柄的旧宿主。无法安全关闭正在工作的 V2 时拒绝保存。
+				if (this.services.memoryV2 || previous.rolledBackFromV2) throw new Error('无法安全切换当前记忆服务，请重新加载插件。');
 				this.services.communication.models.cancelCacheWarming?.('permission-invalid');
 			}
-			await this.services.memoryRetrospective?.refresh().catch(() => undefined);
-		});
-	}
-
-	/** 切换记忆根目录；旧目录记入历史排除，不自动迁移或重学旧记忆。 */
-	async saveMemoryRoot(root: string): Promise<void> {
-		await this.enqueueSettingsSave(async () => {
-			const { settings } = this.services;
-			const current = normalizeMemorySettings(settings.memory);
-			const target = (() => { try { return validateMemoryRoot(typeof root === 'string' ? root.trim() : ''); } catch { return undefined; } })();
-			const candidates: { path: string; content: string }[] = [];
-			const adapter = this.app.vault.adapter;
-			let readFailed = false;
-			for (const file of this.app.vault.getFiles?.() ?? []) {
-				if (!target || (file.path !== target && !file.path.startsWith(target + '/'))) continue;
-				let content: unknown;
-				try {
-					if (typeof (this.app.vault as { read?: unknown }).read === 'function') content = await this.app.vault.read(file);
-					else if (typeof adapter.read === 'function') content = await adapter.read(file.path);
-					else content = undefined;
-				} catch {
-					readFailed = true;
-					break;
-				}
-				if (typeof content !== 'string') {
-					readFailed = true;
-					break;
-				}
-				candidates.push({ path: file.path, content });
-			}
-			if (readFailed) throw new Error(tr('memory-root-read-failed'));
-			const planned = planMemoryRootChange(current, root, candidates);
-			if (!planned.ok) {
-				if (planned.reason === 'too-many-roots') throw new Error(tr('memory-root-history-limit', { limit: planned.limit }));
-				throw new Error(tr('memory-root-not-empty'));
-			}
-			if (JSON.stringify(planned.memory) === JSON.stringify(current)) return;
-			const memory = planned.memory;
-			await this.writeSettings({ ...settings, memory });
-			settings.memory = memory;
-			// 旧目录条目留在原处并继续被知识库与笔记索引排除，不自动带入新目录；旧运行与预览立即失效。
-			this.services.longTermMemory?.clearTemporary();
-			await this.services.knowledge?.reconcile().catch(() => undefined);
-			await this.services.memoryRetrospective?.refresh().catch(() => undefined);
-		});
-	}
-
-	async saveMemoryRecallSettings(update: Partial<MemoryRecallSettings>): Promise<void> {
-		await this.enqueueSettingsSave(async () => {
-			const { settings } = this.services;
-			const memory = updateMemoryRecallSettings(settings.memory, update);
-			await this.writeSettings({ ...settings, memory });
-			settings.memory = memory;
-		});
-	}
-
-	/** 整理与技能建议独立开关的最小设置入口；完整管理界面留待阶段 5。 */
-	async saveMemoryConsolidationSettings(update: Partial<MemoryConsolidationSettings>): Promise<void> {
-		await this.enqueueSettingsSave(async () => {
-			const { settings } = this.services;
-			const memory = updateMemoryConsolidationSettings(settings.memory, update);
-			await this.writeSettings({ ...settings, memory });
-			settings.memory = memory;
-		});
-	}
-
-	/** 阶段 3 的最小设置入口：复盘独立开关、授权、接收方与额度；完整管理界面留待阶段 5。 */
-	async saveMemoryRetrospectiveSettings(update: Partial<MemoryRetrospectiveSettings>): Promise<void> {
-		await this.enqueueSettingsSave(async () => {
-			const { settings } = this.services;
-			const memory = updateMemoryRetrospectiveSettings(settings.memory, update);
-			await this.writeSettings({ ...settings, memory });
-			settings.memory = memory;
-			await this.services.memoryRetrospective?.refresh().catch(() => undefined);
+			await this.writeSettings({ ...settings, memoryV2 });
+			settings.memoryV2 = memoryV2;
 		});
 	}
 

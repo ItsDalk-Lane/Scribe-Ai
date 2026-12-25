@@ -16,7 +16,7 @@ type Job = {
 	query: boolean;
 	start: () => Promise<void>;
 };
-type Options = Pick<EmbeddingInput, 'signal' | 'query' | 'dimensions' | 'onUsage'> & {
+type Options = Pick<EmbeddingInput, 'signal' | 'query' | 'dimensions' | 'onUsage' | 'onDispatch'> & {
 	/** Revalidate the caller's own source scope immediately before network dispatch. */
 	authorize: (target: EmbeddingTarget) => void;
 	background?: boolean;
@@ -133,7 +133,7 @@ export class EmbeddingService {
 				const { models } = this.access();
 				if (!models.embed) throw new Error('Embedding service unavailable.');
 				vectors = await models.embed({ providerId, model, input: text, query, signal, dimensions,
-					authorize: check, onUsage, control: this.budget.control(account) });
+					authorize: check, onUsage, onDispatch: options.onDispatch, control: this.budget.control(account) });
 			}
 			check();
 			const expected = dimensions ?? target.dimensions ?? vectors[0]?.length;

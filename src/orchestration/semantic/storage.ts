@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer';
-import { readdir, rmdir, unlink } from 'node:fs/promises';
+import { lstat, readdir, rmdir, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { ensurePrivateStoredDirectory, readStoredJson, writeStoredText, writeStoredJson } from '../storage/jsonFile';
@@ -13,8 +13,29 @@ export async function openCache(root: string, scope: string) {
 	await ensurePrivateStoredDirectory(retrieval);
 	const directory = join(retrieval, digest(scope));
 	await ensurePrivateStoredDirectory(directory);
-	for (const name of ['notes', 'chats']) await ensurePrivateStoredDirectory(join(directory, name));
 	return directory;
+}
+
+// 只处理本设备已存在的历史向量缓存，不创建索引目录、不递归删除其他文件。
+export async function retireChatCache(root: string, scope: string) {
+	const path = join(scribeDataPaths(root).retrieval, digest(scope), 'chats');
+	const exists = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== 'ENOENT') throw error;
+	});
+	if (!exists?.isDirectory()) return;
+	const directory = await openCache(root, scope);
+	for (const slot of await generations(directory, 'chats')) {
+		await table(directory, 'chats', slot).prune(new Set());
+		if (slot) await removeEmpty(join(path, slot));
+	}
+	await discard(join(path, 'generation.json'));
+	await removeEmpty(path);
+}
+
+async function removeEmpty(path: string) {
+	await rmdir(path).catch((error: NodeJS.ErrnoException) => {
+		if (error.code !== 'ENOENT' && error.code !== 'ENOTEMPTY') throw error;
+	});
 }
 
 async function discard(path: string) {

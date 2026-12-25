@@ -46,13 +46,13 @@ Open the provider in **Models**, fetch models, select an **Embedding** entry and
 
 ### Embedding budgets and recovery
 
-Set **Models → Embedding budget** to control monthly input tokens and requests per minute. The defaults are 1,000,000 tokens and 60 embedding requests per minute per cloud credential. Models, the knowledge base, history search, queries and embedding tests share a credential’s limits within this vault on this device. The built-in model and loopback endpoints are exempt. Verify the upstream plan when using a custom proxy.
+Set **Models → Embedding budget** to control monthly input tokens and requests per minute. The defaults are 1,000,000 tokens and 60 embedding requests per minute per cloud credential. Models, the knowledge base, queries and embedding tests share a credential’s limits within this vault on this device. The built-in model and loopback endpoints are exempt. Verify the upstream plan when using a custom proxy.
 
 The app reserves the UTF-8 byte count plus four per text and reconciles it with reported usage. Without a receipt the estimate remains. The local calendar month may differ from your billing cycle. [OpenCode Go](https://opencode.ai/docs/console/go/) also checks the five-hour, weekly and monthly limits before each embedding request. Turn off **Use balance** in OpenCode to avoid extra charges if other activity consumes the remaining allowance.
 
-The local knowledge base and history search display pauses and retry times. After a rate limit or a known reset time the app resumes automatically. For exhausted credit with no reset time, top up and choose **Retry pending**. Keyword search remains available while paused. On restart, indexing reuses completed cloud batches and processes missing or modified passages.
+The local knowledge base displays pauses and retry times. After a rate limit or a known reset time the app resumes automatically. For exhausted credit with no reset time, top up and choose **Retry pending**. Keyword search remains available while paused. On restart, indexing reuses completed cloud batches and processes missing or modified passages.
 
-Choose extraction, deep and embedding models in **Services → Local knowledge base**, and the embedding model in **Services → History search**. To use the built-in model, download it in **Advanced → Built-in models**. [Use the knowledge base and history search in chat](../workflows/projects.md)
+Choose extraction, deep and embedding models in **Services → Local knowledge base**. Looking up chat originals in memory V2 requires no embedding model. To use the built-in model, download it in **Advanced → Built-in models**. [Use the knowledge base and memory V2](../workflows/projects.md)
 
 ## Understand the model fields
 

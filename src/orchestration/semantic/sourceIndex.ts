@@ -53,7 +53,6 @@ export class SourceIndex {
 	private inflight?: { id: string; cancel: AbortController };
 	private serial = Promise.resolve();
 	private work = Promise.resolve();
-	private readonly suspended = new Set<string>();
 	private readonly index = new Map<string, Coverage>();
 	private readonly dirty = new Set<string>();
 	private readonly recent = new Set<string>();
@@ -115,7 +114,27 @@ export class SourceIndex {
 		return [...ids];
 	}
 
-	/** 记忆来源在历史原话检索配置下的授权判定；独立于检索服务是否启用或已向量化。 */
+	/** 在分词前按会话谱系与稳定消息身份排除，避免被排除的高频消息占据候选名额。 */
+	async filterHistoryParts(snapshot: ConversationSnapshot, parts: Part[]): Promise<Part[]> {
+		const config = this.config;
+		if (this.closed || this.notes) return [];
+		if (!config.exclude.length && !config.excludedMessages.length && !config.deleted.length) return parts;
+		const lineage = await this.lineageIds(snapshot);
+		if (lineage.some(id => config.exclude.includes(id))) return [];
+		if (!config.excludedMessages.length && !config.deleted.length) return parts;
+		await this.identifyHistory(snapshot.id, parts, config);
+		const hidden = new Set([...config.deleted, ...config.excludedMessages]);
+		return parts.filter(part => !sourceMessageIds(part, lineage).some(id => hidden.has(id)));
+	}
+
+	private async identifyHistory(id: string, parts: Part[], config: SourcePreferences) {
+		const directory = join(scribeDataPaths(this.deps.root).retrieval, digest(this.deps.device), 'messages');
+		const ledger = this.ledger ??= new MessageLedger(directory);
+		// 查询不改写账本，保留管理操作持久化的消息身份。
+		await ledger.identify(id, parts, new Set(config.deleted), undefined, () => false);
+	}
+
+	/** 来源授权与是否开启历史查询无关，已保存的记忆也须服从排除记录。 */
 	async authorizeMemorySource(ref: MemorySourceRef, snapshot: MemorySourceSnapshot): Promise<MemorySourceDecision> {
 		const config = this.config;
 		const lineage = await this.lineageIds(snapshot as unknown as ConversationSnapshot);
@@ -125,14 +144,8 @@ export class SourceIndex {
 		if (!config.excludedMessages.length && !config.deleted.length) return { allowed: true };
 		const parts = chatParts(snapshot as unknown as ConversationSnapshot, this.deps.device, this.size);
 		if (!parts.length) return { allowed: true };
-		let ledger = this.ledger;
-		if (!ledger) {
-			const directory = join(scribeDataPaths(this.deps.root).retrieval, digest(this.deps.device), 'messages');
-			ledger = new MessageLedger(directory);
-		}
 		try {
-			// valid 返回 false：只读解析当前历史账本的稳定标识，不写回账本。
-			await ledger.identify(snapshot.id, parts, new Set(config.deleted), undefined, () => false);
+			await this.identifyHistory(snapshot.id, parts, config);
 		} catch {
 			return { allowed: false, permanent: false, reason: 'source-ledger-unavailable' };
 		}
@@ -143,8 +156,13 @@ export class SourceIndex {
 			const taskParts = parts.filter(part => part.task === ref.taskId);
 			if (ref.kind === 'task') {
 				targets = taskParts;
+			} else if (ref.callId) {
+				// 工具回执不是用户或助手原话；缺少消息编号时不能误归到首条用户消息。
+				targets = [];
 			} else if (ref.messageId) {
-				targets = taskParts.filter(part => part.originalId === ref.messageId);
+				targets = taskParts.filter(part => part.originalId === ref.messageId || part.messageId === ref.messageId);
+			} else if (ref.ordinal !== undefined) {
+				targets = taskParts.filter(part => part.message === ref.ordinal);
 			} else {
 				const userParts = taskParts.filter(part => part.role === 'user');
 				let first: number | undefined;
@@ -176,7 +194,7 @@ export class SourceIndex {
 			vectors += item.vectors;
 			for (const message of item.messages?.values() ?? []) {
 				messages++;
-				if (message.count === message.vectors) completed++;
+				if (!this.notes || message.count === message.vectors) completed++;
 				else if (this.errors.has(id) || this.issue && !this.paused && !this.loading) failedMessages++;
 			}
 		}
@@ -187,13 +205,14 @@ export class SourceIndex {
 	}
 
 	private get size() {
+		if (!this.notes) return 240;
 		const limit = this.selected?.inputLimit ?? 512;
 		return limit < 512 ? Math.max(12, Math.floor((limit - 4) * 0.7)) : 320;
 	}
 	private get notes() { return this.corpus === 'notes'; }
 	private doc(id: string) { return (this.notes ? 'n:' : 'c:') + id; }
 	private allowed(id: string, access?: PermissionPolicy) {
-		if (this.closed || !this.config.enabled || this.suspended.has(id)) return false;
+		if (this.closed || !this.config.enabled) return false;
 		if (!this.notes) return !this.config.exclude.includes(id);
 		const absolute = join(this.deps.root, id);
 		return includedNote(id, this.config.exclude, this.deps.app.vault.configDir, this.deps.memoryRoots?.())
@@ -254,6 +273,7 @@ export class SourceIndex {
 	dispose() { this.closed = true; this.stop(); }
 
 	private blocked(target = this.target): Condition | undefined {
+		if (!this.notes) return;
 		if (!target) return 'missing';
 		if (target.restricted) return 'restricted';
 		if (sameRef(target, builtinRef) && this.deps.embeddings.builtin.installed === false) return 'uninstalled';
@@ -276,7 +296,7 @@ export class SourceIndex {
 			if (!valid()) return;
 			if (action === 'clear') { await clearCorpus(db, this.corpus); return; }
 			if (!this.config.enabled) return;
-			const target = this.selected = this.target;
+			const target = this.selected = this.notes ? this.target : undefined;
 			const ids = this.notes ? app.vault.getMarkdownFiles().map(f => f.path)
 				: (await store.list(undefined, { signal })).map(c => c.id);
 			if (!valid()) return;
@@ -322,7 +342,7 @@ export class SourceIndex {
 	}
 
 	modelChanged() {
-		if (!this.config.enabled || this.closed || this.loading) return;
+		if (!this.notes || !this.config.enabled || this.closed || this.loading) return;
 		const current = this.target;
 		if (this.selected?.space !== current?.space || this.selected?.identity !== current?.identity
 			|| this.selected?.restricted !== current?.restricted) {
@@ -368,41 +388,24 @@ export class SourceIndex {
 
 	async purge(id: string, removeLedger = false) {
 		const db = await openCache(this.deps.root, this.deps.device);
-		await removeCachedSource(db, this.corpus, id);
+		if (this.notes) await removeCachedSource(db, this.corpus, id);
 		if (!this.notes && removeLedger) {
 			this.ledger ??= new MessageLedger(join(db, 'messages'));
 			await this.ledger.remove(id);
 		}
 	}
 
-	/** Drop only the selected message hashes from both generations. Equal text that is
-	 * still used elsewhere in this conversation retains its single shared vector. */
+	/** 排除与删除沿用稳定的旧消息标识，但不再创建向量文件。 */
 	async pruneMessages(id: string) {
 		if (this.notes || this.closed) return;
-		this.suspended.add(id);
 		this.changed(id);
-		try {
-			const { root, device, store } = this.deps;
-			const db = await openCache(root, device);
-			const allowed = new Set<string>();
-			const dir = join(db, 'messages');
-			await ensurePrivateStoredDirectory(dir);
-			this.ledger ??= new MessageLedger(dir);
-			if (!this.config.exclude.includes(id) && await store.getSummary(id)) {
-				const parts = chatParts(await store.load(id), device, this.size);
-				const deleted = new Set(this.config.deleted);
-				await this.ledger.identify(id, parts, deleted, undefined, () => !this.closed);
-				const omitted = new Set([...deleted, ...this.config.excludedMessages]);
-				for (const part of parts) if (!omitted.has(part.messageId!)) allowed.add(part.hash);
-			}
-			await removeCachedSource(db, this.corpus, id, allowed);
-		} catch (error) {
-			await this.purge(id);
-			throw error;
-		} finally {
-			this.suspended.delete(id);
-			this.changed(id);
-		}
+		const { root, device, store } = this.deps;
+		if (this.config.exclude.includes(id) || !await store.getSummary(id)) return;
+		const dir = join(await openCache(root, device), 'messages');
+		await ensurePrivateStoredDirectory(dir);
+		this.ledger ??= new MessageLedger(dir);
+		const parts = chatParts(await store.load(id), device, this.size);
+		await this.ledger.identify(id, parts, new Set(this.config.deleted), undefined, () => !this.closed);
 	}
 
 	private pump() {
@@ -518,7 +521,7 @@ export class SourceIndex {
 			}
 			if (this.notes) this.locators.set(digest(id), id);
 			this.index.set(id, { count: current.length, vectors, archived: source.archived, messages });
-			if (vectors < current.length) this.backlog.add(id);
+			if (this.notes && vectors < current.length) this.backlog.add(id);
 			else this.backlog.delete(id);
 			if (changed) await cache?.write(id, space, current, valid);
 		};
@@ -526,7 +529,7 @@ export class SourceIndex {
 		const pending = [...missing.values()];
 		const hashes = new Set(parts.map(p => p.hash));
 		await publish(rows, cached.some(row => !hashes.has(row.hash)));
-		if (!embed || !pending.length || this.issue) return;
+		if (!this.notes || !embed || !pending.length || this.issue) return;
 		const remote = !this.selected?.local;
 		let updates: [string, Float32Array][] = [];
 		const cancel = new AbortController();
@@ -582,7 +585,7 @@ export class SourceIndex {
 		const ids = [...this.index.keys()].filter(id => this.accepts(id, options));
 		if (!ids.length) return result([], this.issue ?? (this.running ? 'indexing' : undefined));
 		let issue = this.blocked() ?? this.issue;
-		if (this.dimension && !issue && ids.some(id => this.index.get(id)?.vectors)) {
+		if (this.notes && this.dimension && !issue && ids.some(id => this.index.get(id)?.vectors)) {
 			const timeout = AbortSignal.timeout(6000);
 			try {
 				const response = await this.embed([q.slice(0, Math.min(376, this.size + 56))], true, AbortSignal.any([signal, timeout]), valid);
@@ -593,7 +596,7 @@ export class SourceIndex {
 				if (!timeout.aborted) this.scheduleRetry(error);
 				issue = timeout.aborted ? 'timeout' : this.issue;
 			}
-		} else if (!issue) issue = 'indexing';
+		} else if (this.notes && !issue) issue = 'indexing';
 		if (!valid()) return result([], 'cancelled');
 		const docs = ids.filter(id => this.accepts(id, options)).map(id => this.doc(id));
 		const op = { type: 'search' as const, query: q, vector, docs, workspace: this.notes ? undefined : options.workspace,
@@ -736,7 +739,6 @@ export class SourceIndex {
 			const messages = new Map<string, MemoryRow>();
 			const idsOf = (part: Part) => sourceMessageIds(part, lineage);
 			const title = parts.some(part => idsOf(part).some(messageId => deleted.has(messageId))) ? '' : redact(summary.title);
-			const coverage = this.index.get(id)?.messages;
 			const conversationExcluded = lineage.some(conversationId => this.config.exclude.includes(conversationId));
 			for (const p of parts) {
 				const key = p.messageId!;
@@ -749,12 +751,11 @@ export class SourceIndex {
 					id: key, conversationId: id, task: p.task!, message: p.message!, role: p.role!, time: p.time!, title,
 					text: texts.get(key) ?? p.text, recalled: recalled.get(key), archived: !!archived,
 					workspacePath: pathByWorkspace.get(p.workspace ?? '') ?? rootPath,
-					conversationExcluded, excluded, status: 'pending', count: 1, vectors: coverage?.get(key)?.vectors ?? 0,
+					conversationExcluded, excluded, status: 'ready', count: 1, vectors: 0,
 				});
 			}
 			const rows = [...messages.values()].filter(row => {
-				row.status = conversationExcluded || row.excluded ? 'excluded' : row.count === row.vectors
-					? 'ready' : this.errors.has(id) || (this.issue && !this.paused) ? 'failed' : 'pending';
+				row.status = conversationExcluded || row.excluded ? 'excluded' : 'ready';
 				return matchesMemory(row, options);
 			});
 			signal.throwIfAborted();

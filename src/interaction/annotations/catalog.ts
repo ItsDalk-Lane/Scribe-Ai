@@ -45,7 +45,7 @@ export function useAnnotationCatalog(plugin: ScribeAiPlugin) {
 			let entries: AnnotationEntry[] = [];
 			if (records.length && normalizeVaultRelativePath(path) === path && isPublicVaultPath(vault, path)) {
 				const file = vault.getFileByPath(path);
-				if (!file || file.extension !== 'md') entries = records.map(record => ({ record, status: 'missing-note' }));
+				if (!file) entries = records.map(record => ({ record, status: 'missing-note' }));
 				else {
 					try { entries = entriesInAnnotationNote(await readAnnotationNote(plugin.app, file), records); }
 					catch { entries = records.map(record => ({ record, status: 'unavailable' })); }

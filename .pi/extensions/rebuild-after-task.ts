@@ -1,6 +1,5 @@
 /**
- * Rebuild hook: after every agent run settles, rebuild the plugin and sync it into
- * the test vault, so a finished task is never left with a stale main.js.
+ * Rebuild the plugin in the project directory after a run completes without cancellation.
  */
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 

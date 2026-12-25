@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { sensitiveFilePath } from '../../filePrivacy';
 import type { App } from 'obsidian';
 import type { FileReadPage, NoteRef, RunContext } from '../../types';
 import { fileFingerprint, readToolFile, TEXT_LINE_BREAK } from '../../tools/support/fileAccess';
@@ -188,8 +189,10 @@ export async function* selectedNotes(ctx: RunContext, app: App): AsyncGenerator<
 	const reused: NoteRef[] = [...previous.keys()].map((path) => ({ path }));
 	for (const ref of [...refs, ...reused]) {
 		const { path } = ref;
+		const editorText = conversationKind === 'dialog' && ref.editorText && !ref.addedExternal;
 		if (ref.kind === 'folder' || ref.pastedImage || path !== normalizeVaultRelativePath(path)
-			|| !/\.md$/iu.test(path) || seen.has(path)) continue;
+			|| (!editorText && !/\.md$/iu.test(path)) || seen.has(path)) continue;
+		if (editorText && sensitiveFilePath(path)) continue;
 		seen.add(path);
 		try {
 			const target = await resolveToolPath(toolContext, path, 'read');

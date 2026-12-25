@@ -407,13 +407,19 @@ function TraceDetails({ traces, selection, titleId, currentBootId }: { traces: M
 	const [failed, setFailed] = useState(false);
 	const [limit, setLimit] = useState(pageSize);
 	const { session, request } = selection;
+	const [revision, setRevision] = useState(0);
+	useEffect(() => traces.onContentChange?.(() => {
+		setDetails(undefined);
+		setFailed(false);
+		setRevision(value => value + 1);
+	}), [traces]);
 	useEffect(() => {
 		const controller = new AbortController();
 		void traces.read(session.id, request?.key, controller.signal).then(result => {
 			if (!controller.signal.aborted) setDetails(result);
 		}, () => { if (!controller.signal.aborted) setFailed(true); });
 		return () => controller.abort();
-	}, [traces, session.id, request?.key]);
+	}, [traces, session.id, request?.key, revision]);
 	const shown = useMemo(() => {
 		const previous = new Map<string, TraceInput>();
 		return details?.slice(0, limit).map(item => {

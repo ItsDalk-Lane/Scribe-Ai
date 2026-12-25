@@ -1,0 +1,52 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s6Review.test.ts
+✔ S6 M01 个人对话与只读管理视图均不能控制其他工作区的任务 (17.49ms)
+✔ S6 M06 常驻预览确认之后并发变更 body (13.345542ms)
+✔ S6 M06 常驻预览确认之后并发变更 order (9.180291ms)
+✔ S6 M06 常驻预览确认之后并发变更 settings (8.165083ms)
+✔ S6 M07 事件日期参与预算并且不会用有效期冒充日期 (13.05725ms)
+✔ S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同 (13.844ms)
+✖ S6 M07 一次失败后重发成功与取消、未确认严格分开，重开后无错误原文 (17.100292ms)
+✔ S6 M01 保存重开保持旧值边界 {"budgetTokens":500} (6.634ms)
+✔ S6 M01 保存重开保持旧值边界 {"budgetTokens":-5,"experienceBudgetTokens":55,"limit":7} (1.618ms)
+✔ S6 M01 保存重开保持旧值边界 {} (0.141833ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 9
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 177.676834
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-93yC3Q/orchestration/memoryV2/tests/s6Review.test.cjs:70567:35
+✖ S6 M07 一次失败后重发成功与取消、未确认严格分开，重开后无错误原文 (17.100292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   undefined,
+  +   undefined,
+  +   undefined,
+  +   undefined,
+  +   undefined
+  -   'failed',
+  -   'success',
+  -   'cancelled',
+  -   'unknown',
+  -   'failed'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-93yC3Q/orchestration/memoryV2/tests/s6Review.test.cjs:70586:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ undefined, undefined, undefined, undefined, undefined ],
+    expected: [ 'failed', 'success', 'cancelled', 'unknown', 'failed' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+exit 1

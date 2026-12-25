@@ -418,30 +418,30 @@ void test('撤销确认期间条目被编辑：冲突被拦截，刷新后错误
 	assert.equal(final?.summary, '手工更新摘要');
 });
 
-void test('记忆根目录切换读取文件失败时拒绝切换并保留原设置（真实入口）', async (t) => {
+void test('旧目录入口已退出，历史目录规划仍拒绝不完整读取并保留原设置', async (t) => {
 	mockModalHost(t);
 	const { default: ScribeAiPlugin } = await import('../../main');
-	const { normalizeMemorySettings } = await import('../../orchestration/memory/settings');
+	assert.equal('saveMemoryRoot' in ScribeAiPlugin.prototype, false);
+	const { normalizeMemorySettings, planMemoryRootChange } = await import('../../orchestration/memory/settings');
 	const settings = { memory: normalizeMemorySettings({ enabled: true, root: 'Scribe 记忆' }) } as Record<string, unknown> & { memory: { root?: string; historicalRoots?: string[] } };
-	const writes: unknown[] = [];
-	const makePlugin = (vault: Record<string, unknown>) => {
-		const plugin = Object.create(ScribeAiPlugin.prototype) as Record<string, unknown>;
-		Object.assign(plugin, {
-			app: { vault },
-			services: { settings, longTermMemory: { clearTemporary() {} }, knowledge: { async reconcile() {} }, memoryRetrospective: { async refresh() {} } },
-			settingsSave: Promise.resolve(), settingsListeners: new Set(),
-			writeSettings: async (next: unknown) => { writes.push(next); },
-		});
-		return plugin;
+	// 仅在测试中重现旧目录的只读规划，候选结果不再回写插件。
+	const makePlugin = (vault: {
+		adapter: { getBasePath: () => string }; getFiles: () => {path: string}[]; read: () => Promise<string | undefined>;
+	}) => async () => {
+		const candidates = [];
+		for (const file of vault.getFiles()) {
+			const content = await vault.read();
+			if (typeof content !== 'string') throw new Error('读取失败');
+			candidates.push({ path: file.path, content });
+		}
+		return planMemoryRootChange(normalizeMemorySettings(settings.memory), '资料', candidates);
 	};
-	// 真实读取抛错：不能当作没有正文而放行普通文件。
 	const failing = makePlugin({
 		adapter: { getBasePath: () => '/vault' },
 		getFiles: () => [{ path: '资料/偏好/ordinary.md' }, { path: '资料/Notes.md' }],
 		read: async () => { throw new Error('EIO read failed'); },
 	});
-	await assert.rejects(ScribeAiPlugin.prototype.saveMemoryRoot.call(failing as never, '资料'), /Could not read files|无法读取|读取失败/u);
-	assert.equal(writes.length, 0);
+	await assert.rejects(failing(), /EIO read failed|读取失败/u);
 	assert.equal(settings.memory.root, 'Scribe 记忆');
 	// 返回非文本内容也视为读取失败。
 	const emptyRead = makePlugin({
@@ -449,8 +449,8 @@ void test('记忆根目录切换读取文件失败时拒绝切换并保留原设
 		getFiles: () => [{ path: '资料/偏好/ordinary.md' }],
 		read: async () => undefined,
 	});
-	await assert.rejects(ScribeAiPlugin.prototype.saveMemoryRoot.call(emptyRead as never, '资料'), /Could not read files|无法读取|读取失败/u);
-	assert.equal(writes.length, 0);
+	await assert.rejects(emptyRead(), /EIO read failed|读取失败/u);
+	assert.equal(settings.memory.root, 'Scribe 记忆');
 	// 合法旧记忆结构可迁移接纳，并记录旧目录排除。
 	const validContent = '---\nscribe-memory: 1\nid: existing-memory\n---\n## 摘要\n旧记忆\n';
 	const valid = makePlugin({
@@ -458,8 +458,9 @@ void test('记忆根目录切换读取文件失败时拒绝切换并保留原设
 		getFiles: () => [{ path: '资料/偏好/existing-memory.md' }],
 		read: async () => validContent,
 	});
-	await ScribeAiPlugin.prototype.saveMemoryRoot.call(valid as never, '资料');
-	assert.equal(writes.length, 1);
-	assert.equal(settings.memory.root, '资料');
-	assert.ok(settings.memory.historicalRoots?.includes('Scribe 记忆'));
+	const plan = await valid();
+	assert.ok(plan.ok);
+	assert.equal(plan.memory.root, '资料');
+	assert.ok(plan.memory.historicalRoots?.includes('Scribe 记忆'));
+	assert.equal(settings.memory.root, 'Scribe 记忆');
 });

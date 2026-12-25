@@ -87,6 +87,7 @@ export class KnowledgeDatabase {
 	readonly capabilities: KnowledgeDatabaseCapabilities;
 	private readonly searchIndex: KnowledgeSearchIndex;
 	private closed = false;
+	private readonly dispatched = new Set<number>();
 
 	constructor(
 		private readonly db: SqliteDatabase,
@@ -760,16 +761,29 @@ export class KnowledgeDatabase {
 		}));
 	}
 
-	usageByStage(filter: { since?: number; until?: number } = {}): Array<{ stage: string; calls: number; inputTokens: number; outputTokens: number }> {
+	/** 其他连接提交数据后发生变化，用于刷新仍在运行的实例。 */
+	dataVersion(): number {
+		this.assertOpen();
+		return asNumber(this.db.prepare('PRAGMA data_version').get()?.data_version);
+	}
+
+	usageByStage(filter: { since?: number; until?: number } = {}): Array<{ stage: string; calls: number; inputTokens: number; outputTokens: number; estimatedCalls: number }> {
 		this.assertOpen();
 		const where: string[] = [];
 		const params: SqliteParameter[] = [];
 		if (filter.since !== undefined) { where.push('created_at >= ?'); params.push(filter.since); }
 		if (filter.until !== undefined) { where.push('created_at < ?'); params.push(filter.until); }
-		const sql = `SELECT stage, SUM(calls) AS calls, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens
+		// 本实例仍在等待的请求已经列入预留。重启后无法获得其回执，保留磁盘上的估算。
+		if (this.dispatched.size) {
+			where.push('id NOT IN (' + [...this.dispatched].map(() => '?').join(',') + ')');
+			params.push(...this.dispatched);
+		}
+		const sql = `SELECT stage, SUM(calls) AS calls, SUM(input_tokens) AS input_tokens, SUM(output_tokens) AS output_tokens,
+			SUM(CASE WHEN json_valid(metadata) AND json_extract(metadata, '$.estimated') = 1 THEN calls ELSE 0 END) AS estimated_calls
 			FROM usage_records${where.length ? ' WHERE ' + where.join(' AND ') : ''} GROUP BY stage ORDER BY stage ASC`;
 		return this.db.prepare(sql).all(...params).map((row) => ({
 			stage: asString(row.stage),
+			estimatedCalls: asNumber(row.estimated_calls),
 			calls: asNumber(row.calls),
 			inputTokens: asNumber(row.input_tokens),
 			outputTokens: asNumber(row.output_tokens),
@@ -903,9 +917,20 @@ export class KnowledgeDatabase {
 		return clearFailureRecords(this.db, jobId);
 	}
 
-	recordUsage(input: UsageInput): UsageRecord {
+	checkpointUsage(input: UsageInput): number {
+		const { id } = this.recordUsage(input);
+		this.dispatched.add(id);
+		return id;
+	}
+
+	recordUsage(input: UsageInput, dispatchedId?: number): UsageRecord {
 		this.assertOpen();
-		return recordUsageRecord(this.db, input);
+		if (dispatchedId !== undefined && !this.dispatched.has(dispatchedId)) {
+			throw knowledgeError('invalid-argument', '该次请求已结算。');
+		}
+		const result = recordUsageRecord(this.db, input, dispatchedId);
+		if (dispatchedId !== undefined) this.dispatched.delete(dispatchedId);
+		return result;
 	}
 
 	listUsage(filter: { jobId?: string; docId?: string; limit?: number } = {}): UsageRecord[] {

@@ -1,4 +1,5 @@
 import type { Message, SavedRun, SubagentView } from '../types';
+import { changesForMessages } from '../fileDiff';
 import { subagentOperation } from '../tools/subagentTools';
 import { messageTime } from './chatMetrics';
 import { restoreExecution } from './context';
@@ -98,6 +99,7 @@ export function subagentChatTurns(agent: SubagentView, prefix: string) {
 			const finishedAt = finished ? messageTime([...slice].reverse().find((m) => m.role === 'assistant' && !m.local)) : state.finishedAt;
 			const execution = restoreExecution({
 				...run, request, step: next === undefined ? run.step : undefined, partial: next === undefined ? run.partial : undefined,
+				fileChanges: run.fileChanges && changesForMessages(run.fileChanges, slice),
 				state: { ...state, messages: slice, createdAt: input?.steerAt ?? startedAt, finishedAt, auxiliaryUsage: next === undefined ? state.auxiliaryUsage : undefined,
 					...(finished && { status: 'done', error: undefined, pendingCalls: [] }) },
 				retries: run.retries?.filter(({ beforeMessage }) => beforeMessage >= start && (next === undefined || beforeMessage < next))

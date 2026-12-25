@@ -1,3 +1,4 @@
+import { sanitizeAssistantAudit } from './memoryV2/sanitize';
 import { requestProvenance } from '../communication/requestProvenance';
 import { reportedCost } from '../communication/reportedUsage';
 import { auditUsage, modelUsageAttempts } from '../runtime/modelUsageAttempts';
@@ -55,7 +56,7 @@ export function meteredService(service: Pick<ModelService, 'send' | 'contextLimi
 					...(estimatedUsage && { estimatedUsage }),
 					...(scope ? { usageStatus: response.usageStatus ?? 'final' } : response.usageStatus === 'provisional' ? { usageStatus: 'provisional' } : {}) });
 				completed = true;
-				if (scope) await scope.audit?.({ kind: 'auxiliary-output', requestId: scope.requestId, raw: response.raw, at: Date.now() });
+				if (scope) await scope.audit?.({ kind: 'auxiliary-output', requestId: scope.requestId, raw: sanitizeAssistantAudit(response.raw), at: Date.now() });
 				return scope ? { ...response, id: scope.requestId } : response;
 			} catch (error) {
 				if (scope) await scope.audit?.({ kind: 'error', phase: 'auxiliary', id: scope.requestId,

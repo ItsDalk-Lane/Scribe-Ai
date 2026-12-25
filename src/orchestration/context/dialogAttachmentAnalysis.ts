@@ -24,7 +24,7 @@ export function createDialogAttachmentAnalysis(ctx: RunContext, settings: Scribe
 
 	async function read(scope: RunContext, ref: NoteRef): Promise<string | undefined> {
 		const { path } = ref;
-		if (ref.lines) return;
+		if (ref.editorText || ref.lines) return;
 		const kind = fileParseKind(path);
 		const mimeType = transcodableVideo(path);
 		const imageFallback = kind === 'image' && isImageFile(path)

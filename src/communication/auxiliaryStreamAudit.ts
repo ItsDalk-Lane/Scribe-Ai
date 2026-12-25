@@ -1,5 +1,6 @@
 import type { ModelStream, StreamBatch, StreamDelta } from '../types';
 import type { RequestCapture } from './diagnostics';
+import { sanitizeAssistantAudit, sanitizeMemoryToolInput } from '../orchestration/memoryV2/sanitize';
 
 export async function recordAuxiliaryStream(source: ModelStream, capture: RequestCapture, startedAt: number, signal?: AbortSignal) {
 	const started = new Set<string>();
@@ -32,14 +33,15 @@ export async function recordAuxiliaryStream(source: ModelStream, capture: Reques
 				case 'thinking_end':
 					await fragment(at, 'thinking', event.contentIndex, event.type === 'thinking_delta' ? event.delta : event.content, event.type === 'thinking_end');
 					break;
-				case 'toolcall_delta': await fragment(at, 'tool-input', event.contentIndex, event.delta); break;
-				case 'toolcall_end': await fragment(at, 'tool-input', event.contentIndex, JSON.stringify(event.call.input), true); break;
+				// 增量没有可靠的工具名，等结束事件核验参数后再记一次。断流时省略不完整参数。
+				case 'toolcall_delta': break;
+				case 'toolcall_end': await fragment(at, 'tool-input', event.contentIndex, JSON.stringify(sanitizeMemoryToolInput(event.call.name, event.call.input)), true); break;
 				case 'done':
 					stopReason = { at, outcome: 'ok', stopReason: event.reason, rawStopReason: event.rawStopReason, firstDeltaMs };
 					break;
 				case 'error':
 					stopReason = { at, outcome: event.reason === 'aborted' ? 'aborted' : 'error', rawStopReason: event.reason, firstDeltaMs };
-					await capture.audit?.({ kind: 'auxiliary-output', requestId: capture.requestId, at, raw: event.reply });
+					await capture.audit?.({ kind: 'auxiliary-output', requestId: capture.requestId, at, raw: sanitizeAssistantAudit(event.reply) });
 					break;
 			}
 		}

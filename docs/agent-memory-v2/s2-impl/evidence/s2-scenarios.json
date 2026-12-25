@@ -1,0 +1,53 @@
+{
+  "generatedBy": "scripts/memory-v2-s2/evidence.ts",
+  "fictionalDataOnly": true,
+  "checksTotal": 11,
+  "checksPassed": 11,
+  "checksFailed": 0,
+  "checks": [
+    {
+      "name": "runtime-default-legacy-and-exclusive-routing",
+      "ok": true
+    },
+    {
+      "name": "workspace-identity-alias-isolation-and-no-root-fallback",
+      "ok": true
+    },
+    {
+      "name": "manual-create-preview-confirm-persist-restart",
+      "ok": true
+    },
+    {
+      "name": "scope-personal-widening-confirmation-and-cross-area-readonly",
+      "ok": true
+    },
+    {
+      "name": "pins-order-unpin-disable-validity-and-budget-preview",
+      "ok": true
+    },
+    {
+      "name": "supersede-undo-forget-purge-source-blocks",
+      "ok": true
+    },
+    {
+      "name": "sources-unnumbered-segmented-archived-shared-fork-receipts",
+      "ok": true
+    },
+    {
+      "name": "settings-defaults-ranges-overrides-legacy-preview",
+      "ok": true
+    },
+    {
+      "name": "grants-entry-matrix-binding-revoke-persistence",
+      "ok": true
+    },
+    {
+      "name": "identity-rebind-preview-and-grants-not-migrated",
+      "ok": true
+    },
+    {
+      "name": "storage-unavailable-too-new-and-migration-failure-preserve-bytes",
+      "ok": true
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { setTimeout, clearTimeout } from 'node:timers';
 import { normalizeSubagentSettings, BUILTIN_SUBAGENT_ROLES } from '../settings/subagentSettings';
+import { inheritedMessages } from '../context/memoryHistory';
 import { historicalMessages, manualSummaryContext } from '../context/conversationHistory';
 import { foldCompletedReceipts } from '../context/receiptProjection';
 import { validGoalRef } from '../../interaction/chatGoal';
@@ -687,13 +688,15 @@ export function createSubagentController(
 						liveRun = { ...liveRun, state: event.state, partial: draft || undefined };
 					} else if (event.type === 'auxiliary-usage') {
 						liveRun = { ...liveRun, state: { ...liveRun.state, auxiliaryUsage: event.auxiliaryUsage } };
+					} else if (event.type === 'file-change') {
+						liveRun = { ...liveRun, fileChanges: [...liveRun.fileChanges ?? [], event.receipt] };
 					} else return;
 					viewOf(agent, { status: activeStatus(liveRun.state.status) ? liveRun.state.status : 'running', runs: [...prior, liveRun] });
 					publish(group);
 				};
 				const options: ChildRunOptions = {
 					agentId, instructions: create.instructions ?? '', readOnly: create.readOnly === true,
-					baseHistory: create.history && historicalMessages(create.history),
+					baseHistory: create.history && historicalMessages(inheritedMessages(create.history)),
 					async append(entries) {
 						const started = entries.some(({ type }) => type === 'start');
 						const finished = entries.some(({ type }) => type === 'finish');
@@ -1101,10 +1104,10 @@ export function createSubagentController(
 			const state = current();
 			// 主聊天的可折叠回执段只在放不下时才折叠；子助手继承的历史不属于主聊天的回放，沿用原来的做法一律折成计数摘要。
 			const inherited = caller.receiptGroups?.length ? foldCompletedReceipts(caller.history ?? [], caller.receiptGroups)?.history ?? caller.history ?? [] : caller.history ?? [];
-			const history = !planning() && input.fork_turns === 'all' ? historicalMessages([
+			const history = !planning() && input.fork_turns === 'all' ? historicalMessages(inheritedMessages([
 				...(caller.manualSummary ? [{ role: 'user' as const, content: manualSummaryContext(caller.manualSummary) }] : []),
 				...inherited, ...(state?.messages ?? []).filter((message) => !message.incomplete),
-			]) : undefined;
+			])) : undefined;
 			// 当前批次的工具仍在运行，分支仅带走已有配对结果的消息。
 			if (history && state?.pendingCalls.length) {
 				const pending = new Set(state.pendingCalls.map(({ id }) => id));

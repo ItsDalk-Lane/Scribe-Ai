@@ -51,7 +51,7 @@ import { embeddingCandidates, embeddingName, isQwenPayg } from './embeddingProfi
 import { resolveModelConnection } from './modelConnection';
 import { applyResponseSchema, supportsResponseSchema } from './modelFeatures';
 import { bufferedGroqSchemaFetch, needsBufferedGroqSchema } from './groqSchema';
-import { addRollingCacheBreakpoint, ANTHROPIC_CACHE_LOOKBACK_POSITIONS, anthropicBlockFingerprint, extractAnthropicCacheBreakpoints, findAnthropicMessageByText, messageBreakpointReferences, type SavedCacheBreakpoint } from './prefixCache';
+import { addRollingCacheBreakpoint, ANTHROPIC_CACHE_LOOKBACK_POSITIONS, anthropicBlockFingerprint, anthropicMessageTextAt, extractAnthropicCacheBreakpoints, messageBreakpointReferences, type SavedCacheBreakpoint } from './prefixCache';
 import { CacheWarmer, summarizeWarmingForNextRequest, type CacheWarmingCaptureMeta, type CacheWarmingReason, type SavedCacheWarmingEvent } from './cacheWarmer';
 import {
 	PREFIX_FINGERPRINT_VERSION,
@@ -76,7 +76,7 @@ import type { ModelRequestConfirmation } from './modelRequestConfirmation';
 import { createNodeFetch, diagnosticFetch, modelNodeFetch, nodeFetch } from './nodeFetch';
 import { diagnostics } from './diagnostics';
 import { toLogEntry } from './events';
-import { captureRequest, noteResponse, outgoingOf, providerRequestId } from './requestSnapshot';
+import { captureRequest, noteResponse, outgoingOf, providerRequestId, redactModelError } from './requestSnapshot';
 import { isLoopbackHost, isSecureServiceUrl, traceServiceAddress } from './serviceAddress';
 import { captureReportedUsage, reportedCost } from './reportedUsage';
 import { usageCheckpoints } from './usageCheckpoints';
@@ -108,7 +108,8 @@ import type {
 	UploadedFile,
 } from '../types';
 
-import { promptText } from '../orchestration/context/promptXml';
+import { promptText, promptMessage } from '../orchestration/context/promptXml';
+import { hasSignedRawAssistant, isMemoryToolCall } from '../orchestration/memoryV2/sanitize';
 import type { ToolTransport } from '../tools/toolWindow';
 import { applyAnthropicDeferredToolSearch, supportsAnthropicDeferredToolSearch } from './anthropicToolSearch';
 
@@ -211,10 +212,56 @@ function openAiGpt54OrLater(id: string): boolean {
 	return major > 5 || (major === 5 && minor >= 4);
 }
 
-function toContext(request: ModelRequest, toolsEnabled: boolean, images?: Map<number, ImageContent[]>): Context {
+const signedToolBatchApis = new Set<string>([
+	'pi-messages', 'anthropic-messages', 'google-generative-ai', 'google-vertex', 'bedrock-converse-stream',
+	'openai-responses', 'azure-openai-responses', 'openai-codex-responses',
+]);
+
+/** 签名协议中，无法安全重放的历史混合签名记忆批次不得只改一个参数；整批省略，保留普通正文与其他结果。当前任务合法调用与回执照常配对保留。 */
+function projectSignedMemoryBatches(messages: readonly Message[], api: string | undefined): Message[] | undefined {
+	if (!api || !signedToolBatchApis.has(api)) return undefined;
+	let omitted: Map<string, string | undefined> | undefined;
+	let changed = false;
+	const out: Message[] = [];
+	for (const message of messages) {
+		if (message.role === 'assistant') {
+			const calls = message.toolCalls?.length ? message.toolCalls
+				: (message.rawAssistant?.content.flatMap(block => block.type === 'toolCall'
+					? [{ id: block.id, name: block.name, input: block.input }] : []) ?? []);
+			const unreplayableSignedBatch = message.historicalSignedMemoryBatch === true
+				|| (calls.length > 1 && hasSignedRawAssistant(message.rawAssistant) && calls.some(call => isMemoryToolCall(call)));
+			if (unreplayableSignedBatch && calls.length > 0) {
+				// 间接调用必须结合原始参数判断目标。编号重复、配对不符或敏感目标均不复用结果。
+				omitted = new Map();
+				for (const call of calls) {
+					omitted.set(call.id, omitted.has(call.id) || isMemoryToolCall(call) ? undefined : call.name);
+				}
+				changed = true;
+				const content = message.content.trim();
+				out.push(content ? { role: 'assistant', content }
+					: promptMessage({ tag: 'reference-material', text: 'A signed tool batch containing a long-term memory call was omitted from tool records.' }));
+				continue;
+			}
+			omitted = undefined;
+		} else if (message.role === 'tool' && message.toolCallId && omitted?.has(message.toolCallId)) {
+			const memory = !message.toolName || omitted.get(message.toolCallId) !== message.toolName;
+			out.push(promptMessage({ tag: 'reference-material', text: memory
+				? 'This historical item must be re-queried under current permissions.'
+				: `Earlier tool result (${message.toolName}, ${message.isError ? 'failed' : 'completed'})\n${message.content}` }));
+			changed = true;
+			continue;
+		}
+		out.push(message);
+	}
+	return changed ? out : undefined;
+}
+
+function toContext(request: ModelRequest, toolsEnabled: boolean, images?: Map<number, ImageContent[]>, modelApi?: string): Context {
+	const signedProjected = projectSignedMemoryBatches(request.messages, modelApi);
+	const messages = signedProjected ?? request.messages;
 	return {
 		systemPrompt: request.system,
-		messages: request.messages.map((message, index) => toPiMessage(message, images?.get(index))),
+		messages: messages.map((message, index) => toPiMessage(message, images?.get(index))),
 		tools: toolsEnabled ? request.tools.map((tool) => ({
 			name: tool.name,
 			description: tool.description,
@@ -222,6 +269,67 @@ function toContext(request: ModelRequest, toolsEnabled: boolean, images?: Map<nu
 		})) : [],
 	};
 }
+
+/** 用受控位置映射定位常驻块；适配器合并/删减导致数量不一致时无法证明边界，返回 undefined 跳过断点。 */
+function locateAnthropicResidentMessage(request: ModelRequest, final: unknown): number | undefined {
+	const residentIndexes = request.messages.flatMap((message, index) =>
+		message.role === 'user' && message.residentMemory === true ? [index] : []);
+	if (residentIndexes.length !== 1) return undefined;
+	const residentIndex = residentIndexes[0]!;
+	const payloadMessages = final && typeof final === 'object' && !Array.isArray(final)
+		? (final as Record<string, unknown>).messages : undefined;
+	if (!Array.isArray(payloadMessages)) return undefined;
+	let finalTotal = 0;
+	let residentFinal: number | undefined;
+	let previousWasTool = false;
+	let pendingSystemMessages = 0;
+	for (let index = 0; index < request.messages.length; index++) {
+		const message = request.messages[index]!;
+		if (message.role === 'system') {
+			if (message.content.trim() || message.toolsAdded?.length || message.toolsRemoved?.length) pendingSystemMessages++;
+			continue;
+		}
+		if (message.role === 'tool') {
+			if (!previousWasTool) finalTotal++;
+			previousWasTool = true;
+			continue;
+		}
+		previousWasTool = false;
+		if (message.role === 'user') {
+			const text = promptText(message);
+			const hasMedia = request.images?.references.has(index) === true;
+			if (!text.trim() && !hasMedia) continue;
+			if (index === residentIndex) residentFinal = finalTotal;
+			finalTotal++;
+			continue;
+		}
+		if (message.role === 'assistant') {
+			if (!message.rawAssistant && !message.content.trim() && !message.toolCalls?.length) continue;
+			finalTotal += pendingSystemMessages;
+			pendingSystemMessages = 0;
+			finalTotal++;
+			continue;
+		}
+		return undefined;
+	}
+	finalTotal += pendingSystemMessages;
+	if (residentFinal === undefined || payloadMessages.length !== finalTotal) return undefined;
+	const target = payloadMessages[residentFinal] as { role?: unknown } | undefined;
+	if (!target || typeof target !== 'object' || target.role !== 'user') return undefined;
+	const expected = promptText(request.messages[residentIndex]!);
+	if (!expected.trim()) return undefined;
+	return anthropicMessageTextAt(final, residentFinal) === expected ? residentFinal : undefined;
+}
+
+import {
+	inspectMemoryV2WireBody,
+	isMemoryV2ServerReplyEntry,
+	verifyMemoryV2WirePayload,
+	type MemoryV2ContinuationProof,
+	type MemoryV2WireSnapshot,
+	type MemoryV2WireVerificationResult,
+} from './memoryWire';
+export { verifyMemoryV2WirePayload } from './memoryWire';
 
 function configuredThinking(override: ModelOverride | undefined): string[] | undefined {
 	return Array.isArray(override?.thinkingLevels) ? override.thinkingLevels : override?.thinkingLevel ? [override.thinkingLevel] : undefined;
@@ -322,7 +430,8 @@ class PiModelStream implements ModelStream {
 		private pdfInput: boolean,
 		private publishUsage: ((receipt: import('../types').ModelUsageReceipt) => Promise<void>) | undefined,
 		private onOutcome?: (outcome: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; output?: string; error?: string }) => void,
-		private onFinalize?: (outcome: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse }) => Promise<void> | void,
+		private onFinalize?: (outcome: { status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse; responseId?: string }) => Promise<void> | void,
+		private redactErrors = false,
 	) {}
 
 	private close() {
@@ -380,14 +489,21 @@ class PiModelStream implements ModelStream {
 			if (this.structuredOutput && result.stopReason === 'end' && !result.toolCalls.length) {
 				try { JSON.parse(result.content); } catch { throw new Error('模型未返回有效的结构化 JSON。'); }
 			}
-			try { await this.onFinalize?.({ status: outcomeStatus, response: result }); } catch { /* 诊断收尾不得阻断主请求 */ }
+			try {
+				await this.onFinalize?.({
+					status: outcomeStatus,
+					response: result,
+					...(typeof response.responseId === 'string' && response.responseId ? { responseId: response.responseId } : {}),
+				});
+			} catch { /* 诊断收尾不得阻断主请求 */ }
 			return this.structuredOutput ? { ...result, structuredOutput: true } : result;
 		} catch (cause) {
 			const cancelled = this.controller.signal.aborted;
 			const status = cancelled ? 'cancelled' : 'failed';
-			this.onOutcome?.({ status, error: cause instanceof Error ? cause.message : String(cause) });
+			const safe = this.redactErrors && !cancelled ? redactModelError(cause) : cause;
+			this.onOutcome?.({ status, error: safe instanceof Error ? safe.message : String(safe) });
 			try { await this.onFinalize?.({ status }); } catch { /* 诊断收尾不得阻断主请求 */ }
-			throw cause;
+			throw safe;
 		} finally {
 			this.close();
 			this.usage.reset();
@@ -579,6 +695,26 @@ interface ThreadMirrorState {
 	requestKey: string;
 }
 
+/** 已确认、已通过完整载荷核验的进程内远端续接前缀记录（仅内存，绝不落盘）。 */
+interface VerifiedContinuationState {
+	continuationId: string;
+	sessionId: string;
+	api: string;
+	routeKey: string;
+	expectedBaseHref?: string;
+	authDigest?: string;
+	systemHash: string;
+	toolsHash: string;
+	logicalItemHashes: string[];
+	verifiedResidentPrompt?: string;
+	verifiedRecallPrompt?: string;
+	verifiedTaskPrompt?: string;
+	residentEntryIndex?: number;
+	recallEntryIndex?: number;
+	taskEntryIndex?: number;
+	at: number;
+}
+
 function hashPiContextMessages(messages: readonly PiMessage[]): string {
 	const payload = JSON.stringify(messages, (key, value: unknown) => key === 'timestamp' ? undefined : value);
 	return createHash('sha256').update(payload).digest('hex').slice(0, 32);
@@ -735,7 +871,7 @@ export function createModelService(
 	const buildId = serviceOptions.buildId ?? 'unknown';
 	const now = serviceOptions.now ?? (() => Date.now());
 	const warmExpectedBases = new WeakMap<CacheWarmingCaptureMeta, URL | undefined>();
-	// 空闲缓存保温：重放走干净选项（剥离原请求捕获、用量、前缀追踪），但仍通过安全地址与非交互权限核验。
+	// 空闲缓存保温：重放走干净选项（剥离原请求捕获、业务用量回调、前缀追踪），但仍通过安全地址与非交互权限核验。
 	const cacheWarmer = new CacheWarmer({
 		enabled: () => serviceOptions.promptCache?.()?.warming === true,
 		bootId: runtimeInstanceId,
@@ -751,7 +887,7 @@ export function createModelService(
 			const warmConfirmation: ModelRequestConfirmation = {
 				expectedBase,
 				controller: warmController,
-				beforeSend: async (address: string) => {
+				beforeSend: async (address: string, _destinationFingerprint?: string, _routeFingerprint?: string, search?: string) => {
 					if (serviceOptions.promptCache?.()?.warming !== true) {
 						blockedReason = 'disabled';
 						throw new Error('缓存保温已关闭。');
@@ -760,7 +896,7 @@ export function createModelService(
 					if (revalidate) {
 						let check: { ok: true } | { ok: false; reason: CacheWarmingReason };
 						try {
-							check = await revalidate(address);
+							check = await revalidate(address, search);
 						} catch {
 							check = { ok: false, reason: 'permission-invalid' };
 						}
@@ -771,32 +907,79 @@ export function createModelService(
 					}
 				},
 			};
+			const verifyWarmWire = (body: unknown): void => {
+				if (!meta?.memoryV2Wire) return;
+				try {
+					verifyMemoryV2WirePayload(meta.memoryV2Wire, body, meta.memoryV2Protocol ?? warmModel.api);
+				} catch (error) {
+					if (!blockedReason) blockedReason = 'permission-invalid';
+					throw error instanceof Error ? error : new Error(String(error));
+				}
+			};
+			// 只观察已经发出的保温请求，不沿用主请求的回执、诊断或记忆交付回调。
+			const warmingUsage = captureReportedUsage(warmModel.api);
+			let warmingSent = false;
+			const settleWarming = (cost?: number) => {
+				if (!warmingSent || !meta || !serviceOptions.recordUsage) return;
+				warmingSent = false;
+				const receipt = { reportedUsage: warmingUsage.read(), ...(cost !== undefined ? {cost} : {}) };
+				try {
+					void serviceOptions.recordUsage({ at: Date.now(), providerId: meta.providerId,
+						model: meta.modelId, kind: 'cache-warming', receipt }).catch(() => {});
+				} catch { /* 单独计量失败不应触发重发。 */ }
+			};
+			const warmingDispatched = () => {
+				settleWarming();
+				warmingUsage.reset();
+				warmingSent = true;
+			};
+			const observeWarming = async (wire: { body?: unknown }) => {
+				verifyWarmWire(wire.body);
+				let sent = false;
+				const observe: import('./requestSnapshot').TransmissionObserver = event => {
+					if (!sent && event.phase === 'dispatched') { sent = true; warmingDispatched(); }
+					return undefined;
+				};
+				return observe;
+			};
+			if (warmModel.api === 'bedrock-converse-stream') warmConfirmation.observeBedrock = observeWarming;
 			const warmFetch: typeof fetch = async (input, init) => {
 				const url = new URL(input instanceof Request ? input.url : input);
 				if (warmModel.api === 'anthropic-messages' && url.pathname.endsWith('/v1/oauth/token') && isSecureServiceUrl(url)) {
 					return transport.fetch(input, init);
 				}
 				if (transport.fetch === nodeFetch) {
-					return modelNodeFetch(input, { ...init, signal: warmController.signal }, warmConfirmation);
+					return modelNodeFetch(input, { ...init, signal: warmController.signal }, warmConfirmation, observeWarming);
 				}
 				await confirmModelRequest(url, warmConfirmation);
+				const outgoing = await outgoingOf(input, init);
+				verifyWarmWire(outgoing.body);
 				warmController.signal.throwIfAborted();
-				return transport.fetch(input, { ...init, signal: warmController.signal });
+				const sending = transport.fetch(input, { ...init, signal: warmController.signal });
+				warmingDispatched();
+				return sending;
 			};
 			bindRequestConfirmation(warmConfirmation);
 			const stream = models.streamSimple(warmModel, warmContext, {
 				...warmOptions,
 				signal: warmController.signal,
 				onResponse: undefined,
-				onProviderStreamEvent: undefined,
+				onProviderStreamEvent: serviceOptions.recordUsage ? event => {
+					if (warmingSent) warmingUsage.observe(event);
+				} : undefined,
 				...(warmModel.api === 'bedrock-converse-stream' ? {} : { fetch: warmFetch }),
 			});
 			const cleanupWarm = () => {
+				settleWarming();
+				warmingUsage.releaseText();
 				parentSignal?.removeEventListener('abort', onWarmAbort);
 				releaseRequestConfirmation(warmController.signal);
 			};
 			return {
-				result: () => stream.result().finally(cleanupWarm),
+				result: () => stream.result().then(result => {
+					settleWarming(reportedCost(result?.usage));
+					return result;
+				}).finally(cleanupWarm),
 				blockedReason: () => blockedReason,
 			};
 		},
@@ -805,6 +988,36 @@ export function createModelService(
 	const prefixTracker = new PrefixTracker();
 	// 镜像 pi-ai 进程内线程续接状态，用来在发请求前判断是否需要本次改走全量；只保留哈希与计数。
 	const threadMirrors = new Map<string, ThreadMirrorState>();
+	// 仅在内存记录已成功派发且获真实服务端响应 ID 的已授权前缀，供远端续接核验使用。
+	const verifiedContinuations = new Map<string, VerifiedContinuationState>();
+	const latestContinuations = new Map<string, VerifiedContinuationState>();
+	const continuationStoreKey = (sessionId: string, api: string, continuationId: string) => `${sessionId}\0${api.toLowerCase()}\0${continuationId}`;
+	const latestContinuationKey = (sessionId: string, api: string) => `${sessionId}\0${api.toLowerCase()}`;
+	const rememberVerifiedContinuation = (state: VerifiedContinuationState): void => {
+		const key = continuationStoreKey(state.sessionId, state.api, state.continuationId);
+		verifiedContinuations.delete(key);
+		verifiedContinuations.set(key, state);
+		while (verifiedContinuations.size > 256) {
+			const oldest = verifiedContinuations.keys().next().value;
+			if (oldest !== undefined) verifiedContinuations.delete(oldest);
+		}
+		const latestKey = latestContinuationKey(state.sessionId, state.api);
+		latestContinuations.delete(latestKey);
+		latestContinuations.set(latestKey, state);
+		while (latestContinuations.size > 128) {
+			const oldest = latestContinuations.keys().next().value;
+			if (oldest !== undefined) latestContinuations.delete(oldest);
+		}
+	};
+	const forgetVerifiedContinuations = (sessionId: string): void => {
+		const prefix = `${sessionId}\0`;
+		for (const key of [...verifiedContinuations.keys()]) {
+			if (key.startsWith(prefix)) verifiedContinuations.delete(key);
+		}
+		for (const key of [...latestContinuations.keys()]) {
+			if (key.startsWith(prefix)) latestContinuations.delete(key);
+		}
+	};
 	// 同一进程启动内已向某会话回报过“已重启”，后续失败重试不再持续误报。
 	const prefixBootSeen = new Map<string, string>();
 	const rememberThreadMirror = (sessionId: string, state: ThreadMirrorState): void => {
@@ -1256,7 +1469,7 @@ export function createModelService(
 			if (recordStandaloneTrace && !request.requestCapture) {
 				const traceStatus = settled.outcome?.status
 					?? ((settled.status ?? 0) >= 400 ? 'failed' : controller.signal.aborted ? 'cancelled' : 'ended');
-				const redact = request.containsLocalEvidence === true || kind === 'knowledge';
+				const redact = request.containsLocalEvidence === true || request.containsMemoryEvidence === true || kind === 'knowledge';
 				void recordStandaloneTrace({
 					at: settled.at, endedAt, providerId: request.providerId, model: request.model, api: model.api,
 					baseUrl: redact ? traceServiceAddress(connection.baseUrl) : connection.baseUrl,
@@ -1358,10 +1571,32 @@ export function createModelService(
 		let pendingWarmingSnapshot = prefixHost ? cacheWarmer.latestSessionEvent(prefixHost.sessionId) : undefined;
 		let pendingPrefix: PreparedPrefixInput | undefined;
 		let pendingLogicalBody: unknown;
+		let pendingLogicalSnapshot: MemoryV2WireSnapshot | undefined;
+		let pendingLogicalBlocks: MemoryV2WireVerificationResult | undefined;
+		let wireVerifiedForSend = false;
+		let latestStreamResponseId: string | undefined;
 		let pendingTransientTail: readonly string[] | undefined;
 		let currentContext: Context | undefined;
 		let currentContinuationDisabled = false;
 		let currentRequestKey: string | undefined;
+		const readCurrentAuthDigest = (): { ok: true; digest?: string } | { ok: false } => {
+			if (!serviceOptions.routeAuthDigest) return { ok: true, digest: undefined };
+			try {
+				return { ok: true, digest: serviceOptions.routeAuthDigest(request.providerId, request.model) };
+			} catch {
+				return { ok: false };
+			}
+		};
+		let cachedStartAuthDigest: ({ ok: true; digest?: string } | { ok: false }) | undefined;
+		const getStartAuthDigest = (): { ok: true; digest?: string } | { ok: false } => {
+			if (cachedStartAuthDigest) return cachedStartAuthDigest;
+			if (warmingEnabledAtStart) {
+				cachedStartAuthDigest = authCheckUnavailable ? { ok: false } : { ok: true, digest: initialAuthDigest };
+				return cachedStartAuthDigest;
+			}
+			cachedStartAuthDigest = readCurrentAuthDigest();
+			return cachedStartAuthDigest;
+		};
 		interface PendingPrefixRecord {
 			send: number; at: number; requestId: string; attempt: number;
 			prepared: PreparedPrefixInput; wire: ReturnType<typeof wireBreakpointEvidence>;
@@ -1515,13 +1750,40 @@ export function createModelService(
 			try { host.onDispatch?.(record.at); } catch { /* 诊断计时回调异常不影响主请求 */ }
 		};
 		const finalizeLatestPrefix = async (outcome: {
-			status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse;
+			status: 'ended' | 'limit' | 'failed' | 'cancelled'; response?: ModelResponse; responseId?: string;
 		}): Promise<void> => {
 			const latest = latestPendingPrefixSend;
 			if (latest >= 0) await finalizePrefixRecord(latest, outcome);
 			for (const [other, record] of [...pendingPrefixRecords]) {
 				if (other === latest || record.completed) continue;
 				await finalizePrefixRecord(other, { status: 'failed' });
+			}
+			// 仅当本次请求启用了记忆 V2（或存在需维护的记忆续接），且真正出网并正常完成、拿到真实服务端响应 ID，才记录为后续合法续接的已验证前缀。
+			if (dispatchedMain && (outcome.status === 'ended' || outcome.status === 'limit')
+				&& request.sessionId && request.memoryV2Wire && pendingLogicalSnapshot && !pendingLogicalSnapshot.continuationDeclared) {
+				const responseId = (outcome.responseId || latestStreamResponseId || '').trim();
+				const memoryReady = wireVerifiedForSend && pendingLogicalBlocks !== undefined;
+				const authState = responseId && memoryReady ? getStartAuthDigest() : undefined;
+				if (responseId && memoryReady && authState?.ok) {
+					rememberVerifiedContinuation({
+						continuationId: responseId,
+						sessionId: request.sessionId,
+						api: model.api,
+						routeKey,
+						expectedBaseHref: expectedBase?.href,
+						authDigest: authState.digest,
+						systemHash: pendingLogicalSnapshot.systemHash,
+						toolsHash: pendingLogicalSnapshot.toolsHash,
+						logicalItemHashes: [...pendingLogicalSnapshot.itemHashes],
+						...(request.memoryV2Wire?.residentPrompt !== undefined && { verifiedResidentPrompt: request.memoryV2Wire.residentPrompt }),
+						...(request.memoryV2Wire?.recallPrompt !== undefined && { verifiedRecallPrompt: request.memoryV2Wire.recallPrompt }),
+						...(request.memoryV2Wire?.taskPrompt !== undefined && { verifiedTaskPrompt: request.memoryV2Wire.taskPrompt }),
+						...(pendingLogicalBlocks?.residentEntryIndex !== undefined && { residentEntryIndex: pendingLogicalBlocks.residentEntryIndex }),
+						...(pendingLogicalBlocks?.recallEntryIndex !== undefined && { recallEntryIndex: pendingLogicalBlocks.recallEntryIndex }),
+						...(pendingLogicalBlocks?.taskEntryIndex !== undefined && { taskEntryIndex: pendingLogicalBlocks.taskEntryIndex }),
+						at: now(),
+					});
+				}
 			}
 		};
 		const recordWire = async (outgoing: Pick<OutgoingRequest, 'address' | 'method' | 'headers' | 'body'>): Promise<TransmissionObserver> => {
@@ -1597,7 +1859,111 @@ export function createModelService(
 				} catch (error) { recordingFailed(error); }
 			};
 		};
-		if (model.api === 'bedrock-converse-stream') confirmation.observeBedrock = recordWire;
+		const buildContinuationProof = (body: unknown): MemoryV2ContinuationProof | undefined => {
+			if (!request.memoryV2Wire || !request.sessionId) return undefined;
+			const wireSnapshot = inspectMemoryV2WireBody(body, model.api);
+			if (!wireSnapshot || !wireSnapshot.continuationDeclared || !wireSnapshot.continuationId) return undefined;
+			const history = verifiedContinuations.get(continuationStoreKey(request.sessionId, model.api, wireSnapshot.continuationId));
+			if (!history) return undefined;
+			if (history.sessionId !== request.sessionId || history.api.toLowerCase() !== model.api.toLowerCase()
+				|| history.routeKey !== routeKey || history.expectedBaseHref !== expectedBase?.href) {
+				return undefined;
+			}
+			const liveAuth = readCurrentAuthDigest();
+			if (!liveAuth.ok || history.authDigest !== liveAuth.digest) return undefined;
+			if (!pendingLogicalSnapshot || pendingLogicalSnapshot.continuationDeclared || !pendingLogicalBlocks) return undefined;
+			if (pendingLogicalSnapshot.systemHash !== history.systemHash
+				|| pendingLogicalSnapshot.toolsHash !== history.toolsHash) return undefined;
+			const prevLen = history.logicalItemHashes.length;
+			const curLen = pendingLogicalSnapshot.itemHashes.length;
+			const suffixLen = wireSnapshot.itemHashes.length;
+			const cut = curLen - suffixLen;
+			// 续接必须严格接在已确认历史输入 + 至少一条服务端输出之后，且前缀与后缀均逐项对齐。
+			if (suffixLen <= 0 || cut <= prevLen || curLen <= prevLen) return undefined;
+			for (let index = 0; index < prevLen; index++) {
+				if (pendingLogicalSnapshot.itemHashes[index] !== history.logicalItemHashes[index]) return undefined;
+			}
+			if (model.api.toLowerCase() === 'anthropic-messages' && cut !== prevLen + 1) return undefined;
+			for (let index = prevLen; index < cut; index++) {
+				const replyEntry = pendingLogicalSnapshot.entries[index];
+				if (!replyEntry || !isMemoryV2ServerReplyEntry(replyEntry, model.api)) return undefined;
+			}
+			for (let index = 0; index < suffixLen; index++) {
+				if (wireSnapshot.itemHashes[index] !== pendingLogicalSnapshot.itemHashes[cut + index]) return undefined;
+			}
+			// 若历史已确认前缀中曾包含常驻/动态记忆，当前授权发生变化或已被移除时绝不允许复用远端前缀。
+			const expected = request.memoryV2Wire;
+			if (history.verifiedResidentPrompt !== undefined && history.verifiedResidentPrompt !== expected.residentPrompt) {
+				return undefined;
+			}
+			if (history.verifiedRecallPrompt !== undefined && history.verifiedRecallPrompt !== expected.recallPrompt) {
+				return undefined;
+			}
+			const residentInPrefix = expected.residentPrompt !== undefined
+				&& pendingLogicalBlocks.residentEntryIndex !== undefined
+				&& pendingLogicalBlocks.residentEntryIndex < prevLen
+				&& history.residentEntryIndex === pendingLogicalBlocks.residentEntryIndex
+				&& history.verifiedResidentPrompt === expected.residentPrompt;
+			const taskInPrefix = expected.taskPrompt !== undefined
+				&& pendingLogicalBlocks.taskEntryIndex !== undefined
+				&& pendingLogicalBlocks.taskEntryIndex < prevLen
+				&& history.taskEntryIndex === pendingLogicalBlocks.taskEntryIndex
+				&& history.verifiedTaskPrompt === expected.taskPrompt;
+			const recallInPrefix = expected.recallPrompt !== undefined
+				&& pendingLogicalBlocks.recallEntryIndex !== undefined
+				&& pendingLogicalBlocks.recallEntryIndex < prevLen
+				&& history.recallEntryIndex === pendingLogicalBlocks.recallEntryIndex
+				&& history.verifiedRecallPrompt === expected.recallPrompt;
+			return {
+				continuationId: wireSnapshot.continuationId,
+				...(history.verifiedResidentPrompt !== undefined && { verifiedResidentPrompt: history.verifiedResidentPrompt }),
+				...(history.verifiedTaskPrompt !== undefined && { verifiedTaskPrompt: history.verifiedTaskPrompt }),
+				...(history.verifiedRecallPrompt !== undefined && { verifiedRecallPrompt: history.verifiedRecallPrompt }),
+				residentInPrefix,
+				taskInPrefix,
+				recallInPrefix,
+			};
+		};
+		const verifyWireBody = (body: unknown): void => {
+			if (!request.memoryV2Wire) {
+				// 即使本轮关闭了记忆，也不能通过远端续接沿用曾包含记忆的历史服务端前缀。
+				if (request.sessionId) {
+					const wireSnap = inspectMemoryV2WireBody(body, model.api);
+					if (wireSnap?.continuationDeclared && wireSnap.continuationId) {
+						const history = verifiedContinuations.get(continuationStoreKey(request.sessionId, model.api, wireSnap.continuationId));
+						if (history && (history.verifiedResidentPrompt !== undefined || history.verifiedRecallPrompt !== undefined)) {
+							recordingFailed(new Error('记忆 V2 最终传输的远端续接前缀仍残留已停用或撤权的记忆。'));
+						}
+					}
+				}
+				return;
+			}
+			try {
+				const proof = buildContinuationProof(body);
+				verifyMemoryV2WirePayload(request.memoryV2Wire, body, model.api, proof);
+				wireVerifiedForSend = true;
+			} catch (error) {
+				wireVerifiedForSend = false;
+				recordingFailed(error);
+			}
+		};
+		const checkWire = async (address: string, body: unknown) => {
+			if (!request.authorizeWire) return;
+			const bytes = typeof body === 'string' ? Buffer.byteLength(body, 'utf8')
+				: body instanceof ArrayBuffer || ArrayBuffer.isView(body) ? body.byteLength : undefined;
+			try {
+				controller.signal.throwIfAborted();
+				if (bytes === undefined) throw new Error('无法核对后台请求的最终发送体。');
+				await request.authorizeWire(address, bytes);
+			} catch (error) { recordingFailed(error); }
+		};
+		const observeWire: typeof recordWire = async (outgoing) => {
+			verifyWireBody(outgoing.body);
+			const observe = await recordWire(outgoing);
+			await checkWire(outgoing.address, outgoing.body);
+			return observe;
+		};
+		if (model.api === 'bedrock-converse-stream') confirmation.observeBedrock = observeWire;
 		const confirmedFetch: typeof fetch = async (input, init) => {
 			const url = new URL(input instanceof Request ? input.url : input);
 			// Anthropic 的凭据交换也用同一个 fetch，聊天请求固定走 messages。
@@ -1605,13 +1971,18 @@ export function createModelService(
 				return scopedFetch(input, init);
 			}
 			if (transport.fetch === nodeFetch) {
-				return modelNodeFetch(input, { ...init, diagnosticOwner: request.diagnosticOwner }, confirmation, recordWire);
+				return modelNodeFetch(input, { ...init, diagnosticOwner: request.diagnosticOwner }, confirmation, observeWire);
 			}
 			await confirmModelRequest(url, confirmation);
+			const outgoing = await outgoingOf(input, init);
+			// 最终传输前核对转换后的实际载荷；不一致即中止，不进入记录或网络。
+			verifyWireBody(outgoing.body);
 			const observe = await recordWire(capture || prefixHost
-				? { address: url.toString(), ...await outgoingOf(input, init) }
+				? { address: url.toString(), ...outgoing }
 				: { address: url.toString(), method: 'POST', headers: {} });
 			if (controller.signal.aborted) await observe?.({ phase: 'cancelled' });
+			controller.signal.throwIfAborted();
+			await checkWire(url.toString(), outgoing.body);
 			controller.signal.throwIfAborted();
 			const sending = scopedFetch(input, init);
 			void sending.catch(() => {});
@@ -1641,15 +2012,16 @@ export function createModelService(
 			let final = outgoing ?? payload;
 			if (anthropicDeferredToolSearch) final = applyAnthropicDeferredToolSearch(final, deferredToolCandidates);
 			// 在稳定内容边界补滚动缓存断点：尾部临时提示上的断点移到它们之前（仅 Anthropic、未达 4 断点上限时生效）。
-			let transientEnd = request.messages.length;
-			while (transientEnd > 0 && request.messages[transientEnd - 1]!.transient) transientEnd--;
-			const transientTail = transientEnd < request.messages.length
-				? request.messages.slice(transientEnd).map((message) => promptText(message)) : undefined;
+			const reverseNonTransient = [...request.messages].reverse().findIndex(message => !message.transient);
+			const transientCount = reverseNonTransient === -1 ? request.messages.length : reverseNonTransient;
+			const transientStart = request.messages.length - transientCount;
+			const transientIndices = transientCount > 0
+				? Array.from({ length: transientCount }, (_, index) => transientStart + index) : [];
+			const transientTail = transientIndices.length
+				? request.messages.slice(transientStart).map((message) => promptText(message)) : undefined;
 			pendingTransientTail = transientTail;
-			const residentMessage = activeModel.api === 'anthropic-messages'
-				? request.messages.find((message) => message.role === 'user' && message.residentMemory === true) : undefined;
-			const residentMemoryMessage = residentMessage
-				? findAnthropicMessageByText(final, 'user', promptText(residentMessage)) : undefined;
+			const residentMemoryMessage = activeModel.api === 'anthropic-messages'
+				? locateAnthropicResidentMessage(request, final) : undefined;
 			const previousBaseline = prefixHost?.previousBaseline;
 			const preview = (previousBaseline && previousBaseline.route === routeKey)
 				|| (activeModel.api === 'anthropic-messages' && request.sessionId && threadMirrors.has(request.sessionId))
@@ -1684,6 +2056,7 @@ export function createModelService(
 			}
 			final = addRollingCacheBreakpoint(final, activeModel.api, {
 				...(transientTail ? { transientTail } : {}),
+				...(transientIndices.length && { transientTailIndices: transientIndices }),
 				...(previousBreakpoints.length ? { previous: previousBreakpoints } : {}),
 				...(residentMemoryMessage !== undefined && { residentMemoryMessage }),
 				...(threadContinue && { threadContinue }),
@@ -1710,6 +2083,24 @@ export function createModelService(
 					});
 					pendingLogicalBody = final;
 				}
+				if (request.sessionId || request.memoryV2Wire) {
+					const snap = inspectMemoryV2WireBody(final, activeModel.api);
+					if (snap && !snap.continuationDeclared) {
+						pendingLogicalSnapshot = snap;
+						if (request.memoryV2Wire) {
+							try {
+								pendingLogicalBlocks = verifyMemoryV2WirePayload(request.memoryV2Wire, final, activeModel.api);
+							} catch {
+								pendingLogicalBlocks = undefined;
+							}
+						} else {
+							pendingLogicalBlocks = undefined;
+						}
+					} else {
+						pendingLogicalSnapshot = undefined;
+						pendingLogicalBlocks = undefined;
+					}
+				}
 				return shaped;
 			},
 			onResponse: (response) => {
@@ -1724,6 +2115,15 @@ export function createModelService(
 			timeoutMs: 2_147_483_647,
 			transport: 'sse',
 			onProviderStreamEvent: (event) => {
+				if (event && typeof event === 'object') {
+					const record = event as { type?: unknown; message?: { id?: unknown }; response?: { id?: unknown } };
+					if (record.type === 'message_start' && typeof record.message?.id === 'string' && record.message.id) {
+						latestStreamResponseId = record.message.id;
+					} else if ((record.type === 'response.created' || record.type === 'response.completed')
+						&& typeof record.response?.id === 'string' && record.response.id) {
+						latestStreamResponseId = record.response.id;
+					}
+				}
 				if (!closed && !controller.signal.aborted && reportedUsage.observe(event)) void publishCurrentUsage();
 			},
 			// Bedrock 通过 AWS 客户端发送，签名请求在该客户端的中间件中确认。
@@ -1777,14 +2177,30 @@ export function createModelService(
 			};
 			const start = (images?: Map<number, ImageContent[]>) => {
 				controller.signal.throwIfAborted();
-				const context = toContext(input, features.tools, images);
+				const context = toContext(input, features.tools, images, model.api);
 				request.onContextComposition?.(contextComposition(request, context, Boolean(video || pdf || file)));
 				bindRequestConfirmation(confirmation);
 				currentContext = context;
 				currentContinuationDisabled = false;
 				currentRequestKey = createHash('sha256').update(JSON.stringify([model.provider, model.baseUrl ?? '', model.id, context.systemPrompt ?? '',
 					context.tools, options.reasoning ?? null, options.toolChoice ?? null, options.cacheRetention ?? null, schema ?? null])).digest('hex').slice(0, 32);
-				if (options.disableContinuation !== true && shouldDisableContinuation(context)) {
+				const shouldDisableUnverifiedMemoryContinuation = (): boolean => {
+					if (!request.sessionId) return false;
+					const latest = latestContinuations.get(latestContinuationKey(request.sessionId, model.api));
+					if (!request.memoryV2Wire) {
+						// 本轮记忆已关闭或无权限时，不得沿用曾携带记忆的远端线程，改走完整请求。
+						return Boolean(latest && (latest.verifiedResidentPrompt !== undefined || latest.verifiedRecallPrompt !== undefined));
+					}
+					// 无法核实既有远端续接前缀（例如常驻记忆变更/停用、路由或凭据变化）时主动退回经验证的完整请求。
+					if (!latest) return model.api === 'anthropic-messages' && threadMirrors.has(request.sessionId);
+					if (latest.routeKey !== routeKey || latest.expectedBaseHref !== expectedBase?.href) return true;
+					const authState = getStartAuthDigest();
+					if (!authState.ok || latest.authDigest !== authState.digest) return true;
+					if (latest.verifiedResidentPrompt !== undefined && latest.verifiedResidentPrompt !== request.memoryV2Wire.residentPrompt) return true;
+					if (latest.verifiedRecallPrompt !== undefined && latest.verifiedRecallPrompt !== request.memoryV2Wire.recallPrompt) return true;
+					return false;
+				};
+				if (options.disableContinuation !== true && (shouldDisableContinuation(context) || shouldDisableUnverifiedMemoryContinuation())) {
 					options.disableContinuation = true;
 					currentContinuationDisabled = true;
 				}
@@ -1818,7 +2234,8 @@ export function createModelService(
 							isDispatched: () => dispatchedMain,
 							dispatchedAt: () => mainDispatchedAt,
 							recordEvent: recordWarmEvent,
-							revalidate: async (outgoingAddress?: string): Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> => {
+							...(request.memoryV2Wire ? { memoryV2Wire: request.memoryV2Wire, memoryV2Protocol: model.api } : {}),
+							revalidate: async (outgoingAddress?: string, search?: string): Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> => {
 								if (authCheckUnavailable) return { ok: false, reason: 'permission-invalid' };
 								if (serviceOptions.promptCache?.()?.warming !== true) return { ok: false, reason: 'disabled' };
 								const currentRetention = serviceOptions.promptCache?.()?.retention ?? 'short';
@@ -1856,7 +2273,7 @@ export function createModelService(
 								}
 								if (request.revalidateForWarming) {
 									try {
-										const allowed = await request.revalidateForWarming(outgoingAddress ?? connection.baseUrl);
+										const allowed = await request.revalidateForWarming(outgoingAddress ?? connection.baseUrl, search);
 										if (!allowed) return { ok: false, reason: 'permission-invalid' };
 									} catch {
 										return { ok: false, reason: 'permission-invalid' };
@@ -1887,7 +2304,8 @@ export function createModelService(
 			const source = vision && request.images ? request.images.load(controller.signal, onImage).then(start) : start();
 			return new PiModelStream(source, controller, cleanup, reportedUsage, confirmation, Boolean(schema), Boolean(pdf), publishUsage,
 				outcome => { if (usageSend) usageSend.outcome = outcome; },
-				outcome => finalizeLatestPrefix(outcome));
+				outcome => finalizeLatestPrefix(outcome),
+				request.containsLocalEvidence === true || request.containsMemoryEvidence === true);
 		} catch (error) {
 			cleanup();
 			throw error;
@@ -2269,11 +2687,14 @@ export function createModelService(
 		resetPrefixSession: (sessionId) => {
 			prefixTracker.reset(sessionId);
 			threadMirrors.delete(sessionId);
+			forgetVerifiedContinuations(sessionId);
 			cacheWarmer.forgetSession(sessionId);
 		},
 		dispose: () => {
 			cacheWarmer.dispose();
 			prefixTracker.clear();
+			verifiedContinuations.clear();
+			latestContinuations.clear();
 		},
 		send(request, onUsage) {
 			const streaming = stream(request, onUsage);

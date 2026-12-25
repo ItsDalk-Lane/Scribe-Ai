@@ -46,8 +46,8 @@ void test('声明同时约束准备与渲染，默认值不改写输入，审批
 			};
 		},
 		render(output, received, input) {
-			assert.deepEqual(Object.keys(received), ['toolName']);
-			assert.equal(received.toolName, ctx.toolName);
+			assert.deepEqual(received, ctx.batchEntry
+				? { toolName: ctx.toolName, batchEntry: true } : { toolName: ctx.toolName });
 			// @ts-expect-error 渲染不依赖运行时权限和服务。
 			assert.equal(received.permissions, undefined);
 			assert.equal(input.mode, 'fast');
@@ -81,6 +81,8 @@ void test('声明同时约束准备与渲染，默认值不改写输入，审批
 	assert.deepEqual(prepared.resourceKeys, ['file:key']);
 	assert.equal(prepared.run(), '{"next":null,"count":10}');
 	assert.equal(prepared.run('edited'), '{"next":"edited","count":10}');
+	ctx.batchEntry = { textVerified: true };
+	assert.equal((await tool.prepare(args, ctx)).run(), '{"next":null,"count":10}');
 	assert.deepEqual(args, { mode: 'fast', cursor: null });
 });
 

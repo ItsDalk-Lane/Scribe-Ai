@@ -1,0 +1,60 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix3Import.test.ts
+✔ S5-FIX3-I01 旧决定和写有测试通过的经验缺少来源时均保持待核 (29.470208ms)
+ℹ {"imported":2,"states":["pending","pending"]}
+✔ S5-FIX3-I02 其他身份旧主题只计数量及跳过原因 (6.801125ms)
+✔ S5-FIX3-I03 未确认及已确认的预览都不留标题、摘要、条件或正文，清除后仍不可恢复 (13.267833ms)
+ℹ {"previews":2,"retained":0}
+✔ S5-FIX3-I04 只改证据版本、正文不变也应使旧预览失效 (8.847291ms)
+✔ S5-FIX3-I05 嵌套根事务变化按完整目录重核且不能半批导入 (9.998042ms)
+✔ S5-FIX3-I06 已核验的其他工作区也不能替换首次确认的目标 (9.15275ms)
+✔ S5-FIX3-I07 第二批撤销产生第三版，下次导入产生第四版，保留历史及来源关联 (15.716667ms)
+ℹ {"restored":3,"versions":[1,2,3,4],"sources":[1,2,3,4]}
+✔ S5-FIX3-I08 并发确认同一预览只有一次成功且不产生重复批次 (8.547ms)
+✖ S5-FIX3-I09 同一旧身份在两个目录中内容矛盾时不自动覆盖 (9.530166ms)
+✖ S5-FIX3-I10 已停用旧项遇到未完成事务仍不能导入 (7.542375ms)
+✔ S5-FIX3-I11 导入第二项失败时不留半批，恢复后同一预览能重新确认 (11.141209ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 9
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 194.412041
+
+✖ failing tests:
+
+test at .tmp-s5-events.4o0yRK/scribe-memv2-s3-tests-sMUsq8/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39570:35
+✖ S5-FIX3-I09 同一旧身份在两个目录中内容矛盾时不自动覆盖 (9.530166ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-sMUsq8/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39577:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.4o0yRK/scribe-memv2-s3-tests-sMUsq8/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39580:35
+✖ S5-FIX3-I10 已停用旧项遇到未完成事务仍不能导入 (7.542375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'pending'
+  - 'disabled'
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-sMUsq8/orchestration/memoryV2/tests/s5Fix3Import.test.cjs:39585:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'pending',
+    expected: 'disabled',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+exit 1

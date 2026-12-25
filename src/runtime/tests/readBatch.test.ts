@@ -6,7 +6,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createToolLayer, createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
-import { readTools } from '../../tools/readTools';
+import { readTool, readTools } from '../../tools/readTools';
 import { writeTools } from '../../tools/writeTools';
 import { createConversationStore } from '../../orchestration/storage/conversationStore';
 import { canResumeRun } from '../../orchestration/runResume';
@@ -14,7 +14,7 @@ import { createRunContext } from '../../orchestration/runContext';
 import { createTask } from '../../orchestration/taskManager';
 import { createRunState } from '../runState';
 import { createToolCoordinator } from '../toolCoordinator';
-import type { Message, ModelRequest, ToolCall } from '../../types';
+import type { Message, ModelRequest, ToolCall, ToolDefinition } from '../../types';
 import { emptyModelResponse, fakeStream, fixture, sessionsFor } from './agentFixture';
 
 function read(path: string, id = path): ToolCall {
@@ -81,7 +81,17 @@ void test('independent note reads reach the next request and the saved conversat
 	assert.ok(activity.finishes.indexOf('1.md') < activity.finishes.indexOf('0.md'));
 	assert.deepEqual(paired(requests[1]!.messages), calls.map(({ id }) => [id, false, false]));
 	assert.deepEqual(paired(result.messages).slice(-2), [[writes[0]!.id, true, false], [writes[1]!.id, false, false]]);
-	assert.deepEqual(paired((await sessions.openConversation(conversationId))!.runs[0]!.state.messages), paired(result.messages));
+	const saved = (await sessions.openConversation(conversationId))!.runs[0]!.state.messages;
+	assert.deepEqual(paired(saved), paired(result.messages));
+	const timings = (messages: Message[]) => messages.filter(message => message.role === 'tool' && message.toolName === 'Read')
+		.map(({ toolDurationMs, toolActiveMs }) => ({ toolDurationMs, toolActiveMs }));
+	const reads = timings(saved);
+	assert.deepEqual(reads, timings(result.messages));
+	assert.equal(reads.length, calls.length);
+	assert.equal(reads[0]!.toolActiveMs, reads[0]!.toolDurationMs);
+	assert.ok(reads.every(({ toolDurationMs, toolActiveMs }) => toolActiveMs !== undefined && toolDurationMs !== undefined
+		&& toolActiveMs >= 0 && toolActiveMs <= toolDurationMs));
+	assert.ok(reads.some(({ toolDurationMs, toolActiveMs }) => toolActiveMs! < toolDurationMs!));
 	assert.equal(await readFile(join(cwd, '0.md'), 'utf8'), '0.md\n第二行');
 	assert.equal(await readFile(join(cwd, '1.md'), 'utf8'), '新正文');
 	assert.ok(busyTransitions.includes(true) && busyTransitions.includes(false));
@@ -150,10 +160,16 @@ void test('an interrupted parallel read batch can reopen with each id paired onc
 	pause = undefined;
 	const retry = files.map((path) => read(path, 'retry-' + path));
 	let round = 0;
-	const reopened = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('核对', round++ === 0 ? retry : [])) }, [readTools]);
+	const origins: unknown[] = [];
+	const resumedRead: ToolDefinition = { ...readTool, prepare(input, ctx) {
+		origins.push(ctx.callOrigin);
+		return readTool.prepare(input, ctx);
+	} };
+	const reopened = sessionsFor(app, { stream: () => fakeStream(emptyModelResponse('核对', round++ === 0 ? retry : [])) }, [() => [resumedRead]]);
 	const result = await reopened.resume(conversationId, handle.taskId).result;
 	assert.equal(result.status, 'done', result.error);
 	assert.equal(activity.peak, 1);
+	assert.deepEqual(origins, retry.map(() => 'model'));
 	assert.deepEqual(paired(result.messages), [...calls.map(({ id }) => [id, true, true]), ...retry.map(({ id }) => [id, false, false])]);
 });
 

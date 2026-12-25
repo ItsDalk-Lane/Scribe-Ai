@@ -149,7 +149,7 @@ void test('记忆中心：真实存储 CRUD、压缩会话原话回查、软删/
 	dispatchInDom(() => fireEvent.click(view.getByRole('tab', { name: 'Chat originals' })));
 	await waitFor(() => assert.match(container.textContent ?? '', /Read-only across: \/其他工作区/u));
 	assert.equal(within(container).queryByRole('button', { name: /Distill from old chats/u }), null);
-	assert.match(container.textContent ?? '', /View, exclude, restore or delete memories by chat or message/u);
+	assert.match(container.textContent ?? '', /Browse locally and manage exclusions/u);
 });
 
 void test('记忆中心整理与技能建议：展示证据和差异，确认后进入技能审核回调，确认前不写入', async (t) => {

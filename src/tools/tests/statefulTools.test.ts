@@ -40,7 +40,7 @@ void test('状态型工具的英文声明不暴露兼容字段，只有原有只
 		}
 	}
 	assert.deepEqual(tools.filter(parallelAllowed).map(t => t.name).sort(),
-		['ListConversations', 'ReadConversation', 'SearchChatHistory', 'SearchLocal', 'SearchMemory', 'TaskList']);
+		['ListConversations', 'ReadConversation', 'SearchChatHistory', 'SearchMemory', 'TaskList']);
 	assert.deepEqual(tools.filter(t => t.destructive).map(t => t.name), ['DeleteConversation']);
 	for (const [name, keys] of [['DeleteConversation', ['conversation_ids']], ['SubmitPlan', ['title', 'body', 'criteria', 'decisions']]] as const) {
 		const schema = registry.find(name)!.inputSchema;

@@ -92,6 +92,11 @@ if (prod) {
 		Object.entries(inputs).some(([path, { bytesInOutput }]) => path.startsWith('dev/') && bytesInOutput > 0))) {
 		throw new Error('Development UI gallery included in the release bundle.');
 	}
+	// 验证生产包实际保留的字节。旧解析、路径、排除配置、来源核对和历史读取仍属兼容依赖。
+	const retiredMemory = /^src\/(?:orchestration\/memory\/(?:consolidation\w*|drive|index|journal|render|retrospective\w*|runtime|search|store|vector|writes)|interaction\/memory\/(?:MemoryCenter|MemorySettingsPanel))\.tsx?$/u;
+	const retained = Object.values(result.metafile.outputs).flatMap(({ inputs }) => Object.entries(inputs)
+		.filter(([path, { bytesInOutput }]) => bytesInOutput && retiredMemory.test(path)).map(([path]) => path));
+	if (retained.length) throw new Error('Retired memory modules in production bundle: ' + retained.join(', '));
 	await writeFile(bundle.path, bundle.contents);
 } else {
 	const context = await esbuild.context(options);

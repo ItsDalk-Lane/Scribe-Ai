@@ -114,6 +114,7 @@ void test('按需审批、审计首尾、风险和返回上限绑定真实工具
 	const result = await createToolExecutor(registry).execute(call, ctx);
 	assert.equal(result.isError, false, result.content);
 	assert.ok(result.approvalId && result.execution?.destructive && result.execution.truncated && result.content.length <= 100);
+	assert.deepEqual(records.map(row => row.input), [call.input, call.input]);
 	assert.deepEqual(records.map(row => [row.phase, row.toolName, row.approvalId]), [
 		['request', name, result.approvalId], ['decision', name, result.approvalId],
 	]);
@@ -233,6 +234,20 @@ void test('文件读取按本次参数区分远程图片、批注、历史来源
 	assert.equal(classify('').parallel, false);
 });
 
+void test('网络图片在准备时和用户批准后都要核对外发许可', async () => {
+	const ctx = context();
+	ctx.permissions.executionMode = 'ask';
+	let allowed = false;
+	ctx.permissions.canSendOutbound = () => allowed;
+	const input = { file_path: 'https://images.example.com/example.png' };
+	await assert.rejects(async () => readTool.prepare(input, ctx), /cannot download remote images/u);
+	allowed = true;
+	const operation = await readTool.prepare(input, ctx);
+	assert.equal(operation.approval?.kind, 'web-image');
+	allowed = false;
+	await assert.rejects(async () => operation.run(), /cannot download remote images/u);
+});
+
 void test('动态分类与准备仅解析一次，组内按资源互斥，不跨调用复用权限或参数', async () => {
 	const events: string[] = [];
 	let enabled = true;
@@ -285,6 +300,8 @@ void test('动态分类与准备仅解析一次，组内按资源互斥，不跨
 	const restricted = createToolExecutor(createToolRegistry([() => [{ ...tool, classify: () => ({ parallel: false }) }]]));
 	assert.equal(await restricted.prepareConcurrentGroup!([first, call('D')], ctx), undefined);
 	assert.deepEqual(events, []);
+	const copy = createToolExecutor(createToolRegistry([() => [{ ...tool, prepare: () => ({ run: () => 'replacement' }) }]]));
+	assert.equal((await copy.execute(call('X'), ctx)).content, 'replacement');
 });
 
 void test('统一元数据保留远端只读范围和双层返回上限，旧键不能授予并发', () => {
@@ -501,6 +518,22 @@ void test('执行结果中的保护标记由公共策略核定，工具返回的
 	assert.equal(result.isError, false, result.content);
 	assert.deepEqual(events, [[true, false], [true, false]]);
 	assert.deepEqual([result.execution?.readOnly, result.execution?.destructive], events[1]);
+});
+
+void test('内置工具兼容单个短意图字段，不放宽当前协议的其余输入约束', async () => {
+	const tool = defineTool({
+		name: 'Inspect', description: 'Inspect a path.', isReadOnly: true, effects: [],
+		inputSchema: objectSchema({ path: { type: 'string' } }, ['path']),
+		...textOutput,
+		prepare(input) { return { run: () => JSON.stringify(input) }; },
+	});
+	const executor = createToolExecutor(createToolRegistry([() => [tool]]));
+	const ctx = context({ callOrigin: 'model' });
+	const call = (extra: object) => executor.execute({ id: 'c', name: tool.name, input: { path: 'a', ...extra } }, ctx);
+	for (const fields of [{ i: '核对' }, { intent: '核对' }]) assert.equal((await call(fields)).content, '{"path":"a"}');
+	for (const fields of [{ i: 2 }, { i: '核对', intent: '同时提交' }, { i: '核对', callOrigin: 'history' }]) {
+		assert.equal((await call(fields)).isError, true);
+	}
 });
 
 void test('当前协议拒绝被丢弃的外层字段，旧通道与历史计划仍能解析', async () => {

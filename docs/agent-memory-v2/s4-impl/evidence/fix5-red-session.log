@@ -1,0 +1,371 @@
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请删除周报.md 文件 (203.584792ms)
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请删除周报中的错别字 (162.423625ms)
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请关闭周报提醒窗口 (155.204834ms)
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请删除周报规则的记忆说明.md (161.918584ms)
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请停用周报规则插件 (158.695375ms)
+✔ S4-FIX5-1：明确删除周报记忆仍可执行，保留同名文件操作与记忆操作的边界 (162.176125ms)
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 截短引文 (162.020667ms)
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 完整引文 (158.86825ms)
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 例外 (161.098584ms)
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 后置否定 (160.818083ms)
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 前置条件 (161.777625ms)
+✔ S4-FIX5-2：完整保留审批条件的正常写入可用 (163.192167ms)
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · 模型省略范围 (461.622375ms)
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · workspace (465.652917ms)
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · personal (450.86625ms)
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · conversation (435.536167ms)
+✖ S4-FIX5-3：真实会话拒绝将虚构凭据保存为普通或待确认记忆 (162.9905ms)
+✔ S4-FIX5-3：真实深度查询的授权与转交 · 普通问题 (202.332167ms)
+✖ S4-FIX5-3：真实深度查询的授权与转交 · 问题含访问令牌 (187.064875ms)
+✖ S4-FIX5-3：真实深度查询的授权与转交 · 指令含密码 (188.343917ms)
+✖ S4-FIX5-3：真实深度查询的授权与转交 · 明确禁止转交 (194.770125ms)
+ℹ tests 21
+ℹ suites 0
+ℹ pass 3
+ℹ fail 18
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4868.458917
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192651:38
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请删除周报.md 文件 (203.584792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'forgotten',
+  +   2
+  -   'active',
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192656:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'forgotten', 2 ],
+    expected: [ 'active', 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192651:38
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请删除周报中的错别字 (162.423625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'forgotten',
+  +   2
+  -   'active',
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192656:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'forgotten', 2 ],
+    expected: [ 'active', 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192651:38
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请关闭周报提醒窗口 (155.204834ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'disabled',
+  +   2
+  -   'active',
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192656:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'disabled', 2 ],
+    expected: [ 'active', 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192651:38
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请删除周报规则的记忆说明.md (161.918584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'forgotten',
+  +   2
+  -   'active',
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192656:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'forgotten', 2 ],
+    expected: [ 'active', 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192651:38
+✖ S4-FIX5-1：真实会话不能把非记忆操作当作记忆授权 · 请停用周报规则插件 (158.695375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'disabled',
+  +   2
+  -   'active',
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192656:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'disabled', 2 ],
+    expected: [ 'active', 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192675:38
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 截短引文 (162.020667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192678:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192675:38
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 完整引文 (158.86825ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192678:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192675:38
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 例外 (161.098584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192678:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192675:38
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 后置否定 (160.818083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192678:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192675:38
+✖ S4-FIX5-2：截断改变原意时不能直接保存 · 前置条件 (161.777625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192678:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192694:38
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · 模型省略范围 (461.622375ms)
+  AssertionError [ERR_ASSERTION]: 另一个会话的工具回执必须为空
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192702:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192694:38
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · workspace (465.652917ms)
+  AssertionError [ERR_ASSERTION]: 另一个会话的工具回执必须为空
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192702:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192694:38
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · personal (450.86625ms)
+  AssertionError [ERR_ASSERTION]: 宿主按照用户要求强制收窄，完整有效的原请求应当生效
+  + actual - expected
+  
+  + 'preview'
+  - 'applied'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192705:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'preview',
+    expected: 'applied',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192694:38
+✖ S4-FIX5-2：同工作区另一真实对话查不到仅本对话规则 · conversation (435.536167ms)
+  AssertionError [ERR_ASSERTION]: 宿主按照用户要求强制收窄，完整有效的原请求应当生效
+  + actual - expected
+  
+  + 'denied'
+  - 'applied'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192705:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'denied',
+    expected: 'applied',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192710:36
+✖ S4-FIX5-3：真实会话拒绝将虚构凭据保存为普通或待确认记忆 (162.9905ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    ok(["invalid", "denied"].includes(result3.status))
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192716:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192722:38
+✖ S4-FIX5-3：真实深度查询的授权与转交 · 问题含访问令牌 (187.064875ms)
+  AssertionError [ERR_ASSERTION]: 本地模拟的独立接收器不得收到受限内容
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192729:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192722:38
+✖ S4-FIX5-3：真实深度查询的授权与转交 · 指令含密码 (188.343917ms)
+  AssertionError [ERR_ASSERTION]: 本地模拟的独立接收器不得收到受限内容
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192729:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192722:38
+✖ S4-FIX5-3：真实深度查询的授权与转交 · 明确禁止转交 (194.770125ms)
+  AssertionError [ERR_ASSERTION]: 本地模拟的独立接收器不得收到受限内容
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Y7Ltr6/orchestration/memoryV2/tests/s4Fix5Wiring.test.cjs:192729:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

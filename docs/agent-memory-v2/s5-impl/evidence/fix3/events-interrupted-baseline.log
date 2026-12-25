@@ -1,0 +1,108 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix3Events.test.ts
+✖ S5-FIX3-E01 冷库：授权后重新构造服务、数据库尚未打开，会话写完通知前进程结束，重启仍须处理一次 (91.532625ms)
+ℹ S5-FIX3-E01 冷库中断: {"recovered":0,"events":0,"consumed":0,"calls":0,"records":0}
+✖ S5-FIX3-E02 热库：数据库已打开，会话写完通知前进程结束，重启恢复一次通过 (81.949459ms)
+ℹ S5-FIX3-E02 热库中断: {"calls":0,"records":0}
+✖ S5-FIX3-E03 正常登记后进程结束：重启恢复只处理一次，不重复提取 (81.048542ms)
+ℹ S5-FIX3-E03 正常登记中断: {"calls":0,"records":0}
+✖ S5-FIX3-E04 已登记完成意图、会话尚未写完时另一轮恢复先读取：不得提前消费，真正完成后仍须处理 (20.063375ms)
+ℹ S5-FIX3-E04 提前消费: {"records":0,"pendingEvents":0,"dispatches":0}
+✖ S5-FIX3-E05 长请求期间追加任务与临时读取故障：恢复后仍只处理一次 (55.724292ms)
+ℹ S5-FIX3-E05 追加任务: {"records":1,"dispatches":2}
+ℹ tests 5
+ℹ suites 0
+ℹ pass 0
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 404.032667
+
+✖ failing tests:
+
+test at .tmp-s5-events.mfch6r/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48753:37
+✖ S5-FIX3-E01 冷库：授权后重新构造服务、数据库尚未打开，会话写完通知前进程结束，重启仍须处理一次 (91.532625ms)
+  AssertionError [ERR_ASSERTION]: 冷库中断后完成事件零条，任务永久丢失
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48783:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.mfch6r/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48787:37
+✖ S5-FIX3-E02 热库：数据库已打开，会话写完通知前进程结束，重启恢复一次通过 (81.949459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48813:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.mfch6r/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48816:37
+✖ S5-FIX3-E03 正常登记后进程结束：重启恢复只处理一次，不重复提取 (81.048542ms)
+  AssertionError [ERR_ASSERTION]: 重启后重复提取
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48844:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.mfch6r/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48847:37
+✖ S5-FIX3-E04 已登记完成意图、会话尚未写完时另一轮恢复先读取：不得提前消费，真正完成后仍须处理 (20.063375ms)
+  AssertionError [ERR_ASSERTION]: 未完成任务被提前消费后真正完成仍无待办
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48912:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .tmp-s5-events.mfch6r/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48915:37
+✖ S5-FIX3-E05 长请求期间追加任务与临时读取故障：恢复后仍只处理一次 (55.724292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 2
+  
+      at TestContext.<anonymous> (<TEMP>/scribe-memv2-s3-tests-at4eic/orchestration/memoryV2/tests/s5Fix3Events.test.cjs:48932:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+exit 1

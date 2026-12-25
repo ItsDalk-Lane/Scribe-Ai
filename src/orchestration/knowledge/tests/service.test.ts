@@ -10,6 +10,7 @@ import {
 	openKnowledgeService,
 	type KnowledgeSearchResult,
 } from '../index';
+import { KnowledgeRequestPacer } from '../requestPacer';
 import { fakePdfLoader, mockOpenDir } from './helpers';
 import {
 	DEEP_MODEL,
@@ -30,6 +31,22 @@ import {
 	setupTestService,
 	writeVaultFile,
 } from './serviceHelpers';
+
+void test('知识库排队取消保留原始错误，将文本原因转成中止错误，后续请求仍可发送', async () => {
+	const clock = manualClock();
+	const pacer = new KnowledgeRequestPacer(() => 60, clock.now, clock.sleep);
+	const active = new AbortController().signal;
+	await pacer.acquire(false, active);
+	for (const reason of ['cancel', new Error('stop')]) {
+		const controller = new AbortController();
+		const pending = pacer.acquire(true, controller.signal);
+		controller.abort(reason);
+		await assert.rejects(pending, (error: unknown) => reason instanceof Error
+			? error === reason : error instanceof Error && error.name === 'AbortError');
+		await pacer.acquire(false, active);
+	}
+	assert.deepEqual(clock.waits, [1000, 1000]);
+});
 
 function fastLimits(overrides: Partial<{ concurrency: number; requestsPerMinute: number; monthlyTokens: number }> = {}) {
 	return { concurrency: 1, requestsPerMinute: 600, monthlyTokens: 5_000_000, ...overrides };
@@ -623,4 +640,68 @@ void test('扫描范围整体失败时保留旧索引，重建失败也不清空
 	assert.deepEqual(service.listFiles().map((file) => file.path), before);
 	assert.equal(service.getStatus().stats.documents, 1);
 	assert.equal(gateway.completeCalls.length + gateway.embedCalls.length, 0);
+});
+
+void test('子目录暂时不可读时停用检索并保留索引，重启后复用未变内容，显式排除和真正删除仍清除', async t => {
+	const { service, root, gateway } = await setupTestService(t);
+	const file = 'docs/bad/item.md', neighbor = 'docs/bad-next/ok.md', removed = 'docs/deleted.md';
+	for (const path of [file, neighbor, removed]) await writeVaultFile(root, path, '# 标题\n\n离线合成 苹果 知识库。');
+	await configureService(service, { limits: fastLimits() });
+	await enableAndFlush(service);
+	const original = service.getFileDetail(file);
+	assert.ok(original.vectorStatus.some(row => row.present > 0));
+	let denied = true;
+	mockOpenDir(t, (directory, read) => {
+		if (denied && directory === join(root, 'docs/bad')) throw Object.assign(new Error('unavailable'), { code: 'EACCES' });
+		return read(directory);
+	});
+	await removeVaultPath(root, removed);
+	const scan = await service.reconcile();
+	assert.equal(scan.removed, 1);
+	assert.equal(scan.diagnostics[0]?.code, 'scope-unreadable');
+	assert.equal(scan.diagnostics[0]?.path, 'docs/bad');
+	assert.deepEqual(service.getFileDetail(file).vectorStatus, original.vectorStatus);
+	const visible = await searchText(service, '离线合成');
+	assert.ok(visible.hits.some(hit => hit.documentPath === neighbor));
+	assert.ok(!visible.hits.some(hit => hit.documentPath === file));
+	assert.ok(!service.listFiles().some(doc => doc.path === removed));
+	const rebuilt = await service.rebuild();
+	await service.flush();
+	assert.equal(rebuilt.cleared, 1);
+	assert.deepEqual(service.getFileDetail(file).vectorStatus, original.vectorStatus);
+	service.dispose();
+	const clock = manualClock();
+	const opened = await openKnowledgeService({ vaultRoot: root, gateway, deviceId: TEST_DEVICE_ID, now: clock.now, sleep: clock.sleep });
+	assert.equal(opened.status, 'ready');
+	if (opened.status !== 'ready') return;
+	const next = opened.service;
+	t.after(() => next.dispose());
+	await next.start();
+	assert.ok(!(await searchText(next, '离线合成')).hits.some(hit => hit.documentPath === file));
+	gateway.resetCounters();
+	denied = false;
+	await next.reconcile();
+	await next.flush();
+	assert.equal(gateway.completeCalls.length, 0);
+	assert.equal(gateway.embedCalls.length, 0);
+	assert.deepEqual(next.getFileDetail(file).vectorStatus, original.vectorStatus);
+	assert.ok((await searchText(next, '离线合成')).hits.some(hit => hit.documentPath === file));
+	denied = true;
+	await next.reconcile();
+	await writeVaultFile(root, file, '# 标题\n\n恢复后变更 香蕉 知识库。');
+	assert.ok(!(await searchText(next, '离线合成')).hits.some(hit => hit.documentPath === file));
+	gateway.resetCounters();
+	denied = false;
+	await next.reconcile();
+	await next.flush();
+	assert.ok(gateway.completeCalls.some(call => call.extractPath === file && call.extractText?.includes('恢复后变更')));
+	assert.ok(gateway.embedCalls.some(call => !call.query));
+	const changed = await searchText(next, '恢复后变更');
+	assert.ok(changed.hits.some(hit => hit.documentPath === file && hit.text.includes('恢复后变更')));
+	assert.ok(!changed.hits.some(hit => hit.documentPath === file && hit.text.includes('离线合成')));
+	denied = true;
+	await next.reconcile();
+	await next.excludeDirectory('docs/bad');
+	assert.ok(!next.listFiles().some(doc => doc.path === file));
+	assert.ok(next.listFiles().some(doc => doc.path === neighbor));
 });

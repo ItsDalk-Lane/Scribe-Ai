@@ -7,7 +7,8 @@ import type { ToolOperation } from '../defineTool';
 import type { FileChangeResult } from './fileToolResults';
 import { checkFileCommit, authorizedLineRange, openToolFile, recheckToolPath, resolveToolPath, sameVersion } from './pathUtils';
 import type { ResolvedToolPath } from './pathUtils';
-import { isSensitiveFile, recordBackupOnly, saveFileBackup } from './fileBackups';
+import { isSensitiveFile, recordBackupOnly, saveFileBackup, sourceFingerprint } from './fileBackups';
+import { captureFileDiff, privateDiffPath } from '../../fileDiff';
 import { captureNoteChange } from './noteChange';
 import { recordAfterCommit } from './completion';
 import { WRITING_RULE_FILENAME } from '../../orchestration/context/writingRules';
@@ -60,6 +61,20 @@ export async function readToolFile(ctx: ToolContext, path: ResolvedToolPath, sou
 	const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 	checkTextSize(text);
 	return text;
+}
+
+/** 删除和恢复也接受二进制文件。能保留文本时复用同一次读取核对版本，否则仍按字节核对。 */
+export async function fileVersionForChange(ctx: ToolContext, path: ResolvedToolPath, keepText: boolean) {
+	if (keepText && path.stat && path.stat.size <= MAX_TEXT_BYTES) {
+		const text = await readToolFile(ctx, path, 'disk').catch(() => undefined);
+		if (text !== undefined) return { fingerprint: fileFingerprint(text), text };
+	}
+	return { fingerprint: await sourceFingerprint(ctx, path), text: undefined };
+}
+
+export function allowFileDiff(ctx: ToolContext, path: ResolvedToolPath) {
+	return Boolean(ctx.recordFileChange) && !isSensitiveFile(ctx, path)
+		&& !privateDiffPath(path.requestedPath) && !privateDiffPath(path.absolutePath);
 }
 
 export async function prepareFileMutation(
@@ -186,15 +201,16 @@ export async function prepareFileMutation(
 				}
 			}
 			const operation = before === undefined ? 'created' : 'modified';
-			const noteChange = vaultPath && !guarded ? captureNoteChange(vaultPath, before, after) : undefined;
+			const privateFile = guarded || privateDiffPath(current.absolutePath) || privateDiffPath(current.requestedPath);
+			const noteChange = vaultPath && !privateFile ? captureNoteChange(vaultPath, before, after) : undefined;
+			const diff = ctx.recordFileChange && !privateFile && !noteChange ? captureFileDiff(before, after) : undefined;
 			// 没记全文就要说明原因；敏感文件按约定只留元数据。
 			const omittedReason = noteChange && !('omitted' in noteChange) ? undefined
-				: guarded ? 'Sensitive file. Only metadata recorded.'
-				: generic ? 'Only metadata saved in the file change receipt.' : !vaultPath ? 'Only metadata recorded for files outside the vault.'
-				: noteChange && 'omitted' in noteChange ? 'Combined snapshots exceed the size limit.'
-				: 'Only metadata recorded for files other than vault Markdown notes.';
+				: privateFile ? 'Sensitive file. Only metadata recorded.'
+				: diff ? 'Only the changed lines and nearby context are saved.' : 'Snapshots exceed the size limit.';
 			await recordAfterCommit(ctx, 'file-change', () => ctx.recordFileChange?.({
 				path: current.displayPath, ...(generic && { absolutePath: current.absolutePath }), operation, change: noteChange, backup,
+				...(diff && { diff }),
 				...(ctx.toolCallId && { callId: ctx.toolCallId }),
 				bytes: { ...(before !== undefined && { before: Buffer.byteLength(before) }), after: Buffer.byteLength(after) },
 				...(omittedReason && { omittedReason }), ...(ctx.toolName && { tool: ctx.toolName }) }));

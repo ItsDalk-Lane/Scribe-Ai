@@ -68,11 +68,13 @@ import {
 } from './hashing';
 import {
 	estimateTextTokens,
+	type KnowledgeCallUsage,
 	type KnowledgeEmbeddingBindingInfo,
 	type KnowledgeGateway,
 	type KnowledgeReceiverBindingInfo,
 } from './gateway';
 import { openKnowledgeDatabase } from './open';
+import { KnowledgeRequestPacer } from './requestPacer';
 import { documentInputFromParsed, parseKnowledgeFile, type KnowledgeParseOptions } from './parse';
 import {
 	createSearchReceipt,
@@ -94,6 +96,7 @@ import { evaluateScopePath, scanKnowledgeScope } from './scope';
 import type { SqliteModuleLoader } from './sqlite';
 import {
 	KnowledgeError,
+	knowledgeAbortError,
 	knowledgeError,
 	type BuildJobRecord,
 	type ChunkRecord,
@@ -112,10 +115,33 @@ import {
 	type RelationInput,
 	type RelationRecord,
 	type ScopeScanSuccess,
+	type UsageInput,
 	type VectorKind,
 } from './types';
 
-export type KnowledgeServiceIssue = 'unavailable' | 'disabled' | 'paused' | 'authorization' | 'budget';
+/** 扫描失败的目录及其子项不能视为已删除。按路径段查找，避免把同名前缀的其他目录一起停用。 */
+function unconfirmedInScan(scan: ScopeScanSuccess) {
+	const paths = new Set<string>();
+	for (const diagnostic of scan.diagnostics) {
+		if (diagnostic.code === 'too-many-items') return () => true;
+		if (diagnostic.path && (diagnostic.code === 'scope-unreadable' || diagnostic.code === 'file-unreadable')) paths.add(diagnostic.path);
+	}
+	if (!paths.size) return undefined;
+	return (path: string) => {
+		for (;;) {
+			if (paths.has(path)) return true;
+			const slash = path.lastIndexOf('/');
+			if (slash < 0) return false;
+			path = path.slice(0, slash);
+		}
+	};
+}
+
+function missingSource(error: unknown) {
+	return error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+}
+
+export type KnowledgeServiceIssue = 'unavailable' | 'disabled' | 'paused' | 'authorization' | 'budget' | 'accounting';
 export type KnowledgeBuildPhase = 'initial' | 'incremental' | 'deep' | 'query';
 
 export interface KnowledgeServiceOptions {
@@ -201,6 +227,7 @@ export interface KnowledgeFileDetail {
 
 export interface KnowledgeUsageBreakdown {
 	calls: number;
+	estimatedCalls?: number;
 	inputTokens: number;
 	outputTokens: number;
 }
@@ -267,30 +294,28 @@ interface ReuseSnapshot {
 	vectors: Array<{ kind: VectorKind; ownerKey: string; model: string; vector: Float32Array; contentHash: string }>;
 }
 
-interface MeterBucket {
-	rateChain: Promise<void>;
-	nextRequestAt: number;
-	budgetChain: Promise<void>;
-	reservedTokens: number;
-	monthUsage: number;
-	budgetBlocked: boolean;
+interface MonthMeter {
+	start: number;
+	used: number;
+	reserved: number;
+	buildBlocked: boolean;
+	waiters: Set<() => void>;
 }
 
-type MeterCategory = 'build' | 'query' | 'deep';
-
-function emptyMeterBucket(): MeterBucket {
-	return {
-		rateChain: Promise.resolve(),
-		nextRequestAt: 0,
-		budgetChain: Promise.resolve(),
-		reservedTokens: 0,
-		monthUsage: 0,
-		budgetBlocked: false,
-	};
+interface RequestUsage extends KnowledgeCallUsage {
+	calls?: number;
 }
 
-function meterCategoryOf(phase: KnowledgeBuildPhase): MeterCategory {
-	return phase === 'initial' || phase === 'incremental' ? 'build' : phase;
+type SettledUsage = UsageInput & Required<Pick<UsageInput, 'createdAt' | 'calls' | 'inputTokens' | 'outputTokens'>>;
+
+interface RequestReservation {
+	maxTokens: number;
+	onDispatch: () => void;
+	onUsage: (usage: RequestUsage) => void;
+}
+
+function building(phase: KnowledgeBuildPhase): boolean {
+	return phase === 'initial' || phase === 'incremental';
 }
 
 interface FileIdentity {
@@ -328,6 +353,11 @@ const VECTOR_KIND_ORDER: readonly VectorKind[] = ['original', 'title', 'knowledg
 function monthStartOf(now: number): number {
 	const date = new Date(now);
 	return new Date(date.getFullYear(), date.getMonth(), 1).getTime();
+}
+
+function monthRange(start: number) {
+	const date = new Date(start);
+	return { since: start, until: new Date(date.getFullYear(), date.getMonth() + 1, 1).getTime() };
 }
 
 function completionDescriptor(binding: KnowledgeReceiverBindingInfo): string {
@@ -390,13 +420,14 @@ function emptyBreakdown(): KnowledgeUsageBreakdown {
 	return { calls: 0, inputTokens: 0, outputTokens: 0 };
 }
 
-function addBreakdown(target: KnowledgeUsageBreakdown, row: { calls: number; inputTokens: number; outputTokens: number }): void {
+function addBreakdown(target: KnowledgeUsageBreakdown, row: KnowledgeUsageBreakdown): void {
 	target.calls += row.calls;
+	if (row.estimatedCalls) target.estimatedCalls = (target.estimatedCalls ?? 0) + row.estimatedCalls;
 	target.inputTokens += row.inputTokens;
 	target.outputTokens += row.outputTokens;
 }
 
-function buildUsageBlock(rows: ReadonlyArray<{ stage: string; calls: number; inputTokens: number; outputTokens: number }>) {
+function buildUsageBlock(rows: ReadonlyArray<KnowledgeUsageBreakdown & { stage: string }>) {
 	const block = { initial: emptyBreakdown(), incremental: emptyBreakdown(), deep: emptyBreakdown(), query: emptyBreakdown(), total: emptyBreakdown() };
 	for (const row of rows) {
 		const phase = row.stage.split(':')[0];
@@ -422,7 +453,7 @@ export class KnowledgeService {
 	private readonly debounceMs: number;
 	private readonly maxAttempts: number;
 	private readonly now: () => number;
-	private readonly sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
+	private readonly pacer: KnowledgeRequestPacer;
 	private readonly listeners = new Set<() => void>();
 	private readonly pending = new Map<string, { phase: 'initial' | 'incremental' }>();
 	private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -437,11 +468,10 @@ export class KnowledgeService {
 	private readonly idleWaiters: Array<() => void> = [];
 	private abortController = new AbortController();
 	private foregroundAbort = new AbortController();
-	private readonly meters: Record<MeterCategory, MeterBucket> = {
-		build: emptyMeterBucket(),
-		query: emptyMeterBucket(),
-		deep: emptyMeterBucket(),
-	};
+	private meter!: MonthMeter;
+	private metering = 0;
+	private dataVersion?: number;
+	private readonly unsettled: Array<{ id?: number; row: SettledUsage }> = [];
 	private configWriteChain: Promise<void> = Promise.resolve();
 	/** 每次配置写入前递增；用于确认操作在异步写盘期间发现并发配置改动。 */
 	private configRevision = 0;
@@ -459,8 +489,6 @@ export class KnowledgeService {
 	private embeddingPause: PauseReason | null = null;
 	private readonly deviceId: string | undefined;
 	private renameScans = 0;
-	private monthStart = 0;
-	private monthLoaded = false;
 
 	constructor(options: KnowledgeServiceOptions, db: KnowledgeDatabase, config: KnowledgeConfig) {
 		this.db = db;
@@ -477,7 +505,7 @@ export class KnowledgeService {
 		this.now = options.now ?? (() => Date.now());
 		this.deviceId = typeof options.deviceId === 'string' && options.deviceId && !options.deviceId.includes('\0') ? options.deviceId : undefined;
 		const defaultSleep = (ms: number, signal?: AbortSignal) => delay(ms, undefined, signal ? { signal } : undefined).then(() => undefined);
-		this.sleep = options.sleep ?? defaultSleep;
+		this.pacer = new KnowledgeRequestPacer(() => this.config.limits.requestsPerMinute, this.now, options.sleep ?? defaultSleep);
 		this.initialPhase = db.listDocuments().length === 0;
 		this.refreshMonth();
 	}
@@ -509,30 +537,23 @@ export class KnowledgeService {
 	}
 
 	private refreshMonth(): void {
+		if (this.closed) return;
 		const start = monthStartOf(this.now());
-		if (this.monthLoaded && start === this.monthStart) return;
-		if (this.monthLoaded) {
-			for (const meter of Object.values(this.meters)) {
-				meter.monthUsage = 0;
-				meter.budgetBlocked = false;
-				meter.reservedTokens = 0;
-			}
-			this.embeddingPause = null;
+		const version = this.db.dataVersion();
+		if (this.meter?.start === start && this.dataVersion === version) return;
+		const total = buildUsageBlock(this.usageRows(start)).total;
+		this.dataVersion = version;
+		const used = total.inputTokens + total.outputTokens;
+		const previous = this.meter;
+		if (previous?.start === start) {
+			if (used < previous.used) previous.buildBlocked = false;
+			previous.used = used;
+			return;
 		}
-		this.monthStart = start;
-		this.monthLoaded = true;
-		try {
-			const rows = this.db.usageByStage({ since: start });
-			for (const category of ['build', 'query', 'deep'] as const) {
-				this.meters[category].monthUsage = rows.reduce((sum, row) => {
-					const phase = row.stage.split(':')[0];
-					const matches = category === 'build' ? phase === 'initial' || phase === 'incremental' : phase === category;
-					return matches ? sum + row.inputTokens + row.outputTokens : sum;
-				}, 0);
-			}
-		} catch {
-			// 数据库尚未就绪或已关闭时保持内存计数。
-		}
+		// 跨月时替换计量对象。旧请求持有原月份的预留，只能结算到该月。
+		this.meter = { start, used, reserved: 0, buildBlocked: false, waiters: new Set() };
+		this.embeddingPause = null;
+		if (previous) for (const wake of previous.waiters) wake();
 	}
 
 	private isAuthorizedNow(): boolean {
@@ -771,7 +792,7 @@ export class KnowledgeService {
 		}
 		this.config = next;
 		this.started = true;
-		this.meters.build.budgetBlocked = false;
+		this.meter.buildBlocked = false;
 		this.embeddingPause = null;
 		await this.reconcile();
 		return this.getConfig();
@@ -817,11 +838,13 @@ export class KnowledgeService {
 
 	async resume(): Promise<KnowledgeConfig> {
 		this.assertOpen();
+		this.saveCharges();
+		if (this.unsettled.length) throw knowledgeError('database-unavailable', '知识库用量仍未能保存，请检查数据目录。');
 		const next = { ...this.config, paused: false };
 		this.configRevision++;
 		await this.persistConfig(next);
 		this.config = next;
-		this.meters.build.budgetBlocked = false;
+		this.meter.buildBlocked = false;
 		this.embeddingPause = null;
 		await this.retryEmbeddingQuota();
 		this.pump();
@@ -934,11 +957,11 @@ export class KnowledgeService {
 			try { this.db.deleteVectorsExceptModel(newVectorModel); } catch { /* 数据库关闭时忽略 */ }
 		}
 		if (old.limits.monthlyTokens !== next.limits.monthlyTokens) {
-			for (const meter of Object.values(this.meters)) meter.budgetBlocked = false;
+			this.meter.buildBlocked = false;
 			if (this.embeddingPause !== null) this.embeddingPause = null;
 		}
 		if (patch.paused === false) {
-			this.meters.build.budgetBlocked = false;
+			this.meter.buildBlocked = false;
 			this.embeddingPause = null;
 			await this.retryEmbeddingQuota();
 		}
@@ -1136,11 +1159,11 @@ export class KnowledgeService {
 		const scan = await scanKnowledgeScope(this.root, { kind: 'directory', path: newPath }, scopeOptionsFrom(config, this.scopeExtra()));
 		if (this.closed || !scan.ok) return;
 		const scanned = new Set(scan.files.map((file) => file.path));
+		const uncertain = unconfirmedInScan(scan);
 		for (const doc of this.db.listDocuments({ prefix: newPath })) {
 			if (scanned.has(doc.path)) continue;
-			this.db.removeDocument(doc.path);
-			this.clearPathQueue(doc.path);
-			this.bumpPath(doc.path);
+			if (uncertain?.(doc.path) && this.isPathAllowed(doc.path)) this.deferVerification(doc.path);
+			else this.purgeDocument(doc.path);
 		}
 		for (const key of [...this.pending.keys()]) {
 			if ((key === newPath || key.startsWith(newPath + '/')) && !scanned.has(key)) {
@@ -1241,6 +1264,15 @@ export class KnowledgeService {
 		} catch { /* 忽略 */ }
 	}
 
+	/** 复用持久化的不可检索状态，保留片段、图谱和向量，下一次成功扫描再核对源文件。 */
+	private deferVerification(path: string) {
+		if (this.db.getDocument(path)?.status !== 'failed') this.db.setDocumentStatus(path, 'failed');
+		this.sourceIdentities.delete(path);
+		this.contentHashes.delete(path);
+		this.clearPathQueue(path);
+		this.bumpPath(path);
+	}
+
 	private bumpPath(path: string): void {
 		this.pathEpochs.set(path, (this.pathEpochs.get(path) ?? 0) + 1);
 	}
@@ -1330,12 +1362,13 @@ export class KnowledgeService {
 	private currentBlockReason(): KnowledgeServiceIssue | undefined {
 		if (this.closed) return 'unavailable';
 		if (!this.config.enabled) return 'disabled';
+		if (this.unsettled.length) return 'accounting';
 		if (this.config.paused) return 'paused';
 		const bindings = this.currentBindings();
 		if (!isAuthorized(this.config, bindings.digest, this.deviceId)) return 'authorization';
 		if (this.embeddingPause) return this.embeddingPause === 'quota' || this.embeddingPause === 'budget' ? 'budget' : 'paused';
 		this.refreshMonth();
-		if (this.meters.build.budgetBlocked || this.meters.build.monthUsage >= this.config.limits.monthlyTokens) return 'budget';
+		if (this.meter.buildBlocked || this.meter.used >= this.config.limits.monthlyTokens) return 'budget';
 		return undefined;
 	}
 
@@ -1346,7 +1379,7 @@ export class KnowledgeService {
 		const blocked = this.currentBlockReason();
 		if (blocked) {
 			this.issue = blocked;
-			if (blocked !== 'paused' && blocked !== 'authorization') this.cancelJob(blocked === 'budget' ? 'paused' : 'cancelled');
+			if (blocked !== 'paused' && blocked !== 'authorization') this.cancelJob(blocked === 'budget' || blocked === 'accounting' ? 'paused' : 'cancelled');
 			this.notifyIdle();
 			this.notify();
 			return;
@@ -1456,7 +1489,8 @@ export class KnowledgeService {
 		this.cancelJob('cancelled');
 		const waiters = this.idleWaiters.splice(0, this.idleWaiters.length);
 		for (const resolve of waiters) resolve();
-		try { this.db.close(); } catch { /* 已关闭 */ }
+		this.saveCharges();
+		if (!this.metering) this.db.close();
 	}
 
 	// ── 协调与文档处理 ───────────────────────────────────────────
@@ -1480,11 +1514,15 @@ export class KnowledgeService {
 
 	private recordScopeFailure(diagnostics: KnowledgeDiagnostic[]): void {
 		const diagnostic = diagnostics[0] ?? { code: 'scope-invalid' as const, message: '知识库范围扫描失败。' };
+		if (diagnostic.code === 'scope-unreadable') {
+			for (const doc of this.db.listDocuments()) this.deferVerification(doc.path);
+		}
 		try { this.db.recordFailure({ jobId: this.jobId, stage: 'scope', diagnostic }); } catch { /* 忽略 */ }
 	}
 
 	private async applyScan(scan: ScopeScanSuccess, stale: () => boolean): Promise<KnowledgeReconcileSummary> {
 		const scanned = new Map(scan.files.map((file) => [file.path, file]));
+		const uncertain = unconfirmedInScan(scan);
 		const existing = this.db.listDocuments();
 		const existingPaths = new Set<string>();
 		let removed = 0;
@@ -1494,6 +1532,10 @@ export class KnowledgeService {
 			existingPaths.add(doc.path);
 			const file = scanned.get(doc.path);
 			if (!file) {
+				if (uncertain?.(doc.path) && this.isPathAllowed(doc.path)) {
+					this.deferVerification(doc.path);
+					continue;
+				}
 				this.db.removeDocument(doc.path);
 				this.forgetSourceIdentity(doc.path);
 				this.clearPathQueue(doc.path);
@@ -1770,14 +1812,15 @@ export class KnowledgeService {
 	): Promise<'ok' | 'paused' | 'invalid'> {
 		if (!this.validCheck(path, generation, pathEpoch, signal)) return 'invalid';
 		if (!(await this.fileStillValid(path, expected))) return 'invalid';
-		if (this.buildBlockedByPause() || this.meters.build.budgetBlocked
-			|| this.meters.build.monthUsage >= this.config.limits.monthlyTokens) return 'paused';
+		if (this.buildBlockedByPause() || this.meter.buildBlocked
+			|| this.meter.used >= this.config.limits.monthlyTokens) return 'paused';
 		return 'ok';
 	}
 
 	private async abandonWrittenVersion(path: string, versionFingerprint: string): Promise<void> {
 		if (this.isPathAllowed(path)) {
-			const stat = await lstat(join(this.root, path)).catch(() => undefined);
+			const stat = await lstat(join(this.root, path)).catch(error => missingSource(error) ? undefined : null);
+			if (stat === null) { this.deferVerification(path); return; }
 			if (stat && stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1) return;
 		}
 		try {
@@ -1821,15 +1864,20 @@ export class KnowledgeService {
 			this.purgeDocument(path);
 			return 'discarded';
 		}
-		const statBefore = await lstat(join(this.root, path)).catch(() => undefined);
+		const statBefore = await lstat(join(this.root, path)).catch(error => missingSource(error) ? undefined : null);
+		if (!valid()) return 'discarded';
+		if (statBefore === null) {
+			this.deferVerification(path);
+			return 'failed';
+		}
 		if (!statBefore || !statBefore.isFile() || statBefore.isSymbolicLink() || statBefore.nlink !== 1) {
 			this.purgeDocument(path);
 			return 'discarded';
 		}
 		const expected = this.identityOf(statBefore);
 		if (!valid()) return 'discarded';
-		const dispatchPaused = () => this.buildBlockedByPause() || this.meters.build.budgetBlocked
-			|| this.meters.build.monthUsage >= this.config.limits.monthlyTokens;
+		const dispatchPaused = () => this.buildBlockedByPause() || this.meter.buildBlocked
+			|| this.meter.used >= this.config.limits.monthlyTokens;
 		const dispatchGuard: DispatchGuard = {
 			beforeSend: () => {
 				if (!valid() || !this.fileIdentityStillValid(path, expected)) throw new DispatchBlockedError('invalid');
@@ -2401,84 +2449,116 @@ export class KnowledgeService {
 		return this.collectExpectedVectorOwners(path).filter((owner) => !present.has(owner.kind + '\0' + owner.ownerKey));
 	}
 
-	private meterFor(phase: MeteredPhase): MeterBucket {
-		return this.meters[meterCategoryOf(phase)];
-	}
-
-	private async reserveBudget(category: MeterCategory, estimate: number): Promise<void> {
-		const meter = this.meters[category];
-		const run = meter.budgetChain.then(() => {
+	private async reserveBudget(background: boolean, input: number, output: number, minimum: number, signal: AbortSignal) {
+		for (;;) {
+			signal.throwIfAborted();
+			if (this.unsettled.length) throw knowledgeError('build-quota-exceeded', '知识库用量未能保存，已暂停发送请求。');
 			this.refreshMonth();
-			if (category === 'build' && (meter.budgetBlocked || this.embeddingPause !== null)) {
-				this.issue = this.embeddingPause === 'quota' || this.embeddingPause === 'budget' ? 'budget' : meter.budgetBlocked ? 'budget' : 'paused';
-				throw knowledgeError('build-quota-exceeded', '嵌入服务额度或限流已暂停，后台任务暂停中。');
+			const meter = this.meter;
+			if (background && (meter.buildBlocked || this.embeddingPause !== null)) {
+				throw knowledgeError('build-quota-exceeded', '后台任务因额度或限流暂停。');
 			}
-			if (meter.monthUsage + meter.reservedTokens + estimate > this.config.limits.monthlyTokens) {
-				if (category === 'build') {
-					meter.budgetBlocked = true;
-					this.issue = 'budget';
-				}
-				throw knowledgeError(
-					'build-quota-exceeded',
-					category === 'build' ? '本月建库 Token 额度已用完，后台任务已暂停。' : '本月检索 Token 额度已用完。',
-				);
+			const remaining = this.config.limits.monthlyTokens - meter.used - input;
+			if (remaining < minimum) {
+				if (background) meter.buildBlocked = true;
+				throw knowledgeError('build-quota-exceeded', '本月知识库剩余额度不足以完成请求。');
 			}
-			meter.reservedTokens += estimate;
-		});
-		meter.budgetChain = run.catch(() => {});
-		await run;
+			if (remaining - meter.reserved < minimum) {
+				// 只是并发请求占用了剩余额度，等它结算后再判断，不能永久暂停建库。
+				await new Promise<void>((resolve, reject) => {
+					const wake = () => {
+						meter.waiters.delete(wake);
+						signal.removeEventListener('abort', wake);
+						if (signal.aborted) reject(knowledgeAbortError(signal));
+						else resolve();
+					};
+					meter.waiters.add(wake);
+					signal.addEventListener('abort', wake, { once: true });
+				});
+				continue;
+			}
+			// 等待速率空位期间不占预算。拿到空位后同步核对并预留，其他阶段不能重复使用。
+			await this.pacer.acquire(!background, signal);
+			signal.throwIfAborted();
+			this.refreshMonth();
+			const available = this.config.limits.monthlyTokens - meter.used - meter.reserved - input;
+			if (this.meter !== meter || this.unsettled.length || available < minimum) continue;
+			const maxTokens = Math.min(output, available);
+			meter.reserved += input + maxTokens;
+			return { meter, maxTokens, at: this.now() };
+		}
 	}
 
-	private async acquireRequestSlot(category: MeterCategory, signal: AbortSignal): Promise<void> {
-		const meter = this.meters[category];
-		const run = meter.rateChain.then(async () => {
-			signal.throwIfAborted();
-			const rpm = Math.max(1, this.config.limits.requestsPerMinute);
-			const interval = Math.ceil(60_000 / rpm);
-			const target = Math.max(this.now(), meter.nextRequestAt);
-			const wait = target - this.now();
-			if (wait > 0) await this.sleep(wait, signal);
-			signal.throwIfAborted();
-			meter.nextRequestAt = Math.max(this.now(), target) + interval;
-		});
-		meter.rateChain = run.catch(() => {});
-		await run;
+	// 账本暂时不可写时保留未结算的回执，暂停后续付费调用。恢复时只重试写入，不重发请求。
+	private saveCharges() {
+		while (this.unsettled.length) {
+			const { id, row } = this.unsettled[0]!;
+			try { this.db.recordUsage(row, id); }
+			catch { return; }
+			this.unsettled.shift();
+		}
+	}
+
+	private usageRows(start?: number) {
+		const rows = this.db.usageByStage(start === undefined ? {} : monthRange(start));
+		for (const { row } of this.unsettled) {
+			if (start !== undefined && monthStartOf(row.createdAt) !== start) continue;
+			rows.push({ stage: row.stage, calls: row.calls, inputTokens: row.inputTokens, outputTokens: row.outputTokens,
+				estimatedCalls: row.metadata?.estimated ? row.calls : 0 });
+		}
+		return rows;
 	}
 
 	private async metered<T>(
-		meta: { phase: MeteredPhase; kind: string; model: string; docId?: string; estimateInput: number; estimateOutput: number },
-		execute: () => Promise<{ result: T; inputTokens: number; outputTokens: number; calls?: number; cost?: number }>,
+		meta: { phase: MeteredPhase; kind: string; model: string; docId?: string; estimateInput: number; estimateOutput: number; minOutput?: number },
+		execute: (reservation: RequestReservation) => Promise<T>,
 		signal: AbortSignal,
 	): Promise<T> {
-		const category = meterCategoryOf(meta.phase);
-		const meter = this.meters[category];
-		const estimate = meta.estimateInput + meta.estimateOutput;
-		await this.reserveBudget(category, estimate);
-		let settled = false;
-		const release = () => { if (!settled) { settled = true; meter.reservedTokens -= estimate; } };
-		try {
-			await this.acquireRequestSlot(category, signal);
-			signal.throwIfAborted();
-			const outcome = await execute();
-			release();
-			meter.monthUsage += outcome.inputTokens + outcome.outputTokens;
+		const { estimateInput: input, estimateOutput: output } = meta;
+		const background = building(meta.phase);
+		const { meter, maxTokens, at } = await this.reserveBudget(background, input, output, meta.minOutput ?? output, signal);
+		const identity = { jobId: background ? this.jobId : null, docId: meta.docId ?? null,
+			stage: meta.phase + ':' + meta.kind, model: meta.model, createdAt: at };
+		let dispatched = false, completed = false;
+		let checkpoint: number | undefined;
+		let usage: RequestUsage | undefined;
+		const onDispatch = () => {
+			if (dispatched) return;
+			dispatched = true;
 			try {
-				this.db.recordUsage({
-					jobId: this.jobId,
-					docId: meta.docId ?? null,
-					stage: `${meta.phase}:${meta.kind}`,
-					model: meta.model,
-					calls: outcome.calls ?? 1,
-					inputTokens: outcome.inputTokens,
-					outputTokens: outcome.outputTokens,
-					metadata: { phase: meta.phase, kind: meta.kind, ...(outcome.cost !== undefined ? { cost: outcome.cost } : {}) },
-					createdAt: this.now(),
-				});
-			} catch { /* 用量写入失败不影响当前任务 */ }
-			return outcome.result;
-		} catch (error) {
-			release();
-			throw error;
+				checkpoint = this.db.checkpointUsage({ ...identity, calls: 1, inputTokens: input, outputTokens: maxTokens,
+					metadata: { phase: meta.phase, kind: meta.kind, estimated: true, incomplete: true } });
+			} catch { /* 请求已经发出，收尾时仍须尝试保存回执。 */ }
+			if (!this.closed) this.notify();
+		};
+		this.metering++;
+		try {
+			signal.throwIfAborted();
+			const result = await execute({
+				maxTokens, onDispatch, onUsage: report => { usage = report; },
+			});
+			completed = true;
+			return result;
+		} finally {
+			meter.reserved -= input + maxTokens;
+			try {
+				if (dispatched || usage || completed) {
+					const inputTokens = usage?.inputTokens ?? input;
+					const outputTokens = usage?.outputTokens ?? maxTokens;
+					const estimated = usage?.estimated || usage?.inputTokens === undefined || usage.outputTokens === undefined;
+					meter.used += inputTokens + outputTokens;
+					this.unsettled.push({ id: checkpoint, row: {
+						...identity, calls: usage?.calls ?? 1, inputTokens, outputTokens,
+						metadata: { phase: meta.phase, kind: meta.kind, ...(estimated && { estimated: true }),
+							...(!completed && { incomplete: true }), ...(usage?.cost !== undefined && { cost: usage.cost }) },
+					} });
+					this.saveCharges();
+				}
+			} finally {
+				for (const wake of meter.waiters) wake();
+				if (!this.closed) this.notify();
+				if (!--this.metering && this.closed) this.db.close();
+			}
 		}
 	}
 
@@ -2497,15 +2577,15 @@ export class KnowledgeService {
 		this.assertOpen();
 		this.assertCompletionAuthorized(choice, purpose, { binding: this.requireCompletionBinding(choice, purpose) });
 		const inputEstimate = estimateTextTokens(system + user);
-		// 批量提炼的输出预留由打包预算按块数算出，整额放行；单块与深度检索维持原有保守预留。
-		const outputReserve = purpose === 'extract-batch' ? maxTokens : Math.min(maxTokens, purpose === 'extract' ? 512 : 256);
+		// 批量提炼仍须整批放行。单次请求可缩短输出上限，发送上限与实际预留一致。
+		const minOutput = purpose === 'extract-batch' ? maxTokens : Math.min(maxTokens, purpose === 'extract' ? 512 : 256);
 		const responseSchema = this.gateway.modelCapabilities?.(choice)?.structuredOutput ? schema : undefined;
 		const model = `${choice.providerId}/${choice.model}`;
 		try {
 			return await this.metered({
 				phase, kind: purpose, model, ...(docId ? { docId } : {}),
-				estimateInput: inputEstimate, estimateOutput: outputReserve,
-			}, async () => {
+				estimateInput: inputEstimate, estimateOutput: maxTokens, minOutput,
+			}, async reservation => {
 				signal.throwIfAborted();
 				await guard?.afterWait?.();
 				this.assertCompletionAuthorized(choice, purpose, { binding: this.requireCompletionBinding(choice, purpose) });
@@ -2515,15 +2595,11 @@ export class KnowledgeService {
 					this.assertCompletionAuthorized(choice, purpose, info);
 				};
 				const response = await this.gateway.complete({
-					choice, purpose, system, user, maxTokens, signal, responseSchema,
+					choice, purpose, system, user, signal, responseSchema, ...reservation,
 					authorize: checkAuthorize,
 				});
-				return {
-					result: response.content,
-					inputTokens: response.usage.inputTokens ?? inputEstimate,
-					outputTokens: response.usage.outputTokens ?? outputReserve,
-					...(response.usage.cost !== undefined ? { cost: response.usage.cost } : {}),
-				};
+				reservation.onUsage(response.usage);
+				return response.content;
 			}, signal);
 		} catch (error) {
 			if (isAbortError(error) || signal.aborted) {
@@ -2604,7 +2680,7 @@ export class KnowledgeService {
 		try {
 			return await this.metered({
 				phase, kind, model, ...(docId ? { docId } : {}), estimateInput: inputEstimate, estimateOutput: 0,
-			}, async () => {
+			}, async reservation => {
 				signal.throwIfAborted();
 				await guard?.afterWait?.();
 				const liveBinding = this.gateway.embeddingBinding(ref);
@@ -2612,7 +2688,7 @@ export class KnowledgeService {
 				this.assertEmbeddingAuthorized(ref, liveBinding);
 				guard?.beforeSend?.();
 				const vectors = await this.gateway.embed({
-					ref, texts, query, signal,
+					ref, texts, query, signal, onDispatch: reservation.onDispatch,
 					authorize: (info) => {
 						guard?.beforeSend?.();
 						this.assertEmbeddingAuthorized(ref, info);
@@ -2620,19 +2696,20 @@ export class KnowledgeService {
 					onUsage: (usage) => {
 						reportedCalls++;
 						if (typeof usage.tokens === 'number') reportedTokens = (reportedTokens ?? 0) + usage.tokens;
+						reservation.onUsage({ inputTokens: reportedTokens, outputTokens: 0, calls: reportedCalls });
 					},
 				});
 				if (!Array.isArray(vectors) || vectors.length !== texts.length) {
 					throw knowledgeError('embedding-failed', '嵌入返回的向量数量与输入不一致。');
 				}
-				return { result: vectors, inputTokens: reportedTokens ?? inputEstimate, outputTokens: 0, calls: reportedCalls || 1 };
+				return vectors;
 			}, signal);
 		} catch (error) {
 			if (isAbortError(error) || signal.aborted) {
 				throw error instanceof Error ? error : new DOMException('知识库任务已中止。', 'AbortError');
 			}
 			if (error instanceof EmbeddingPause) {
-				if (meterCategoryOf(phase) === 'build') this.pauseBuildForEmbedding(error.reason);
+				if (building(phase)) this.pauseBuildForEmbedding(error.reason);
 				throw knowledgeError('build-quota-exceeded', '嵌入服务额度或限流已暂停。', { details: { reason: error.reason } });
 			}
 			if (error instanceof KnowledgeError) throw error;
@@ -2882,14 +2959,14 @@ export class KnowledgeService {
 
 	getUsageSummary(): KnowledgeUsageSummary {
 		this.refreshMonth();
-		const monthRows = this.db.usageByStage({ since: this.monthStart });
-		const allRows = this.db.usageByStage();
+		const month = buildUsageBlock(this.usageRows(this.meter.start));
+		const allRows = this.usageRows();
 		return {
-			monthStart: this.monthStart,
+			monthStart: this.meter.start,
 			monthLimit: this.config.limits.monthlyTokens,
-			monthUsed: this.meters.build.monthUsage,
-			monthReserved: this.meters.build.reservedTokens,
-			month: buildUsageBlock(monthRows),
+			monthUsed: month.total.inputTokens + month.total.outputTokens,
+			monthReserved: this.meter.reserved,
+			month,
 			allTime: buildUsageBlock(allRows),
 		};
 	}
@@ -2989,7 +3066,10 @@ export class KnowledgeService {
 		}
 		this.sourceIdentities.clear();
 		this.contentHashes.clear();
-		const cleared = this.db.clear();
+		const uncertain = unconfirmedInScan(scan);
+		const cleared = uncertain
+			? this.db.removeDocuments(this.db.listDocuments().map(doc => doc.path).filter(path => !uncertain(path) || !this.isPathAllowed(path)))
+			: this.db.clear();
 		try { this.db.clearFailures(); } catch { /* 忽略 */ }
 		this.jobStats = { processed: 0, skipped: 0, failed: 0 };
 		this.initialPhase = true;
@@ -3005,6 +3085,7 @@ export class KnowledgeService {
 		this.cancelJob('cancelled');
 		await this.settleActiveTasks();
 		const removed = this.db.clear({ includeHistory: options.includeHistory === true });
+		if (options.includeHistory) { this.meter.used = 0; this.meter.buildBlocked = false; }
 		this.sourceIdentities.clear();
 		this.contentHashes.clear();
 		this.jobStats = { processed: 0, skipped: 0, failed: 0 };

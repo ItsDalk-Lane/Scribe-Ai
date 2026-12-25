@@ -7,6 +7,7 @@ import { builtinRef, sameRef, type EmbeddingRef, type EmbeddingService } from '.
 import type { Corpus } from './engine';
 import type { MemoryRow } from './messageLedger';
 import { corpora, migratePreferences, restorePreferences, sourceConsent, type Preferences, type SourcePreferences } from './preferences';
+import { retireChatCache } from './storage';
 import { SourceIndex } from './sourceIndex';
 import { digest } from './sources';
 import { searchChatHistoryExplicit, type ExplicitChatHistoryRequest } from './explicit';
@@ -33,8 +34,11 @@ export class Retrieval {
 	private readonly epochs = { notes: 0, chats: 0 };
 	private pending: Promise<void> = Promise.resolve();
 	private failure = false;
+	/** 原话排除、恢复或删除偏好变化后的通知，供记忆 V2 立即复核来源与依赖。 */
+	onSourceAccessChanged?: () => void | Promise<void>;
 	/** 实际插件中旧笔记来源已被本地知识库取代：禁用后台索引、隐式注入与设置入口。 */
 	private notesRetired = false;
+	private chatsRetired = false;
 
 	constructor(private app: App, store: ConversationStore, private root: string, private localState: LocalState,
 		readonly embeddings: EmbeddingService, private settings: ScribeSettings, private saveModels: () => Promise<void>,
@@ -60,7 +64,18 @@ export class Retrieval {
 		}
 		this.notes.dispose();
 	}
+	/** 只保留消息身份与排除记录。旧读取快照和服务商许可不迁移成 V2 授权。 */
+	retireChats() {
+		this.chatsRetired = true;
+		this.state = this.retiredState(this.state);
+	}
+	historyPolicy() {
+		if (!this.ready || this.disposed || this.failure) return;
+		const { exclude, excludedMessages, deleted } = this.state.chats;
+		return digest(JSON.stringify([this.state.historyRevision ?? 0, exclude, excludedMessages, deleted]));
+	}
 	private retiredState(state: Preferences): Preferences {
+		if (this.chatsRetired) state = { ...state, chats: { ...state.chats, enabled: false, consent: '', model: builtinRef } };
 		return this.notesRetired
 			? { ...state, notes: { ...state.notes, enabled: false, consent: '' } }
 			: state;
@@ -76,6 +91,9 @@ export class Retrieval {
 	}
 	/** 供长期记忆校验复用的来源授权判定；读取排除配置与账本稳定标识，不启用原话索引。 */
 	authorizeMemorySource(ref: MemorySourceRef, snapshot: MemorySourceSnapshot): Promise<MemorySourceDecision> {
+		if (this.chatsRetired && (this.disposed || this.failure)) {
+			return Promise.resolve({ allowed: false, reason: 'source-ledger-unavailable' });
+		}
 		return this.chats.authorizeMemorySource(ref, snapshot);
 	}
 	subscribe = (callback: () => void) => {
@@ -86,14 +104,24 @@ export class Retrieval {
 
 	async initialize() {
 		if (this.ready || this.disposed) return;
-		this.pending = migratePreferences(this.root, this.localState, this.settings, this.embeddings, this.saveModels).then(async state => {
+		this.pending = migratePreferences(this.root, this.localState, this.settings, this.embeddings, this.saveModels, this.notesRetired && this.chatsRetired).then(async state => {
 			if (this.disposed) return;
 			this.state = this.retiredState(state);
+			if (this.chatsRetired) {
+				if (state.chats.enabled || state.chats.consent || !sameRef(state.chats.model, builtinRef)) {
+					await this.localState.saveRetrievalPreferences(this.state);
+				}
+				// 仅清理本设备可重建的聊天向量，不碰 messages 账本、模型文件或知识库。
+				await retireChatCache(this.root, this.localState.memoryScope).catch((error: unknown) => {
+					console.warn('Scribe Ai 无法清理旧聊天向量缓存，将在下次启动时重试。', error);
+				});
+			}
+			if (this.disposed) return;
 			this.ready = true;
 			this.failure = false;
 			this.notify();
 			await Promise.allSettled(corpora
-				.filter(key => !(key === 'notes' && this.notesRetired))
+				.filter(key => key === 'notes' ? !this.notesRetired : !this.chatsRetired)
 				.map(key => this[key].start()));
 		}).catch((error: unknown) => {
 			this.failure = true;
@@ -160,6 +188,7 @@ export class Retrieval {
 
 	references(providerId: string, model?: string) {
 		return corpora.filter(key => {
+			if (key === 'chats' || this.notesRetired) return false;
 			const ref = this.state[key].model;
 			return ref.providerId === providerId && (!model || ref.model === model);
 		});
@@ -172,6 +201,7 @@ export class Retrieval {
 	}
 
 	async retryIndex(key: Corpus) {
+		if (key === 'chats' || this.notesRetired) return;
 		const account = this.embeddings.account(this[key].config.model.providerId);
 		if (this[key].status.issue === 'quota') await this.embeddings.budget.retry(account);
 		for (const other of corpora) {
@@ -196,10 +226,11 @@ export class Retrieval {
 	}
 
 	configure(key: Corpus, change: Partial<SourcePreferences>, action?: 'rebuild' | 'clear') {
+		if (key === 'chats' && this.chatsRetired) return Promise.reject(new Error('聊天原话由记忆 V2 管理。'));
 		if (key === 'notes' && this.notesRetired) return Promise.reject(new Error('旧笔记索引已停用，请使用本地知识库设置。'));
 		let restart = Boolean(action);
 		let dropped: string[] = [];
-		return this.write(state => {
+		const result = this.write(state => {
 			const old = state[key];
 			const next = { ...old, ...change };
 			if (action === 'clear') next.enabled = false;
@@ -224,6 +255,12 @@ export class Retrieval {
 		}, async () => {
 			if (restart) await this[key].start(action);
 			if (!this[key].config.enabled && key === 'chats') for (const id of dropped) await this.chats.purge(id);
+		});
+		const touchesChatExclusions = key === 'chats'
+			&& (change.exclude !== undefined || change.excludedMessages !== undefined || change.deleted !== undefined);
+		if (!touchesChatExclusions) return result;
+		return result.then(async () => {
+			try { await this.onSourceAccessChanged?.(); } catch (error) { console.error('Scribe Ai 记忆 V2 来源排除同步失败。', error); }
 		});
 	}
 
@@ -250,10 +287,10 @@ export class Retrieval {
 		this.chats.changed(id, remove);
 	}
 
-	manage(row: Pick<MemoryRow, 'id' | 'conversationId'>, action: 'exclude' | 'restore' | 'delete' | 'exclude-chat' | 'restore-chat') {
+	async manage(row: Pick<MemoryRow, 'id' | 'conversationId'>, action: 'exclude' | 'restore' | 'delete' | 'exclude-chat' | 'restore-chat') {
 		const { conversationId, id } = row;
 		const restore = action === 'restore' || action === 'restore-chat';
-		return this.write(state => {
+		await this.write(state => {
 			const old = state.chats;
 			const config = { ...old };
 			if (action === 'exclude-chat' || action === 'restore-chat') config.exclude = membership(old.exclude, conversationId, !restore);
@@ -261,21 +298,23 @@ export class Retrieval {
 				config.excludedMessages = membership(old.excludedMessages, id, action === 'exclude');
 				if (action === 'delete') config.deleted = membership(old.deleted, id, true);
 			}
-			const grant = sourceConsent('chats', config, this.embeddings);
+			const grant = this.chatsRetired ? '' : sourceConsent('chats', config, this.embeddings);
 			// 恢复会扩大资料范围：接收方变化后尚未确认时，只能到服务页点“确认授权”。
-			if (restore && !this.chats.target?.local && config.enabled && grant && !this.chats.authorized) throw new Error('Restoring memory requires authorization.');
-			if (this.chats.authorized) config.consent = grant;
+			if (restore && config.enabled && !this.chats.target?.local && grant && !this.chats.authorized) throw new Error('Restoring memory requires authorization.');
+			if (!this.chatsRetired && this.chats.authorized) config.consent = grant;
 			this.epochs.chats++;
-			return { ...state, chats: config };
+			return { ...state, chats: config, historyRevision: (state.historyRevision ?? 0) + 1 };
 		}, async () => {
 			if (restore) this.chats.changed(conversationId);
 			else await this.chats.pruneMessages(conversationId);
 		});
+		// 排除、恢复或永久删除原话后立即通知记忆 V2 复核来源与依赖。
+		try { await this.onSourceAccessChanged?.(); } catch (error) { console.error('Scribe Ai 记忆 V2 来源排除同步失败。', error); }
 	}
 }
 
 export function usesModel(ref: EmbeddingRef, key: Corpus, retrieval: Retrieval) {
-	return sameRef(ref, retrieval[key].config.model);
+	return retrieval.references(ref.providerId, ref.model).includes(key);
 }
 // Observe committed writes, never pending tokens or the mutable UI transcript.
 export function trackConversationChanges(store: ConversationStore, retrieval: Retrieval): ConversationStore {

@@ -1,40 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
-import { builtinRef, type EmbeddingService } from '../semantic/backend';
+import type { MemoryEmbedder } from '../semantic/localMemoryEmbedder';
+export { createLocalMemoryEmbedder, type MemoryEmbedder } from '../semantic/localMemoryEmbedder';
 import { ensureStoredDirectory, readStoredJson, writeStoredJson } from '../storage/jsonFile';
 import { MEMORY_PRIVATE_DIRECTORY } from './paths';
 import { cosineSimilarity, entrySearchText } from './search';
 import type { MemoryEntry } from './types';
-
-/** 可选的本地向量能力；只允许本机模型，绝不借用聊天原话的外发授权。 */
-export interface MemoryEmbedder {
-	readonly identity: () => string;
-	embed(texts: string[], query: boolean, signal: AbortSignal): Promise<Float32Array[]>;
-}
-
-export function createLocalMemoryEmbedder(embeddings: Pick<EmbeddingService, 'target' | 'embed'>): MemoryEmbedder {
-	const localTarget = () => {
-		const target = embeddings.target(builtinRef);
-		return target && target.local && !target.restricted ? target : undefined;
-	};
-	return {
-		identity: () => localTarget()?.identity ?? '',
-		embed: async (texts, query, signal) => {
-			const before = localTarget();
-			if (!before) throw new Error('本地嵌入模型不可用。');
-			return embeddings.embed(builtinRef, texts, {
-				query,
-				signal,
-				authorize: target => {
-					if (!target.local || target.restricted || target.identity !== before.identity) {
-						throw new Error('本地嵌入接收方已变化。');
-					}
-				},
-			});
-		},
-	};
-}
 
 function sha256(value: string): string {
 	return createHash('sha256').update(value, 'utf8').digest('hex');
@@ -83,6 +55,30 @@ export class MemoryVectorIndex {
 	private retryAt = 0;
 	private generation = 0;
 	private writes = Promise.resolve();
+	private readonly lifetime = new AbortController();
+
+	dispose(): Promise<void> {
+		this.lifetime.abort();
+		this.generation++;
+		this.vectors.clear();
+		return this.writes;
+	}
+
+	private async embed(texts: string[], query: boolean, signal: AbortSignal): Promise<Float32Array[]> {
+		const stop = this.lifetime.signal;
+		if (stop.aborted || signal.aborted || !this.embedder) return [];
+		const controller = new AbortController();
+		const abort = () => controller.abort();
+		signal.addEventListener('abort', abort, { once: true });
+		stop.addEventListener('abort', abort, { once: true });
+		try {
+			const values = await this.embedder.embed(texts, query, controller.signal);
+			return controller.signal.aborted ? [] : values;
+		} finally {
+			signal.removeEventListener('abort', abort);
+			stop.removeEventListener('abort', abort);
+		}
+	}
 
 	constructor(private readonly root: string | undefined, private readonly embedder?: MemoryEmbedder) {}
 
@@ -98,23 +94,24 @@ export class MemoryVectorIndex {
 		const file = this.file;
 		if (!file) return;
 		const stored = await readStoredJson(file).catch(() => undefined);
-		this.vectors = decodeVectors(stored, space);
+		if (!this.lifetime.signal.aborted && this.space === space) this.vectors = decodeVectors(stored, space);
 	}
 
 	private persist(): Promise<void> {
 		const file = this.file;
 		const space = this.space;
-		if (!file || !space) return Promise.resolve();
+		if (!file || !space || this.lifetime.signal.aborted) return Promise.resolve();
 		const row = (entry: [string, Float32Array]): [string, string] => {
 			const view = new Uint8Array(entry[1].buffer, entry[1].byteOffset, entry[1].byteLength);
 			return [entry[0], Buffer.from(view).toString('base64')];
 		};
 		const snapshot: StoredVectorIndex = { version: 1, space, rows: [...this.vectors].map(row) };
 		const next = this.writes.then(async () => {
+			if (this.lifetime.signal.aborted) return;
 			try {
 				await ensureStoredDirectory(join(this.root!, '.scribe-ai'));
 				await ensureStoredDirectory(join(this.root!, ...MEMORY_PRIVATE_DIRECTORY.split('/')));
-				await writeStoredJson(file, snapshot);
+				if (!this.lifetime.signal.aborted) await writeStoredJson(file, snapshot);
 			} catch { /* 独立向量索引只是加速缓存，落盘失败时保留关键词与内存向量。 */ }
 		});
 		this.writes = next.catch(() => {});
@@ -125,7 +122,7 @@ export class MemoryVectorIndex {
 	async vectorsFor(entries: readonly MemoryEntry[], signal: AbortSignal): Promise<Map<string, Float32Array>> {
 		const result = new Map<string, Float32Array>();
 		const identity = this.embedder?.identity() ?? '';
-		if (!identity || Date.now() < this.retryAt) return result;
+		if (this.lifetime.signal.aborted || signal.aborted || !identity || Date.now() < this.retryAt) return result;
 		try {
 			await this.load(identity);
 		} catch {
@@ -145,7 +142,7 @@ export class MemoryVectorIndex {
 			const texts = [...missing.values()];
 			for (let i = 0; i < texts.length; i += 32) {
 				const batch = texts.slice(i, i + 32);
-				const vectors = await this.embedder!.embed(batch, false, signal);
+				const vectors = await this.embed(batch, false, signal);
 				if (vectors.length !== batch.length) return result;
 				// 清理或删除已经发生：丢弃在途批量，绝不把已删除条目的向量写回。
 				if (this.generation !== generation) return new Map();
@@ -168,6 +165,7 @@ export class MemoryVectorIndex {
 
 	/** 删除或清理后同步向量索引：只保留仍有效的条目键，并让在途嵌入结果失效。 */
 	async prune(activeKeys: ReadonlySet<string>): Promise<void> {
+		if (this.lifetime.signal.aborted) return;
 		this.generation++;
 		const identity = this.embedder?.identity() ?? '';
 		if (identity) {
@@ -188,14 +186,14 @@ export class MemoryVectorIndex {
 		const file = this.file;
 		if (!file) return;
 		const raw = await readStoredJson(file).catch(() => undefined) as Partial<StoredVectorIndex> | undefined;
-		if (!raw || raw.version !== 1 || typeof raw.space !== 'string' || !Array.isArray(raw.rows)) return;
+		if (this.lifetime.signal.aborted || !raw || raw.version !== 1 || typeof raw.space !== 'string' || !Array.isArray(raw.rows)) return;
 		const rows = raw.rows.filter((row): row is [string, string] => Array.isArray(row)
 			&& typeof row[0] === 'string' && typeof row[1] === 'string' && activeKeys.has(row[0]));
 		if (rows.length === raw.rows.length) return;
 		try {
 			await ensureStoredDirectory(join(this.root!, '.scribe-ai'));
 			await ensureStoredDirectory(join(this.root!, ...MEMORY_PRIVATE_DIRECTORY.split('/')));
-			await writeStoredJson(file, { version: 1, space: raw.space, rows } satisfies StoredVectorIndex);
+			if (!this.lifetime.signal.aborted) await writeStoredJson(file, { version: 1, space: raw.space, rows } satisfies StoredVectorIndex);
 		} catch { /* 清理失败不阻断正常记忆检索。 */ }
 	}
 
@@ -207,7 +205,7 @@ export class MemoryVectorIndex {
 		if (!entryVectors.size) return result;
 		let queryVector: Float32Array | undefined;
 		try {
-			queryVector = (await this.embedder.embed([query.slice(0, 400)], true, signal))[0];
+			queryVector = (await this.embed([query.slice(0, 400)], true, signal))[0];
 		} catch {
 			this.retryAt = Date.now() + 60_000;
 			return result;

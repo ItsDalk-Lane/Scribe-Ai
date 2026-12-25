@@ -617,14 +617,22 @@ for (const loaded of [false, true]) {
 		const task = createTask({ conversationId: 'fixture', instruction: '找工具', refs: [] });
 		const run = await createRunContext(task, { cwd: process.cwd(), model: { providerId: 'fixture', model: 'test' },
 			signal: new AbortController().signal, observer: {} }, 'fixture-config');
-		const ctx = { ...run, app: {} as App, readDelivery: createReadDelivery(), mcpRun };
+		const completed: string[] = [];
+		const ctx = { ...run, app: {} as App, readDelivery: createReadDelivery(), mcpRun,
+			recordAudit: async (row: import('../../types').ConversationAudit) => {
+				if (row.kind === 'tool' && row.phase === 'end') completed.push(row.callId);
+			} };
 		const calls = ['one', 'two'].map(id => ({ id, name: 'search_tools', input: { query: 'tool_' + id } }));
-		const group = await executor.prepareConcurrentGroup!(calls, ctx);
+		const group = await executor.prepareConcurrentGroup!([{ ...calls[0]!, id: 'first' }, ...calls], ctx);
 		assert.ok(group);
+		const first = await group[0]!();
+		assert.equal(first.isError, false, first.content);
+		assert.doesNotMatch(first.content, /Search again/u);
 		settings.servers[0]!.enabled = true;
-		const results = await Promise.all(group.map(execute => execute()));
+		const results = await Promise.all(group.slice(1).map(execute => execute()));
 		assert.equal(waits, 0);
 		for (const result of results) assert.match(result.content, /Search again/u);
+		assert.deepEqual(completed.sort(), ['first', 'one', 'two']);
 		assert.equal(await executor.prepareConcurrentGroup!(calls, ctx), undefined);
 		for (const call of calls) await executor.execute(call, ctx);
 		assert.equal(waits, loaded ? 0 : 2);

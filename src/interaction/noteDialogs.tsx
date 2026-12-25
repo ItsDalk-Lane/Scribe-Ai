@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { realpath, stat } from 'node:fs/promises';
-import { resolve } from 'node:path';
-import { MarkdownView, Modal, Notice, type FileSystemAdapter, type TFile } from 'obsidian';
+import { Modal, Notice, type FileView, type TFile } from 'obsidian';
 import type ScribeAiPlugin from '../main';
 import type { ConversationSnapshot, NoteRef } from '../types';
-import { isWithinPath, normalizeVaultRelativePath } from '../tools/support/pathUtils';
+import { sensitiveFilePath } from '../filePrivacy';
+import { verifyNote } from './quickActions/selection';
+import { confirmEditorSend } from './editorSend';
+import { isNativeFileView } from './nativeEditor';
 import { createModalContentRoot } from '../ui/host/createModalContentRoot';
 import { onPluginLayoutReady } from '../ui/host/pluginLayout';
 import App from './App';
@@ -21,7 +22,7 @@ interface SelectionQuote {
 }
 
 export class NoteDialogs {
-	private readonly buttons = new Map<MarkdownView, { chat: HTMLElement; history: HTMLElement; panel?: ReturnType<typeof openNoteHistory> }>();
+	private readonly buttons = new Map<FileView, { chat: HTMLElement; history: HTMLElement; panel?: ReturnType<typeof openNoteHistory> }>();
 	private modal?: Modal;
 
 	constructor(private plugin: ScribeAiPlugin) {}
@@ -46,7 +47,7 @@ export class NoteDialogs {
 		});
 	}
 
-	private removeHeader(view: MarkdownView) {
+	private removeHeader(view: FileView) {
 		const header = this.buttons.get(view);
 		header?.panel?.dispose();
 		header?.chat.remove();
@@ -56,9 +57,9 @@ export class NoteDialogs {
 
 	private refreshHeaders = () => {
 		const { app } = this.plugin;
-		const views = new Set<MarkdownView>();
+		const views = new Set<FileView>();
 		app.workspace.iterateAllLeaves(({ view }) => {
-			if (!(view instanceof MarkdownView)) return;
+			if (!isNativeFileView(view)) return;
 			views.add(view);
 			const allowed = Boolean(view.file && isPublicVaultItem(app.vault, view.file));
 			let header = this.buttons.get(view);
@@ -99,7 +100,7 @@ export class NoteDialogs {
 		const { app, services } = this.plugin;
 		const { conversations, sessions } = services.orchestration;
 		const path = file.path;
-		if (!isPublicVaultItem(app.vault, file) || file.extension !== 'md') return;
+		if (!isPublicVaultItem(app.vault, file)) return;
 		this.modal?.close();
 
 		const modal = new Modal(app);
@@ -112,24 +113,14 @@ export class NoteDialogs {
 		this.modal = modal;
 
 		const current = () => this.modal === modal;
-		const verifyNote = async () => {
-			const relativePath = normalizeVaultRelativePath(path);
-			if (!relativePath || file.path !== path || app.vault.getFileByPath(path) !== file || !isPublicVaultItem(app.vault, file)) return false;
-			try {
-				const vault = await realpath((app.vault.adapter as FileSystemAdapter).getBasePath());
-				const requested = resolve(vault, relativePath);
-				const actual = await realpath(requested);
-				if (actual !== requested || !isWithinPath(vault, actual)) return false;
-				const entry = await stat(actual);
-				return entry.isFile() && entry.nlink === 1 && app.vault.getFileByPath(path) === file;
-			} catch { return false; }
-		};
+		const validFile = async () => file.path === path && isPublicVaultItem(app.vault, file)
+			&& await verifyNote(this.plugin, path) && file.path === path && app.vault.getFileByPath(path) === file;
 		const local = services.localState;
 		const resize = installNoteDialogResize(modal, local);
 		let sequence = 0;
 		const openSnapshot = async (id?: string, quote?: SelectionQuote, title?: string) => {
 			const version = ++sequence;
-			if (!await verifyNote()) throw new Error(tr('dialog-note-open-failed'));
+			if (!await validFile()) throw new Error(tr('dialog-note-open-failed'));
 			if (quote && !await quote.verify()) throw new Error(tr('the-original-selection-is-unavailable'));
 			const snapshot: ConversationSnapshot = id ? await conversations.load(id) : { id: randomUUID(), kind: 'dialog', runs: [] };
 			if (!current() || sequence !== version) return;
@@ -137,14 +128,17 @@ export class NoteDialogs {
 				throw new Error(uiText().chatHistoryError);
 			}
 			const noteDialog = {
-				path, quote: quote?.text, attachNote: !id || local.noteDialogIds(path).includes(snapshot.id),
+				path, quote: quote?.text,
+				attachNote: !sensitiveFilePath(path) && (!id || local.noteDialogIds(path).includes(snapshot.id)),
 				async onSend() {
 					if (app.vault.getFileByPath(file.path) === file && isPublicVaultItem(app.vault, file)) {
 						await local.linkNoteDialog(file.path, snapshot.id);
 					}
 				},
 				async verify(refs: readonly NoteRef[], quotes: readonly string[]) {
-					if (refs.some((ref) => ref.path === path) && !await verifyNote()) throw new Error(tr('dialog-note-open-failed'));
+					const sensitive = refs.find(ref => sensitiveFilePath(ref.path))?.path;
+					if (sensitive || sensitiveFilePath(path)) await confirmEditorSend(app, sensitive ?? path);
+					if (!current() || sequence !== version || !await validFile()) throw new Error(tr('dialog-note-open-failed'));
 					if (quote && quotes.includes(quote.text) && !await quote.verify()) throw new Error(tr('the-original-selection-is-unavailable'));
 				},
 			};
@@ -166,7 +160,7 @@ export class NoteDialogs {
 					onOpen={(next) => openSnapshot(next)}
 					onRename={async (target, name) => { await sessions.renameConversation(target, name); return true; }}
 					onArchive={(target, archived) => sessions.setConversationArchived(target, archived)}
-					onDelete={(target) => sessions.deleteConversation(target)}
+					onDelete={(target, expected) => sessions.deleteConversation(target, expected)}
 					onFork={(fork) => { void openSnapshot(fork.id).catch(fail); }}
 					onNew={(name) => { void openSnapshot(undefined, undefined, name).catch(fail); }} />);
 			};

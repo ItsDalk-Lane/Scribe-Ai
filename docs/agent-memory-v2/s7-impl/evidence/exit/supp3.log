@@ -1,0 +1,18 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/{s3ContextWiring,s7Evaluation}.test.ts
+✔ S3-WIRING 1：真实产品组装的主模型规则、双块位置、转义、至多一份、空省略与历史摘要剔除 (830.155958ms)
+✔ S3-WIRING 2：真实会话入口矩阵、本轮禁用、总开关关闭、工作区隔离与真实接收方 (1422.167625ms)
+✔ S3-WIRING 3：低剩余上下文先整条裁动态再裁低优先级常驻，保留任务消息与工具回执 (718.08075ms)
+✔ S3-WIRING 4：同轮 5 次工具往返复用选择与单份动态块；派发前撤权重建；预览/取消不报送达；暂停恢复按原版本重建 (2713.407083ms)
+✔ S3-WIRING 5：侧聊不继承任何记忆块与授权，分叉后按新任务重新选择而不复制旧自动块 (590.897125ms)
+✔ S7 M07/M11/M14 默认三条已满，两次真实插话后并行结果不能挤入第二个尾块或冒充送达 (682.538542ms)
+✔ S7 M24 评测无效、空目标及碰巧答对不能计入正确影响 (0.756083ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7082.158625
+
+exit 0

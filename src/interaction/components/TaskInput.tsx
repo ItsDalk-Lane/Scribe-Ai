@@ -6,11 +6,11 @@ import { SIDE_CHAT_ICON } from '../../constants';
 import { retainDraftImages } from '../../orchestration/storage/retainedImages';
 import { userImageReferences } from '../../orchestration/context/imageAttachments';
 import { pdfAttachmentPath } from '../../orchestration/context/pdfAttachments';
-import { fileAttachmentPath } from '../../orchestration/context/fileAttachments';
+import { fileAttachmentPath, imageAttachmentPath } from '../../orchestration/context/fileAttachments';
 import type { ExecutionMode, SkillInfo, SkillMention, SkillRegistry, TaskTarget } from '../../types';
 import { clipboardImages, saveClipboardImage } from '../composerImages';
 import { hasDroppableReferences, resolveDroppedReferences } from '../droppedReferences';
-import { isImageFile, MAX_IMAGES } from '../../tools/support/imageData';
+import { MAX_IMAGES } from '../../tools/support/imageData';
 import { composerShortcut, sideChatCommand } from '../composerKeyboard';
 import { parseSlashCommand, readSlashDraft, slashCommandAcceptsArgs, slashCommandAllowed, slashTargetCommand, slashTargetMatches } from '../slashCommands';
 import type { SlashCommand, SlashCommandName, SlashCommandSurface, SlashSubcommand, SlashTargetChoice } from '../slashCommands';
@@ -178,7 +178,7 @@ export default function TaskInput({
 			if (visible && field.ownerDocument.activeElement === field.ownerDocument.body) field.focus({ preventScroll: true });
 		}
 	}, [suspended, visible, inputRef]);
-	const attachedImages = context.refs.filter(({ kind, lines, path }) => kind !== 'folder' && !lines && isImageFile(path));
+	const attachedImages = context.refs.filter(imageAttachmentPath);
 	const hasPdf = context.refs.some(pdfAttachmentPath);
 	const hasFile = context.refs.some(fileAttachmentPath) || imageAnalysisFallback && attachedImages.length > 0;
 	const documentIssue = !hasPdf && !hasFile ? undefined : !documentAnalysisSupported || isSideCommand

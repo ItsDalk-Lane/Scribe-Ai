@@ -87,7 +87,7 @@ void test('standalone traces redact knowledge and local-evidence addresses witho
 	assert.equal(localEvidence?.baseUrl, 'https://example.invalid/v1');
 	assert.equal(localEvidence?.address, 'https://example.invalid/v1/chat');
 
-	const normal = openStandaloneTraces(join(root, 'normal'));
+	const normal = openStandaloneTraces(join(root, 'normal'), () => -1);
 	const normalAt = at + 20;
 	await normal.record({
 		at: normalAt, endedAt: normalAt + 1, providerId: 'p', model: 'm', api: 'openai-completions',
@@ -166,4 +166,90 @@ void test('usage ledger truncates an unterminated tail even when no complete lin
 	await ledger.record(only);
 	assert.equal(await readFile(join(root, 'usage', '2026-12.jsonl'), 'utf8'), JSON.stringify(only) + '\n');
 	assert.deepEqual(await ledger.load(), [only]);
+});
+
+void test('独立正文到期立即从详情隐藏，清理保留累计用量和月文件中的其他条目', async t => {
+	const { openStandaloneTraces } = await import('../storage/standaloneTraces');
+	const root = await temporary(t);
+	const directory = join(root, 'traces');
+	const day = 86_400_000;
+	let now = new Date(2026, 10, 30, 9).getTime(), days = -1;
+	const traces = openStandaloneTraces(directory, () => days, () => now);
+	const ledger = openUsageLedger(root);
+	const record = async (text: string) => {
+		const event = { at: now, kind: 'completion' as const, providerId: 'p', model: 'm',
+			receipt: { reportedUsage: { prompt: 5, output: 2, total: 7 } } };
+		await ledger.record(usageRecord(event));
+		await traces.record({ ...event, endedAt: now, status: 'ended', api: 'test', baseUrl: 'https://example.invalid?body=' + text,
+			address: 'https://example.invalid/call?body=' + text, system: text, messages: [{ role: 'user', content: text }], output: text, error: text });
+	};
+	const firstMonth = usageMonthFile(now);
+	await record('old-note');
+	now += 2 * day;
+	const secondMonth = usageMonthFile(now);
+	await record('current-note');
+	assert.notEqual(firstMonth, secondMonth);
+	const signal = new AbortController().signal;
+	const session = (await traces.traces.list(signal)).sessions[0]!;
+	const [first, second] = session.requests;
+	assert.match(first!.key, /^2026-11:/u);
+	const detail = (key: string) => traces.traces.read(session.id, key, signal);
+	assert.match(JSON.stringify(await detail(first!.key)), /old-note/u);
+	days = 1;
+	assert.doesNotMatch(JSON.stringify(await detail(first!.key)), /old-note/u);
+	assert.match(JSON.stringify(await detail(second!.key)), /current-note/u);
+	let invalidated = 0;
+	traces.traces.onContentChange!(() => { invalidated++; });
+	const ledgerBefore = await readFile(join(root, firstMonth), 'utf8');
+	assert.equal(await traces.sweep(), 1);
+	assert.equal(await traces.sweep(), 0);
+	assert.equal(invalidated, 1);
+	assert.doesNotMatch(await readFile(join(directory, firstMonth), 'utf8'), /old-note/u);
+	assert.equal(await readFile(join(root, firstMonth), 'utf8'), ledgerBefore);
+	days = 0;
+	await Promise.all([traces.clearContent(), record('no-new-body')]);
+	assert.equal(invalidated, 2);
+	assert.doesNotMatch(await readFile(join(directory, secondMonth), 'utf8'), /current-note|no-new-body/u);
+	assert.doesNotMatch(JSON.stringify(await detail(second!.key)), /current-note/u);
+	const requests = (await traces.traces.list(signal)).sessions[0]!.requests;
+	assert.equal(requests.length, 3);
+	assert.equal(requests.reduce((sum, item) => sum + item.total!, 0), 21);
+	assert.equal((await ledger.load()).reduce((sum, item) => sum + item.total!, 0), 21);
+});
+
+void test('独立请求默认不保存新正文，旧月文件按真实文件名定位，大文件清理保留未识别行并报告', async t => {
+	const { openStandaloneTraces } = await import('../storage/standaloneTraces');
+	const root = await temporary(t);
+	const directory = join(root, 'traces');
+	const at = new Date(2026, 3, 1, 0, 1).getTime();
+	const store = openStandaloneTraces(directory);
+	await store.record({
+		at, endedAt: at, providerId: 'p', model: 'm', api: 'test', kind: 'completion', status: 'ended',
+		baseUrl: 'https://models.test/?q=unwanted', address: 'https://models.test/v1?q=unwanted',
+		messages: [{ role: 'user', content: 'unwanted' }], output: 'unwanted', system: 'unwanted', error: 'unwanted',
+		receipt: { reportedUsage: { total: 10 } },
+	});
+	const current = await readFile(join(directory, usageMonthFile(at)), 'utf8');
+	assert.doesNotMatch(current, /unwanted/u);
+	// 模拟原设备在另一个时区，存到前一月，旧记录正文超过一次读取缓冲区。
+	const previous = join(directory, '2026-03.jsonl');
+	const base = JSON.parse(current) as Record<string, unknown>;
+	const prior = JSON.stringify({ ...base, id: 'old', messages: [{ role: 'user', content: '旧'.repeat(32_000) }] });
+	const malformed = '{"incomplete":';
+	await writeFile(previous, prior + '\n' + malformed + '\n' + JSON.stringify({ ...base, id: 'last' }) + '\n');
+	const signal = new AbortController().signal;
+	const list = await store.traces.list(signal);
+	assert.equal(list.unreadable, 1);
+	const session = list.sessions[0]!;
+	assert.equal(session.requests.length, 3);
+	const first = session.requests.find(row => row.key.endsWith(':old'))!;
+	assert.equal(first.key, '2026-03:old');
+	const read = () => store.traces.read(session.id, first.key, signal);
+	assert.match(JSON.stringify(await read()), /旧旧/u);
+	await assert.rejects(store.clearContent(), /无法识别/u);
+	const cleaned = await readFile(previous, 'utf8');
+	assert.ok(cleaned.includes(malformed));
+	assert.doesNotMatch(cleaned, /旧旧/u);
+	assert.doesNotMatch(JSON.stringify(await read()), /旧旧/u);
+	assert.equal((await store.traces.list(signal)).sessions[0]?.requests.length, 3);
 });

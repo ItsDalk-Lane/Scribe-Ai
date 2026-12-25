@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import http from 'node:http';
 import test from 'node:test';
 import type { ConfiguredModelType, CredentialStore, ModelConnection, ModelService, ScribeSettings } from '../../types';
 import { embeddingRoute, providerEmbeddings, type EmbeddingInput } from '../embeddings';
+import { createNodeFetch } from '../nodeFetch';
 import { createModelService } from '../providers';
 import { createModelCatalogStore, rememberModelDetails, type ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
@@ -17,6 +20,41 @@ const signal = new AbortController().signal;
 const connection: ModelConnection = { api: 'openai-completions', baseUrl: 'https://example.test/v1/', source: 'configured' };
 const input: EmbeddingInput = { providerId: 'custom', model: 'e', signal, input: ['文档一', '文档二'], query: false };
 const credentials = { read: async () => ({ type: 'api_key' as const, key: 'fixture' }) };
+
+void test('向量请求只在数据发出后登记，断流有发送记录，正常返回的用量只登记一次', async t => {
+	let received = 0;
+	const server = http.createServer((request, response) => {
+		request.resume();
+		request.once('end', () => {
+			if (++received === 1) { response.destroy(); return; }
+			response.setHeader('content-type', 'application/json').end(JSON.stringify({
+				data: [{ index: 0, embedding: [1, 2] }], usage: { prompt_tokens: 17 },
+			}));
+		});
+	});
+	server.listen(0, '127.0.0.1');
+	await once(server, 'listening');
+	t.after(() => { server.close(); server.closeAllConnections(); });
+	const endpoint = server.address();
+	assert.ok(endpoint && typeof endpoint === 'object');
+	const local = { ...connection, baseUrl: 'http://127.0.0.1:' + endpoint.port + '/v1' };
+	const events: string[] = [];
+	const sample: EmbeddingInput = {
+		...input, input: ['计量样本'], onDispatch: () => { events.push('sent'); },
+		onUsage: usage => { events.push('usage-' + usage.tokens); },
+	};
+	const cancelled = new AbortController();
+	await assert.rejects(providerEmbeddings({ ...sample, signal: cancelled.signal }, local, credentials,
+		createNodeFetch(() => { cancelled.abort(); return undefined; })), { name: 'AbortError' });
+	assert.deepEqual(events, []);
+	assert.equal(received, 0);
+	const fetcher = createNodeFetch(() => undefined);
+	await assert.rejects(providerEmbeddings(sample, local, credentials, fetcher));
+	assert.deepEqual(events, ['sent']);
+	await providerEmbeddings(sample, local, credentials, fetcher);
+	assert.deepEqual(events, ['sent', 'sent', 'usage-17']);
+	assert.equal(received, 2);
+});
 
 void test('模型目录区分 OpenAI 型号、Gemini 方法、向量输出、服务商声明和普通聊天', async () => {
 	const list = await fetchModelList(async () => Response.json({ data: [

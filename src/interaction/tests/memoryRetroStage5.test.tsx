@@ -9,7 +9,7 @@ import { createSharedCompressedFixture, createStage5Harness, STAGE5_CANDIDATE } 
 
 configure({ getElementError: message => new Error(message ?? 'element not found') });
 
-void test('历史复盘先预览再确认：真实压缩会话、变化强制重预览、预计用量与确认入队；经验以临时 memories 召回且原话不自动注入', async (t) => {
+void test('历史复盘先预览再确认：真实压缩会话、变化强制重预览、预计用量与确认入队；旧经验与原话都不得进入新请求', async (t) => {
 	mockModalHost(t);
 	const { HistoryRetrospectiveContent } = await import('../memory/MemoryHistoryPreview');
 	const { createMemoryRetrospectiveService } = await import('../../orchestration/memory/retrospective');
@@ -142,7 +142,7 @@ void test('历史复盘先预览再确认：真实压缩会话、变化强制重
 	// 记忆文件不重复保存用户原话与请求正文。
 	const entryFile = harness.drive.files.get(entry.path) ?? '';
 	assert.doesNotMatch(entryFile, /修复测试并验证|已完成修复，测试通过/u);
-	// 后续新聊天自动以临时 <memories> 伪用户消息召回经验；原话不会被自动注入。
+	// 即使传入仍可读的旧服务，后续新聊天也不能重新启用旧注入。
 	const run = harness.memory.createRun({ workspacePath: harness.root, conversationId: 'conv-live', taskId: 'task-live' });
 	t.after(() => run.dispose());
 	const query = '修复测试失败前怎么定位失败用例';
@@ -156,12 +156,12 @@ void test('历史复盘先预览再确认：真实压缩会话、变化强制重
 	const request = await createContextBuilder({ all: () => [], find: () => undefined }).build(ctx, [taskMessage(task.request)], 100_000);
 	const synthetic = request.messages.filter(message => message.role === 'user'
 		&& message.promptSections?.some(section => section.nested?.some(child => child.tag === 'memories')));
-	assert.equal(synthetic.length, 1, '经验通过临时 memories 伪用户消息提供');
-	assert.match(synthetic[0]!.promptSections![0]!.nested![0]!.text, new RegExp(entry.id, 'u'));
+	assert.equal(synthetic.length, 0);
 	const rendered = request.messages.map(promptText).join('\n');
-	assert.match(rendered, /<memories>/u);
+	assert.doesNotMatch(rendered, /<memories>/u);
+	assert.ok(!rendered.includes(entry.id));
 	assert.doesNotMatch(rendered, /修复测试并验证|npm test/u, '原话与工具正文不在未调用工具时自动注入');
-	assert.equal(request.memoryTrace?.some(item => item.origin === 'experience' && item.selected), true);
+	assert.equal(request.memoryTrace, undefined);
 	assert.equal((await store.list({ statuses: ['active'] })).some(item => item.category === 'experience'), true);
 	assert.ok(Buffer.byteLength(JSON.stringify((await compressed.store.load(compressed.id)).runs[0]?.state.messages)) > 0);
 	// 来源仍可由 ConversationStore 按需读取（分叉/原话核对路径不读归档文件本身）。

@@ -16,6 +16,10 @@ export function selectUiText<T>(translations: Localized<T>): T {
 	return translations[languageIndex[uiLanguage()]];
 }
 
+export function localizeUi(...translations: Localized<string>): string {
+	return selectUiText(translations);
+}
+
 // Preserve the previous language of exported notes.
 export function existingContentText(chinese: string, english: string): string {
 	return uiLanguage() === 'en' ? english : chinese;

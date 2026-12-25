@@ -16,8 +16,9 @@ export function renderInDom(t: TestContext, content: ReactNode) {
 		try { unmount(); }
 		finally { container.remove(); }
 	});
-	flushSync(() => root.render(content));
-	return { ...within(container), container, unmount };
+	const rerender = (next: ReactNode) => flushSync(() => root.render(next));
+	rerender(content);
+	return { ...within(container), container, rerender, unmount };
 }
 
 // The production React build used by node:test has flushSync but does not export act.

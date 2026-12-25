@@ -1,0 +1,139 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s7Isolation.test.ts
+✔ S7 M05 接收方、原文和技能分别绑定 unchanged (13.112708ms)
+✖ S7 M05 接收方、原文和技能分别绑定 online (7.80425ms)
+✖ S7 M05 接收方、原文和技能分别绑定 restart (7.376833ms)
+✖ S7 A4 退出阻止迟到变更和回执 forgetRecord (9.646167ms)
+✖ S7 A4 退出阻止迟到变更和回执 disableRecord (7.568458ms)
+✖ S7 M04/17 侧聊和分叉不复制记忆权限、隐藏调用和回执，其他结果保留 (19.054709ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 1
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 147.446583
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68656:92
+✖ S7 M05 接收方、原文和技能分别绑定 online (7.80425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68705:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68656:92
+✖ S7 M05 接收方、原文和技能分别绑定 restart (7.376833ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'allowed'
+  - 'denied'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68704:82)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'allowed',
+    expected: 'denied',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68716:89
+✖ S7 A4 退出阻止迟到变更和回执 forgetRecord (9.646167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + {
+  +   binding: {
+  +     conversationId: '',
+  +     targetVersion: '',
+  +     taskId: '',
+  +     templateVersion: '2.0.0',
+  +     workspaceKey: null
+  +   },
+  +   items: [],
+  +   mode: 'fast',
+  +   status: 'empty',
+  +   token: 'r_b1d5ea9641824fa6ab0f9c2d',
+  +   tool: 'SearchMemory',
+  +   version: 1
+  + }
+  - undefined
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68729:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { version: 1, tool: 'SearchMemory', token: 'r_b1d5ea9641824fa6ab0f9c2d', mode: 'fast', status: 'empty', items: [], binding: { taskId: '', targetVersion: '', conversationId: '', workspaceKey: null, templateVersion: '2.0.0' } },
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68716:89
+✖ S7 A4 退出阻止迟到变更和回执 disableRecord (7.568458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + {
+  +   binding: {
+  +     conversationId: '',
+  +     targetVersion: '',
+  +     taskId: '',
+  +     templateVersion: '2.0.0',
+  +     workspaceKey: null
+  +   },
+  +   items: [],
+  +   mode: 'fast',
+  +   status: 'empty',
+  +   token: 'r_612258354373498f9c3d1915',
+  +   tool: 'SearchMemory',
+  +   version: 1
+  + }
+  - undefined
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68729:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { version: 1, tool: 'SearchMemory', token: 'r_612258354373498f9c3d1915', mode: 'fast', status: 'empty', items: [], binding: { taskId: '', targetVersion: '', conversationId: '', workspaceKey: null, templateVersion: '2.0.0' } },
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68735:35
+✖ S7 M04/17 侧聊和分叉不复制记忆权限、隐藏调用和回执，其他结果保留 (19.054709ms)
+  AssertionError [ERR_ASSERTION]: The input was expected to not match the regular expression /TEST-|SearchMemory|memoryV2Receipt|memoryGrant/u. Input:
+  
+  '[{"role":"user","content":"普通指示"},{"role":"user","content":"正常插话","memoryGrant":{"allowed":false,"recipient":"TEST-PARENT-RECIPIENT"}},{"role":"assistant","content":"","toolCalls":[{"id":"memory","name":"SearchMemory","input":{"query":"TEST-SECRET-QUERY"}},{"id":"normal","name":"Read","input":{"path":"demo.md"}}]},{"role":"tool","toolCallId":"memory","toolName":"SearchMemory","content":"TEST-RECEIPT-ONLY","memoryV2Receipt":{"tool":"SearchMemory","token":"TEST-TOKEN"}},{"role":"tool","toolCallId":"normal","toolName":"Read","content":"普通文件内容"},{"role":"assistant","content":"正常对话结束"}]'
+  
+      at verify (<tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68751:27)
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-z9drhw/orchestration/memoryV2/tests/s7Isolation.test.cjs:68754:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '[{"role":"user","content":"普通指示"},{"role":"user","content":"正常插话","memoryGrant":{"allowed":false,"recipient":"TEST-PARENT-RECIPIENT"}},{"role":"assistant","content":"","toolCalls":[{"id":"memory","name":"SearchMemory","input":{"query":"TEST-SECRET-QUERY"}},{"id":"normal","name":"Read","input":{"path":"demo.md"}}]},{"role":"tool","toolCallId":"memory","toolName":"SearchMemory","content":"TEST-RECEIPT-ONLY","memoryV2Receipt":{"tool":"SearchMemory","token":"TEST-TOKEN"}},{"role":"tool","toolCallId":"normal","toolName":"Read","content":"普通文件内容"},{"role":"assistant","content":"正常对话结束"}]',
+    expected: /TEST-|SearchMemory|memoryV2Receipt|memoryGrant/u,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+
+exit 1

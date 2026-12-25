@@ -3,6 +3,8 @@ import test from 'node:test';
 import type { ModelRequest, ToolCall } from '../../types';
 import { digest } from '../../orchestration/semantic/sources';
 import { recipientKey, type Retrieval } from '../../orchestration/semantic/service';
+import { defineTool, objectSchema, textOutput } from '../../tools/defineTool';
+import { registerModule } from '../../tools/toolRegistry';
 import { memoryTools } from '../../tools/memoryTools';
 import { emptyModelResponse, fixture } from './agentFixture';
 import { ask, defaultModules, restart, scripted, text, type Store } from './deliveryFixture';
@@ -118,7 +120,13 @@ void test('本地检索来源变化、撤回或跨接收方时不回放旧原文
 	assert.doesNotMatch(text(live4.requests[0]!), /星云预算填 42 元/u, '跨接收方不回放旧笔记原文');
 });
 
-void test('SearchLocal 主动检索回执跨轮按版本安全恢复，来源失效时一致省略', async t => {
+void test('兼容旧版已保存的检索回执，来源失效时省略且不再注册旧工具', async t => {
+	// 仅在首轮模拟旧版本写入回执，升级后使用生产工具注册表。
+	const legacy = registerModule('standard', () => [defineTool({
+		name: 'SearchLocal', description: 'Legacy local lookup', inputSchema: objectSchema({ query: { type: 'string' } }, ['query']),
+		isReadOnly: true, effects: ['history-read'], ...textOutput,
+		prepare(input, ctx) { return { run: () => ctx.recall!.lookup(input.query, 'notes') }; },
+	})]);
 	const { app } = await fixture(t);
 	const { stub, state } = retrievalStub();
 	const toolStep = (): ToolCall => call('local-1', 'SearchLocal', { query: '星云预算', intent: '检索本地笔记' });
@@ -128,19 +136,20 @@ void test('SearchLocal 主动检索回执跨轮按版本安全恢复，来源失
 			return reply('第一轮完成。');
 		}]);
 	const first = attach(restart(app, {
-		service: live1.service, models, modules: (all) => defaultModules(all, [memoryTools]),
+		service: live1.service, models, modules: (all) => defaultModules(all, [legacy]),
 	}), stub);
 	t.after(() => first.sessions.dispose());
 	const id = await first.sessions.createConversation();
-	await ask(first.sessions, id, '查询星云预算。');
+	await ask(first.sessions, id, '用 SearchLocal 本地检索星云预算。');
 	const expanded = live1.requests[1]!.messages.find((message) => message.toolName === 'SearchLocal')!;
-	assert.ok(expanded.content.includes(noteText));
+	assert.ok(expanded.content.includes(noteText), expanded.content);
 	state.searches.length = 0;
 
 	const live2 = scripted(['第二轮完成。']);
 	const second = attach(restart(app, { service: live2.service, models, modules: (all) => defaultModules(all, [memoryTools]) }), stub);
 	t.after(() => second.sessions.dispose());
 	await ask(second.sessions, id, '继续。');
+	assert.ok(!live2.requests[0]!.tools.some(tool => tool.name === 'SearchLocal'));
 	const replayed = live2.requests[0]!.messages.find((message) => message.toolName === 'SearchLocal')!;
 	assert.equal(replayed.content, expanded.content, '主动检索回执跨轮原样恢复');
 	assert.equal(state.searches.some((query) => query.includes('星云')), false, '旧回执不重新检索');

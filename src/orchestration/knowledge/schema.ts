@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS usage_records (
 	created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_usage_job ON usage_records(job_id);
+CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_records(created_at);
 `;
 
 function tableExists(db: SqliteDatabase, name: string): boolean {

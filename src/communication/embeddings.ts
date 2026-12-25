@@ -18,6 +18,7 @@ export interface EmbeddingInput {
 	/** Expected index width. This must not be sent to models with fixed dimensions. */
 	dimensions?: number;
 	authorize?: (endpoint: string) => void;
+	onDispatch?: () => void;
 	onUsage?: (usage: { count: number; tokens?: number; duration: number }) => void;
 }
 
@@ -97,7 +98,7 @@ async function post(request: EmbeddingInput, route: EmbeddingRoute, input: strin
 		check();
 	}
 	const start = Date.now();
-	const init: DiagnosticRequestInit = { method: 'POST', signal, redirect: 'error', headers, body, beforeDispatch: check };
+	const init: DiagnosticRequestInit = { method: 'POST', signal, redirect: 'error', headers, body, beforeDispatch: check, onDispatched: request.onDispatch };
 	meter.sentAt = start;
 	meter.dispatched = true;
 	const response = await fetcher(endpoint, init);

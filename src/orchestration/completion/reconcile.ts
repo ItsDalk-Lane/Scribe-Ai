@@ -90,7 +90,7 @@ function earlierBoundaries(text: string): number[] {
 
 /** 步骤 5：围栏与行内标记完整性。补全不能新增未闭合的标记。 */
 function integrity(text: string, ctx: CompletionContext): Outcome {
-	if (ctx.mode === 'code') return { text };
+	if (ctx.format || ctx.mode === 'code') return { text };
 	if (FENCE_LINE.test(text)) return { discard: 'unclosed_fence' };
 	const ceiling = unpaired(ctx.lineBefore + ctx.lineAfter);
 	if (unpaired(ctx.lineBefore + text + ctx.lineAfter) <= ceiling) return { text };
@@ -118,7 +118,7 @@ function repeatsListItem(text: string, ctx: CompletionContext): boolean {
 
 /** 保留光标所在的句子或条目，拒绝把行中缺口扩成新块。 */
 function writingUnit(text: string, ctx: CompletionContext): Outcome {
-	if (ctx.mode === 'code') return { text };
+	if (ctx.format || ctx.mode === 'code') return { text };
 	if (/^\s*<br\s*\/?>\s*$/iu.test(text)) return { discard: 'block_conflict' };
 	const marker = BLOCK_MARKER.exec(text);
 	if (marker && ctx.lineBefore.trim() && !FENCE_LINE.test(text)) {
@@ -155,6 +155,11 @@ export function reconcile(raw: RawFim, ctx: CompletionContext, options: { clause
 
 	// 清除残留停止串。光标在空行时允许模型先回一个换行。
 	let text = raw.text.replace(/\r\n?/gu, '\n');
+	if (ctx.format?.kind === 'code') {
+		// 聊天模型偶尔给代码套上围栏。只处理开头的包装，保留正文缩进。
+		text = text.replace(/^```[^\n]*\n/u, '').replace(/\n```[ \t]*$/u, '');
+		if (/^[ \t]+$/u.test(ctx.lineBefore) && text.startsWith(ctx.lineBefore)) text = text.slice(ctx.lineBefore.length);
+	}
 	if (!ctx.lineBefore) text = text.replace(/^\n+/u, '');
 	const control = CONTROL_TOKEN.exec(text);
 	if (control) text = text.slice(0, control.index);

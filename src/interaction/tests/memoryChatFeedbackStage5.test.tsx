@@ -115,7 +115,7 @@ void test('对话中的长期记忆反馈只显示操作、链接详情并可撤
 	assert.equal(within(extra.container).getAllByRole('button', { name: 'Undo' }).length, 2);
 	assert.equal(within(extra.container).getAllByRole('button', { name: 'View details' }).length, 3);
 });
-void test('轻量反馈只读内存召回索引与复盘事件，不打开聊天重读轨迹正文，未启用记忆时不读取', async (t) => {
+void test('旧召回索引和复盘事件不再订阅，历史只读反馈不得重读轨迹正文', async (t) => {
 	const { loadConversationMemoryFeedback } = await import('../components/MemoryFeedbackRow');
 	const { createConversationStore } = await import('../../orchestration/storage/conversationStore');
 	const { normalizeSettings } = await import('../../orchestration/settings/defaults');
@@ -166,19 +166,15 @@ void test('轻量反馈只读内存召回索引与复盘事件，不打开聊天
 	};
 	const feedback = await loadConversationMemoryFeedback(services as never, 'conv-trace');
 	const entries = feedback.get('task-trace') ?? [];
-	assert.deepEqual(entries.map(entry => [entry.action, entry.entryId, entry.pending ?? false]), [
-		['recall', 'entry-used', false],
-		['review-updated', 'entry-review', false],
-		['review-pending', 'entry-pending', true],
-	]);
+	assert.equal(entries.length, 0);
 	assert.equal(entries.some(entry => entry.entryId === 'entry-from-trace-should-not-read'), false, '未采用/未缓存条目不显示为已使用');
 	assert.equal(fullTraceReads, 0, '聊天反馈不得打开完整请求轨迹');
-	assert.equal(retroReads, 1, '仅在记忆启用时读取一次当前会话的复盘反馈');
+	assert.equal(retroReads, 0, '旧记忆开关开启也不能调用旧复盘');
 	assert.doesNotMatch(JSON.stringify(feedback), /隐藏摘要|隐藏标题|原话正文/u, '反馈元数据不包含任何记忆或历史正文');
 	// 关闭记忆后既不读复盘反馈，也不读完整轨迹。
 	settings.memory = { enabled: false };
 	const disabled = await loadConversationMemoryFeedback(services as never, 'conv-trace');
 	assert.equal(disabled.size, 0);
-	assert.equal(retroReads, 1);
+	assert.equal(retroReads, 0);
 	assert.equal(fullTraceReads, 0);
 });

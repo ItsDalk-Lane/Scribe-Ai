@@ -1,0 +1,33 @@
+✔ S4-FIX4-1a：关闭两个自动块后，真实 Anthropic Messages 适配器单次合法查询与合法写入必须正常交付调用编号与原生 JSON 回执 (1154.194375ms)
+✖ S4-FIX4-1b：真实 Anthropic Messages 协议下重试、同任务暂停重启恢复与保温均保留合法回执，历史混合签名批次整批省略 (2014.452709ms)
+✔ S4-FIX4-3b：真实会话取得常驻写入预览后取消任务，确认原预览回调不得生效；正常完成后仍有效的预览照常生效 (437.006ms)
+✔ S4-FIX4-8a：真实会话“列出最近对话”未声明 call_tool 时拒绝经 call_tool 调用，直接调用已声明工具与合法发现通道正例保留 (665.78175ms)
+✔ S4-FIX4-8b：真实会话中旧式 MemorySave 与畸形/嵌套敏感间接调用不留存在会话文件、审计与关闭记忆后的历史请求 (665.028666ms)
+✔ S4-FIX4-MATRIX：真实协议适配下入口矩阵、专用清单、满窗口、硬上限、压缩重建与重启组合验证 (2090.18425ms)
+✔ S4-FIX4-1c：实际签名混合响应在当前任务交付两对结果，重开进入历史后整批省略并保留普通读取结果 (520.874667ms)
+✔ S4-FIX4-8c：辅助模型成功与中断时，工具分片、原始回复与诊断均不保留旧式嵌套记忆内容 (0.940333ms)
+✔ S4-FIX4-8d：原生增量协议只在真实搜索回执之后增加待办声明，初始清单不改写 (541.186875ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 8
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 8325.094042
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-iJt9RD/orchestration/memoryV2/tests/s4Fix4Wiring.test.cjs:313873:36
+✖ S4-FIX4-1b：真实 Anthropic Messages 协议下重试、同任务暂停重启恢复与保温均保留合法回执，历史混合签名批次整批省略 (2014.452709ms)
+  AssertionError [ERR_ASSERTION]: 历史签名混合批次必须保留已核实的普通间接工具结果
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iJt9RD/orchestration/memoryV2/tests/s4Fix4Wiring.test.cjs:313998:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

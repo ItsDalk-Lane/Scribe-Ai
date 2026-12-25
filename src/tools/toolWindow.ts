@@ -70,6 +70,8 @@ export interface SavedToolWindow {
 	/** 模型路由（目的地指纹与协议，不含地址和密钥）、工作区与权限模式的指纹；不含会话编号，分叉出的对话可以沿用。 */
 	route: string;
 	transport: ToolTransport;
+	/** 子场景表面（含权限与固定工具契约版本）；缺省按主场景兼容旧记录。 */
+	surface?: string;
 	/** 提交时本轮已保存的消息数；从中间改写时丢弃其后的窗口，不留下未来状态。 */
 	after: number;
 	initial: SavedToolDeclaration[];
@@ -103,12 +105,16 @@ export interface PlanToolWindowOptions {
 	alwaysNames?: readonly string[];
 	/** 普通续轮中新出现的当前任务必需工具。 */
 	requiredNames?: readonly string[];
+	/** 优先保留的控制工具与固定记忆工具；硬上限下先裁掉可选推荐。 */
+	protectedNames?: readonly string[];
 	turnAnchor: string;
 	discoveries: readonly ToolWindowDiscovery[];
 	candidates: ReadonlyMap<string, ToolWindowCandidate>;
 	/** 当前消息里仍存在的锚点；压缩后清理无效的旧去重记录。 */
 	validAnchors?: ReadonlySet<string>;
 	softLimit?: number;
+	/** 模型单次请求可声明的工具硬上限（默认 128）；超出时按优先级裁减。 */
+	hardLimit?: number;
 }
 
 export interface ToolWindowPlan {
@@ -117,9 +123,14 @@ export interface ToolWindowPlan {
 	requestTools: ToolSpec[];
 	/** 当前仍可调用的工具（重放全部事件后）。 */
 	active: ToolSpec[];
+	/** 必要控制工具本身已超过硬上限：本轮工具不可用，拒绝直接或间接调用。 */
+	unavailable?: boolean;
+	/** 因硬上限被裁掉或整体不可用的工具名，执行阶段同样拒绝。 */
+	trimmed?: string[];
 }
 
 export const defaultToolSoftLimit = 20;
+export const toolDeclarationHardLimit = 128;
 
 export function declarationOf({ name, description, inputSchema }: ToolSpec): string {
 	return JSON.stringify([name, description, inputSchema]);
@@ -155,8 +166,8 @@ function legacyToolWindowRoutes(model: RunContext['model'], destination: RunCont
 }
 
 /** 窗口内容标识，不含消息位置：连续请求内容相同就不重复写会话记录。 */
-export function savedToolWindowKey({ route, transport, initial, events, processed, mcp, windowKey, mcpCatalogRoom }: SavedToolWindow): string {
-	return JSON.stringify([route, transport, initial, events, processed, mcp ?? null, windowKey ?? null, mcpCatalogRoom ?? null]);
+export function savedToolWindowKey({ route, transport, surface, initial, events, processed, mcp, windowKey, mcpCatalogRoom }: SavedToolWindow): string {
+	return JSON.stringify([route, transport, surface ?? null, initial, events, processed, mcp ?? null, windowKey ?? null, mcpCatalogRoom ?? null]);
 }
 
 /** 只保留与连接无关的稳定身份：服务编号、远端工具名（资源入口记类别）和连接配置的指纹，不写地址、命令或密钥。 */
@@ -182,6 +193,7 @@ export function saveToolWindow(state: ToolWindowState, route: string, after: num
 	}
 	return {
 		route, transport: state.mode, after,
+		...(state.surface !== 'default' && { surface: state.surface }),
 		initial: state.initial.map(declaration),
 		events: state.events.map((event) => ({ anchor: event.anchor,
 			...(event.tools?.length && { tools: event.tools.map(declaration) }),
@@ -252,8 +264,9 @@ function isAnchorList(value: unknown): boolean {
 /** 内容无效的窗口按没有记录处理，对话照常重建；它只是可重建的缓存，不参与对话完整性。 */
 export function isSavedToolWindow(value: unknown): value is SavedToolWindow {
 	if (!value || typeof value !== 'object') return false;
-	const { route, transport, after, initial, events, processed, mcp, windowKey, mcpCatalogRoom } = value as SavedToolWindow;
+	const { route, transport, surface, after, initial, events, processed, mcp, windowKey, mcpCatalogRoom } = value as SavedToolWindow;
 	return typeof route === 'string' && /^[a-f0-9]{64}$/u.test(route) && typeof transport === 'string' && transports.has(transport)
+		&& (surface === undefined || typeof surface === 'string' && surface.length > 0 && surface.length <= 256)
 		&& Number.isSafeInteger(after) && after >= 0
 		&& Array.isArray(initial) && initial.length <= 2048 && initial.every(isDeclaration)
 		&& Array.isArray(events) && events.length <= 2048 && events.every((event: unknown) => Boolean(event) && typeof event === 'object'
@@ -297,7 +310,7 @@ export function restoredToolWindow(saved: SavedToolWindow, candidates?: Readonly
 	};
 	const kept = (declarations: SavedToolDeclaration[] | undefined) => declarations?.flatMap((declaration) => live(declaration) ?? []);
 	return {
-		mode: saved.transport, surface: 'default',
+		mode: saved.transport, surface: saved.surface ?? 'default',
 		initial: saved.initial.flatMap((declaration) => live(declaration) ?? []),
 		events: saved.events.flatMap((event) => {
 			const tools = kept(event.tools);
@@ -377,6 +390,32 @@ function bindingsFor(names: readonly string[], candidates: ReadonlyMap<string, T
 
 const isPending = (spec: ToolSpec): spec is ToolSpec & { pending: NonNullable<ToolSpec['pending']> } => Boolean(spec.pending);
 
+function enforceHardLimit(state: ToolWindowState, options: PlanToolWindowOptions, hardLimit: number): { state: ToolWindowState; unavailable?: boolean; trimmed?: string[] } {
+	const declared = replayToolSpecs(state.initial, state.events).filter(tool => !isPending(tool));
+	if (declared.length <= hardLimit) return { state };
+	const protectedSet = new Set(options.protectedNames ?? []);
+	const protectedCount = declared.filter(tool => protectedSet.has(tool.name)).length;
+	if (protectedCount > hardLimit) {
+		return { state: { ...state, initial: [], events: [] }, unavailable: true, trimmed: declared.map(tool => tool.name) };
+	}
+	const order = new Map(declared.map((tool, index) => [tool.name, index]));
+	const always = new Set(options.alwaysNames ?? []);
+	const keep = new Set(options.keepNames ?? []);
+	const initial = new Set(options.initialNames);
+	const rank = (name: string) => protectedSet.has(name) ? 0 : always.has(name) ? 1 : keep.has(name) ? 2 : initial.has(name) ? 3 : 4;
+	const ordered = [...declared].sort((a, b) => rank(a.name) - rank(b.name) || (order.get(a.name)! - order.get(b.name)!));
+	const allowed = new Set(ordered.slice(0, hardLimit).map(tool => tool.name));
+	const trimmed = declared.filter(tool => !allowed.has(tool.name)).map(tool => tool.name);
+	const filterSpecs = (tools: ToolSpec[] | undefined) => tools?.flatMap(tool => allowed.has(tool.name) ? [tool] : []);
+	const events = state.events.flatMap(event => {
+		const tools = filterSpecs(event.tools);
+		const removed = event.removed?.filter(name => !allowed.has(name));
+		if (event.tools && !tools?.length && !removed?.length) return [];
+		return [{ ...event, ...(tools?.length ? { tools } : { tools: undefined }), ...(removed?.length ? { removed } : { removed: undefined }) }];
+	});
+	return { state: { ...state, initial: filterSpecs(state.initial) ?? [], events }, ...(trimmed.length ? { trimmed } : {}) };
+}
+
 export function planToolWindow(options: PlanToolWindowOptions): ToolWindowPlan {
 	const { previous, mode, surface, candidates, discoveries } = options;
 	const softLimit = Math.max(1, options.softLimit ?? defaultToolSoftLimit);
@@ -428,7 +467,9 @@ export function planToolWindow(options: PlanToolWindowOptions): ToolWindowPlan {
 			...(previous?.windowKey && { windowKey: previous.windowKey }),
 			...(previous?.mcpCatalogRoom !== undefined && { mcpCatalogRoom: previous.mcpCatalogRoom }),
 		};
-		return finish(state, mode);
+		const limited = enforceHardLimit(state, options, Math.max(1, options.hardLimit ?? toolDeclarationHardLimit));
+		const plan = finish(limited.state, mode);
+		return { ...plan, ...(limited.unavailable ? { unavailable: true } : {}), ...(limited.trimmed?.length ? { trimmed: limited.trimmed } : {}) };
 	}
 
 	const previousInitial = initial!;
@@ -493,7 +534,9 @@ export function planToolWindow(options: PlanToolWindowOptions): ToolWindowPlan {
 		...(previous.windowKey && { windowKey: previous.windowKey }),
 		...(previous.mcpCatalogRoom !== undefined && { mcpCatalogRoom: previous.mcpCatalogRoom }),
 	};
-	return finish(state, mode);
+	const limited = enforceHardLimit(state, options, Math.max(1, options.hardLimit ?? toolDeclarationHardLimit));
+	const plan = finish(limited.state, mode);
+	return { ...plan, ...(limited.unavailable ? { unavailable: true } : {}), ...(limited.trimmed?.length ? { trimmed: limited.trimmed } : {}) };
 }
 
 function finish(state: ToolWindowState, mode: ToolTransport): ToolWindowPlan {

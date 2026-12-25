@@ -27,6 +27,11 @@ export interface MemorySourceRef {
 	sourceVersion: string;
 	/** 分支原始身份；缺省按会话本身计数。 */
 	branch?: string;
+	/** 无稳定编号消息的已提交序号与内容指纹；用于原话检索精确核对。 */
+	ordinal?: number;
+	contentFingerprint?: string;
+	/** 工具回执来源的调用编号；缺少编号的回执不能按首条用户原话处理。 */
+	callId?: string;
 }
 
 export interface MemoryEvidence {

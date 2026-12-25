@@ -1,0 +1,17 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s6Review.test.ts
+✔ S6 M01 个人对话与只读管理视图均不能控制其他工作区的任务 (19.39925ms)
+✔ S6 M06 常驻预览确认之后并发变更 body (15.735375ms)
+✔ S6 M06 常驻预览确认之后并发变更 order (8.642875ms)
+✔ S6 M06 常驻预览确认之后并发变更 settings (8.262375ms)
+✔ S6 M07 事件日期参与预算并且不会用有效期冒充日期 (13.562625ms)
+✔ S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同 (13.289083ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 151.49775
+
+exit 0

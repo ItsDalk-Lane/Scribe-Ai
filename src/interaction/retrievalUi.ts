@@ -3,13 +3,11 @@ import { createHostButton } from '../ui/host/nativeControls';
 import type { ModelOverride, QueuedModelDestination, TaskRequest } from '../types';
 import type ScribeAiPlugin from '../main';
 import { builtinRef } from '../orchestration/semantic/backend';
-import type { Corpus } from '../orchestration/semantic/engine';
 import { workspaceKey } from '../orchestration/semantic/recall';
 import { confirmAction } from './ConfirmModal';
-import { freezeMemoryGrant, markMemoryGrantDenied } from '../orchestration/memory/grant';
+import { captureTaskGrant, recipientFromDestination } from '../orchestration/memoryV2/capture';
+import { selectedMemoryPipeline } from '../orchestration/memoryV2/runtime';
 import { tr } from './locales/translate';
-
-export const sourceLabel = (key: Corpus) => tr(`service-${key}`);
 
 /** 提交时固定本轮可读取的来源，之后的设置变化不会扩大已提交的这一轮。 */
 export function captureReading(plugin: ScribeAiPlugin, request: TaskRequest, destination?: QueuedModelDestination) {
@@ -19,13 +17,29 @@ export function captureReading(plugin: ScribeAiPlugin, request: TaskRequest, des
 }
 
 /** 在新输入进入提交或队列时冻结长期记忆授权与聊天接收方；旧任务缺少该记录时保守不注入。 */
-export function captureMemoryGrant(plugin: ScribeAiPlugin, request: TaskRequest, destination?: QueuedModelDestination, persistDenial = false) {
-	if (request.memoryGrant !== undefined) return;
-	const grant = freezeMemoryGrant(plugin.services.settings, request, {
-		providerId: destination?.providerId, model: destination?.model, destination,
-	});
-	if (grant.allowed || persistDenial) request.memoryGrant = grant;
-	else markMemoryGrantDenied(request);
+export async function captureMemoryGrant(plugin: ScribeAiPlugin, request: TaskRequest, destination?: QueuedModelDestination, persistDenial = false) {
+	const pipeline = selectedMemoryPipeline(plugin.services.settings);
+	const v2Selected = pipeline === 'v2';
+	if (pipeline==='disabled') { request.memoryV2Disabled=true; return; }
+	const memoryV2 = plugin.services.memoryV2;
+	if (memoryV2 && request.memoryV2Grant === undefined && v2Selected) {
+		const ownerContext = plugin.services.localState?.memoryScope ?? '';
+		// 提取与整理接收方必须与主聊天接收方分别绑定；后台实际发往哪个模型，提交时就授权哪个模型。
+		const receivers = memoryV2.backgroundReceivers();
+		const captured = await captureTaskGrant(memoryV2, {
+			ownerContext, request, capturedBy: persistDenial ? 'queue' : 'submit',
+			recipient: recipientFromDestination(plugin.services.settings, destination),
+			...(memoryV2.deepReceiver() ? { deepRecipient: memoryV2.deepReceiver()! } : {}),
+			...(receivers.extract ? { extractRecipient: receivers.extract } : {}),
+			...(receivers.consolidate ? { consolidateRecipient: receivers.consolidate } : {}),
+			...(plugin.services.settings.memoryV2?.originalTextAuthorized === true ? { originalTextAuthorized: true } : {}),
+			...(plugin.services.settings.memoryV2?.deep?.originalTextAuthorized === true ? { deepOriginalAuthorized: true } : {}),
+			...(request.workspace ? { workspace: request.workspace } : {}),
+			roundText: request.instruction,
+		});
+		if (captured) request.memoryV2Grant = captured;
+	}
+	if (v2Selected && !request.memoryV2Grant) request.memoryV2Disabled=true;
 }
 
 export function confirmRetrieval(plugin: ScribeAiPlugin, title: string, message: string, confirmText: string, cancelText = tr('cancel')) {
@@ -39,7 +53,7 @@ export function modelReferences(plugin: ScribeAiPlugin, provider: string, model?
 	const index = plugin.services.retrieval;
 	const refs = index?.references?.(provider, model) ?? [];
 	if (!refs.length) return;
-	return { services: refs.map(sourceLabel).join(' / '), n: refs.reduce((n, key) => n + index[key].status.vectors, 0) };
+	return { services: tr('service-notes'), n: refs.reduce((n, key) => n + index[key].status.vectors, 0) };
 }
 
 export function removalText(plugin: ScribeAiPlugin, message: string, provider: string, model?: string) {

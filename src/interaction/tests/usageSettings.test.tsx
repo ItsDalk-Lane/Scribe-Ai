@@ -340,7 +340,7 @@ void test('非对话请求写入独立轻量轨迹并合并进用量页，总消
 	const { openStandaloneTraces, mergeModelTraces } = await import('../../orchestration/storage/standaloneTraces');
 	const { createConversationStore } = await import('../../orchestration/storage/conversationStore');
 	const conversations = createConversationStore(join(sandbox, 'sessions'), undefined, undefined, undefined, true);
-	const standalone = openStandaloneTraces(join(sandbox, 'traces'));
+	const standalone = openStandaloneTraces(join(sandbox, 'traces'), () => -1);
 	await standalone.record({
 		at: at(3, 9), endedAt: at(3, 9) + 400, providerId: 'p', model: 'm', api: 'openai-completions',
 		baseUrl: 'https://example.invalid', address: 'https://example.invalid/v1/chat/completions',
@@ -407,4 +407,11 @@ void test('非对话请求写入独立轻量轨迹并合并进用量页，总消
 	const dialog = page.getByRole('dialog', { name: 'Quick action' });
 	assert.match(dialog.textContent ?? '', /原文段落/u);
 	assert.match(dialog.textContent ?? '', /改写结果/u);
+	assert.equal(await standalone.clearContent(), 2);
+	for (let i = 0; i < 100 && (!dialog.querySelector('.scribe-trace-request') || dialog.textContent?.includes('原文段落')); i++) {
+		await new Promise(resolve => window.setTimeout(resolve, 10));
+	}
+	assert.ok(dialog.querySelector('.scribe-trace-request'));
+	assert.doesNotMatch(dialog.textContent ?? '', /原文段落|改写结果|Rewrite text/u);
+	assert.match(dialog.textContent ?? '', /150/u);
 });

@@ -2,7 +2,7 @@ import type { App } from 'obsidian';
 import type { ChangeDesc } from '@codemirror/state';
 import { isPublicVaultItem } from '../../interaction/vaultSuggestions';
 import type { ScribeSettings } from '../../types';
-import { annotationBlock, annotationKey, annotationLocation, contextOf, followsEdit, locateAll, markdownPlain, placementOf, repeatedQuote, type Placement } from './locate';
+import { annotationBlock, annotationKey, annotationLocation, contextOf, followsEdit, locateAll, annotationPlain, placementOf, repeatedQuote, type Placement } from './locate';
 import type { Annotation, AnnotationKind, NewAnnotation } from './model';
 import { annotationSettings } from './settings';
 import { createAnnotationStore } from './store';
@@ -17,12 +17,12 @@ const consistent = (record: Annotation, doc: string) => record.fuzzy
 	: Boolean(record.quote) && doc.slice(record.from, record.to) === record.quote
 		&& (!record.repeatCount || record.repeatCount === repeatedQuote(doc, record.quote));
 
-/** 批注的读写入口：文件只在第一次用到时读取，之后都在内存里定位、跟踪和查询。 */
+/** 批注按需加载，在内存里定位、跟踪和查询，写入时合并磁盘上的变更。 */
 export function createAnnotations(app: App, settings: ScribeSettings, path: string) {
-	const store = createAnnotationStore(path);
 	const listeners = new Set<(notePath: string) => void>();
 	const loaded = new Set<() => void>();
 	const notify = (notePath: string) => { for (const listener of [...listeners]) listener(notePath); };
+	const store = createAnnotationStore(path, notify);
 	let notified = false;
 	const load = async (): Promise<boolean> => {
 		const ready = await store.load();
@@ -34,8 +34,12 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 	};
 	const noteText = async (notePath: string) => {
 		const file = app.vault.getFileByPath(notePath);
-		if (file?.extension !== 'md') return undefined;
-		try { return await app.vault.cachedRead(file); }
+		if (!file || !isPublicVaultItem(app.vault, file)) return undefined;
+		try {
+			const content = await app.vault.cachedRead(file);
+			if (file.path !== notePath || !app.vault.getFileByPath(notePath) || content.includes('\0')) return undefined;
+			return content.replace(/\r\n?/gu, '\n');
+		}
 		catch { return undefined; }
 	};
 	const remove = (record: Annotation) => {
@@ -44,6 +48,7 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 
 	return {
 		store,
+		onStorageIssue: store.onIssue.bind(store),
 		load,
 		list: () => store.all(),
 		recordsOf: (notePath: string) => store.recordsOf(notePath),
@@ -123,7 +128,7 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 		/** 重新附着到新选区；原始引文保留。 */
 		attach(record: Annotation, from: number, to: number, doc: string) {
 			const quote = doc.slice(from, to);
-			Object.assign(record, { quote, plain: markdownPlain(quote), from, to, ...contextOf(doc, from, to),
+			Object.assign(record, { quote, plain: annotationPlain(record.path, quote), from, to, ...contextOf(doc, from, to),
 				lost: undefined, fuzzy: undefined, applied: undefined, repeatCount: repeatedQuote(doc, quote), updatedAt: Date.now() });
 			store.commit();
 			notify(record.path);
@@ -193,7 +198,7 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 					const newEnd = saved.length - (doc.length - to);
 					if (newEnd < from || !saved.startsWith(doc.slice(0, from)) || !saved.endsWith(doc.slice(to))) return false;
 					const quote = saved.slice(from, newEnd);
-					Object.assign(record, { quote, plain: markdownPlain(quote), from, to: newEnd,
+					Object.assign(record, { quote, plain: annotationPlain(record.path, quote), from, to: newEnd,
 						...contextOf(saved, from, newEnd), repeatCount: repeatedQuote(saved, quote),
 						applied: true, lost: quote ? undefined : true, fuzzy: undefined });
 					store.commit();
@@ -220,9 +225,13 @@ export function createAnnotations(app: App, settings: ScribeSettings, path: stri
 		async candidate(group: Annotation[]): Promise<{ path: string; found: number } | undefined> {
 			const quotes = group.map(record => record.original.replace(/\r\n?/gu, '\n'));
 			let found: { path: string; found: number } | undefined;
-			for (const file of app.vault.getMarkdownFiles()) {
+			// 自动找回只扫描原格式的候选，避免批量读取库中无关的媒体文件。手动重挂不限制格式。
+			const extension = group[0]?.path.split('/').at(-1)?.match(/\.([^.]+)$/u)?.[1]?.toLowerCase() ?? '';
+			const files = extension === 'md' ? app.vault.getMarkdownFiles()
+				: app.vault.getFiles().filter(file => file.extension.toLowerCase() === extension);
+			for (const file of files) {
 				if (!isPublicVaultItem(app.vault, file)) continue;
-				const text = (await noteText(file.path))?.replace(/\r\n?/gu, '\n');
+				const text = await noteText(file.path);
 				if (text === undefined) continue;
 				const hits = quotes.filter(quote => quote && text.includes(quote)).length;
 				// 过半命中才算大多数，恰好一半不算。

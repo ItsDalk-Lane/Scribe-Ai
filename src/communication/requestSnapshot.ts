@@ -2,6 +2,75 @@ import { Buffer, isUtf8 } from 'node:buffer';
 import { toUSVString } from 'node:util';
 import type { RequestCapture } from './diagnostics';
 import type { ConversationAudit, ModelRequestSnapshot } from '../types';
+import { ContextOverflowError, RetryableModelError } from '../types';
+
+const ERROR_CATEGORIES: Record<number, string> = {
+	400: 'invalid-request',
+	401: 'authentication',
+	403: 'permission',
+	404: 'not-found',
+	408: 'timeout',
+	409: 'conflict',
+	413: 'payload-too-large',
+	429: 'rate-limit',
+};
+
+function statusFromError(error: unknown, fallback?: number): number | undefined {
+	if (fallback !== undefined && Number.isInteger(fallback) && fallback >= 100 && fallback <= 599) return fallback;
+	if (error && typeof error === 'object') {
+		const value = error as { status?: unknown; statusCode?: unknown; $metadata?: { httpStatusCode?: unknown } };
+		for (const candidate of [value.status, value.statusCode, value.$metadata?.httpStatusCode]) {
+			if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 100 && candidate <= 599) return candidate;
+		}
+	}
+	if (!(error instanceof Error)) return undefined;
+	const match = /(?:^|\s|HTTP\s*)([45]\d{2})(?=\s|:|$)/iu.exec(error.message ?? '');
+	return match ? Number(match[1]) : undefined;
+}
+
+function errorCategory(status: number | undefined, message: string): string {
+	if (status !== undefined) {
+		if (ERROR_CATEGORIES[status]) return ERROR_CATEGORIES[status];
+		if (status >= 500) return 'server-error';
+		if (status >= 400) return 'client-error';
+	}
+	if (/timeout|timed out/iu.test(message)) return 'timeout';
+	if (/abort|cancel/iu.test(message)) return 'cancelled';
+	if (/fetch failed|network|econn|enotfound|socket|connection/iu.test(message)) return 'network-error';
+	return 'request-failed';
+}
+
+/** 含本地证据的请求遇到提供方错误时，只保留可用状态码与原因分类，不转发可能回显的正文。 */
+export function redactModelErrorMessage(message: string, status?: number): string {
+	const httpStatus = statusFromError(new Error(message), status);
+	const category = errorCategory(httpStatus, message);
+	return httpStatus === undefined
+		? `模型服务请求失败（${category}）。`
+		: `模型服务请求失败（HTTP ${httpStatus}，${category}）。`;
+}
+
+/** 脱敏错误并尽量保留原有错误类别，供重试/溢出处理继续按类型判断；无 HTTP 状态码的传输异常同样默认脱敏。 */
+export function redactModelError(error: unknown, status?: number): Error {
+	const original = error instanceof Error ? error : new Error(String(error));
+	// 本地访问复核错误本身不含提供方正文，必须保持原类型供访问重试识别（类未自定义 name，同时核对构造名）。
+	const originalClassName = original.constructor?.name ?? '';
+	if (original.name === 'SkillAccessChangedError' || originalClassName === 'SkillAccessChangedError'
+		|| original.name === 'SkillSteeringError' || originalClassName === 'SkillSteeringError') return original;
+	const httpStatus = statusFromError(original, status);
+	const message = redactModelErrorMessage(original.message, httpStatus);
+	let next: Error;
+	if (original instanceof ContextOverflowError || original.name === 'ContextOverflowError') {
+		next = new ContextOverflowError(message, (original as ContextOverflowError).limits);
+	} else if (original instanceof RetryableModelError || original.name === 'RetryableModelError') {
+		next = new RetryableModelError(message);
+	} else {
+		next = new Error(message);
+		next.name = original.name;
+	}
+	const rawCode = (original as Error & { code?: unknown }).code;
+	if (typeof rawCode === 'string') (next as Error & { code?: string }).code = rawCode;
+	return next;
+}
 
 /** 只记录诊断必需头。其余一律丢弃，避免把凭据写进会话记录。 */
 const safeHeaders = new Set([
@@ -147,9 +216,11 @@ function transmissionObserver(capture: RequestCapture, send: number, address: st
 			if (current) capture.response = response;
 		}
 		if (current && (event.phase === 'response' || event.phase === 'error')) {
+			const message = event.message === undefined || !capture.containsLocalEvidence
+				? event.message : redactModelErrorMessage(event.message, event.status ?? response?.status);
 			capture.lastOutcome = { send, at, status: event.status ?? response?.status ?? capture.response?.status,
 				providerRequestId: event.providerRequestId ?? response?.providerRequestId ?? capture.response?.providerRequestId,
-				message: event.message, code: event.code, failed: event.phase === 'error' };
+				message, code: event.code, failed: event.phase === 'error' };
 		}
 		if (event.phase === 'dispatched') {
 			if (!capture.lastDispatch || capture.lastDispatch.send < send) capture.lastDispatch = { send, observe };
@@ -157,16 +228,23 @@ function transmissionObserver(capture: RequestCapture, send: number, address: st
 			if (capture.retryScheduled === scheduled) delete capture.retryScheduled;
 			const predecessor = scheduled?.previousSend ?? previous?.send;
 			if (predecessor !== undefined && predecessor < send && (scheduled || (previous && (previous.failed || (previous.status ?? 0) >= 400)))) {
+				const retryMessage = scheduled?.message ?? previous?.message;
 				await capture.audit?.({ kind: 'sdk-retry', policy: policy ?? 'provider-sdk', requestId: capture.requestId,
 					attempt: capture.attempt, at, previousSend: predecessor, send,
 					elapsedMs: Math.max(0, at - (scheduled?.at ?? previous?.at ?? at)), plannedMs: scheduled?.plannedMs,
 					limit: scheduled?.limit ?? (policy === 'bedrock-sdk' ? undefined : capture.maxRetries),
 					reason: scheduled?.reason ?? (previous?.failed ? 'transport-error' : 'http-error'),
 					status: scheduled?.status ?? previous?.status, providerRequestId: previous?.providerRequestId,
-					code: scheduled?.code ?? previous?.code, message: scheduled?.message ?? previous?.message });
+					code: scheduled?.code ?? previous?.code,
+					message: retryMessage === undefined ? undefined
+						: capture.containsLocalEvidence
+							? redactModelErrorMessage(retryMessage, scheduled?.status ?? previous?.status)
+							: retryMessage });
 			}
 		}
-		await capture.audit?.({ kind: 'transmission', requestId: capture.requestId, attempt: capture.attempt, send, at, ...event });
+		const safeEvent = event.message !== undefined && capture.containsLocalEvidence
+			? { ...event, message: redactModelErrorMessage(event.message, event.status) } : event;
+		await capture.audit?.({ kind: 'transmission', requestId: capture.requestId, attempt: capture.attempt, send, at, ...safeEvent });
 	};
 	return observe;
 }

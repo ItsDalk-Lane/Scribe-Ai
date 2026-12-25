@@ -4,7 +4,7 @@ import { realpathSync, type Stats } from 'node:fs';
 import { open, realpath, rename, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join, posix, relative, resolve, sep } from 'node:path';
-import { ensureStoredDirectory, storageStat } from '../../orchestration/storage/jsonFile';
+import { ensureStoredDirectory, openStoredFile, storageStat } from '../../orchestration/storage/jsonFile';
 import { recordAfterCommit } from './completion';
 import { conversationDirectory, SCRIBE_DATA_DIRECTORY, scribeConversationPaths } from '../../orchestration/storage/paths';
 import type { ToolContext } from '../../types';
@@ -79,6 +79,28 @@ async function backupDirectory(ctx: ToolContext, create = false) {
 
 export function backupFilename(absolutePath: string, fingerprint: string): string {
 	return createHash('sha256').update(JSON.stringify([absolutePath, fingerprint])).digest('hex') + '.bak';
+}
+
+/** 删除前重新读取已发布的副本。大文件只做流式核验，小文件同时提供变更记录正文。 */
+export async function verifyDeletionBackup(ctx: ToolContext, path: ResolvedToolPath, backup: string, textLimit: number) {
+	const { vault, directory } = await backupDirectory(ctx);
+	const actual = resolve(vault, backup);
+	const invalid = 'Backup verification failed. File was not deleted.';
+	if (await realpath(actual) !== actual) throw new Error(invalid);
+	const { file, stat } = await openStoredFile(actual, true);
+	try {
+		if (stat.size !== path.stat?.size) throw new Error(invalid);
+		const bytes = stat.size <= textLimit ? await file.readFile({ signal: ctx.signal }) : undefined;
+		const fingerprint = bytes ? createHash('sha256').update(bytes).digest('hex') : await hashFile(file, stat, ctx.signal);
+		if (join(directory, backupFilename(path.absolutePath, fingerprint)) !== actual || !sameVersion(await file.stat(), stat)) {
+			throw new Error(invalid);
+		}
+		if (bytes && !bytes.includes(0)) {
+			try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
+			catch { /* 非 UTF-8 仅保存原始副本。 */ }
+		}
+		return undefined;
+	} finally { await file.close(); }
 }
 
 export function recordBackup(ctx: ToolContext, path: string, backup: string) {

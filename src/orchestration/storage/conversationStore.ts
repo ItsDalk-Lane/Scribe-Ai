@@ -1,3 +1,4 @@
+import { detachInheritedGrant, inheritedMemoryFilter, inheritedMessages } from '../context/memoryHistory';
 import { byRecent, createHistoryOrder, HistoryChanged, type HistoryCapture, type HistoryProof, type HistoryProjection, type HistoryRank, type OrderUpdate } from './historyOrder';
 import { conversationPreview, latestConversationReply } from '../conversationReply';
 import { conversationDiagnosticName, conversationDirectory, conversationIdPattern as idPattern, runProgressFilename } from './paths';
@@ -2196,13 +2197,28 @@ export function createConversationStore(directory: string, recordMigrationChange
 			return enqueue(path, async () => {
 				if (!taskId) await requireConversation(id, path);
 				const prefix = taskId ? await readThroughTask(await segmentsFor(path), id, taskId) : undefined;
-				const entries = prefix?.entries ?? [];
+				const entries = (prefix?.entries ?? []).filter(item => {
+					const entry = item.type === 'subagent' && item.record.kind === 'run' ? item.record.entry : item;
+					return entry.type !== 'context-delivery' || !entry.delivery.kind.startsWith('memory');
+				});
 				// A fork keeps the same addresses inside its own root but receives fresh thread identities.
 				const ids = new Map(entries.flatMap((entry) => entry.type === 'subagent' && entry.record.kind === 'create' && entry.record.thread
 					? [[entry.agentId, randomUUID()] as const] : []));
 				const remap = (agentId: string) => ids.get(agentId) ?? agentId;
+				const filters = new Map<string, ReturnType<typeof inheritedMemoryFilter>>();
 				const remapRun = (entry: ConversationEntry) => {
-					if (entry.type === 'start') entry.task.request.conversationId = branchId;
+					if (entry.type === 'start') {
+						detachInheritedGrant(entry.task.request);
+						entry.task.request.conversationId = branchId;
+					}
+					if (entry.type === 'messages') {
+						const filter = filters.get(entry.taskId) ?? inheritedMemoryFilter();
+						filters.set(entry.taskId, filter);
+						entry.messages = entry.messages.flatMap(message => filter(message) ?? []);
+					}
+					if ((entry.type === 'step' || entry.type === 'messages') && entry.step?.call && /^(?:Memory|SearchMemory|WriteMemory)/u.test(entry.step.call.name)) {
+						delete entry.step.call;
+					}
 					if (entry.type === 'messages') for (const message of entry.messages) {
 						if (message.subagentActivity) message.subagentActivity.agentId = remap(message.subagentActivity.agentId);
 						if (message.deliveryAgents) message.deliveryAgents = message.deliveryAgents.map(remap);
@@ -2213,13 +2229,14 @@ export function createConversationStore(directory: string, recordMigrationChange
 					const { record } = entry;
 					if (record.kind === 'create') {
 						record.agent.id = entry.agentId;
+						if (record.history) record.history = inheritedMessages(record.history);
 						if (record.agent.parentId) record.agent.parentId = remap(record.agent.parentId);
 					} else if (record.kind === 'run') remapRun(record.entry);
 					else if (record.kind === 'note' || record.kind === 'visibility') {
 						const note = record.kind === 'note' ? record.note : record.notification;
 						if (note) { note.from = remap(note.from); note.to = remap(note.to); }
 					} else if (record.kind === 'request') record.request.agentId = entry.agentId;
-					else if (record.kind === 'schedule') record.task.request.conversationId = branchId;
+					else if (record.kind === 'schedule') { detachInheritedGrant(record.task.request); record.task.request.conversationId = branchId; }
 				};
 				const parentHeader = entries[0]?.type === 'session' ? entries[0] : undefined;
 				const forkRoot = parentHeader?.forkRoot ?? parentHeader?.forkedFrom ?? id;

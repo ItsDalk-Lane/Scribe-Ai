@@ -37,7 +37,11 @@ export type HookEvent = {
 	frontmatter?: Record<string, unknown>;
 } | { trigger: 'agent-turn-ended'; turn: HookTurn; turnCount: number };
 
-export const hookDefaults = { debounceMs: 5000, cooldownMs: 30_000, maxIterations: 20 } as const;
+export const hookDefaults = { debounceMs: 5000, cooldownMs: 30_000, maxIterations: 20, fileAgentRunsPerHour: 12 } as const;
+
+export function hookHourlyLimit(hook: LifecycleHook): number {
+	return hook.maxRunsPerHour ?? (hook.trigger !== 'agent-turn-ended' && hook.action === 'agent-task' ? hookDefaults.fileAgentRunsPerHour : 0);
+}
 
 export function newHook(): LifecycleHook {
 	return { trigger: 'file-modified', action: 'summarize' };

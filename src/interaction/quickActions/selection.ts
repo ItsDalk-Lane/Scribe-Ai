@@ -2,12 +2,12 @@ import { realpath, stat } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
-import { editorInfoField, type FileSystemAdapter, type TFile } from 'obsidian';
+import type { FileSystemAdapter, TFile } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { isWithinPath, normalizeVaultRelativePath } from '../../tools/support/pathUtils';
-import { isPublicVaultItem } from '../vaultSuggestions';
+import { editorFile } from '../nativeEditor';
 
-/** 编辑器里一段仍然有效的选区：库内 Markdown、范围里的文字没变。评论与备注和 AI 快捷操作共用。 */
+/** 编辑器里一段仍然有效的选区：库内文本文件、范围里的文字没变。评论与备注和 AI 快捷操作共用。 */
 export interface QuickTarget { from: number; to: number; text: string; file: TFile; path: string; changed?: true }
 
 const toolbarHolds = new WeakMap<EditorView, () => void>();
@@ -80,15 +80,10 @@ function editable(view: EditorView) {
 	return view.state.facet(EditorView.editable) && !view.state.facet(EditorState.readOnly);
 }
 
-function noteFile(view: EditorView): TFile | null {
-	if (!view.dom.closest('.markdown-source-view')) return null;
-	return view.state.field(editorInfoField, false)?.file ?? null;
-}
-
-/** 当前主选区：库内 Markdown、可编辑、恰好一段、非空。 */
+/** 当前主选区：库内文本文件、可编辑、恰好一段、非空。 */
 export function selectionTarget(plugin: ScribeAiPlugin, view: EditorView): QuickTarget | undefined {
-	const file = noteFile(view);
-	if (!file || file.extension !== 'md' || !isPublicVaultItem(plugin.app.vault, file) || !editable(view) || view.state.selection.ranges.length !== 1) return undefined;
+	const file = editorFile(view, plugin.app);
+	if (!file || !editable(view) || view.state.selection.ranges.length !== 1) return undefined;
 	const { from, to } = view.state.selection.main;
 	const text = view.state.sliceDoc(from, to);
 	return text.trim() ? { from, to, text, file, path: file.path } : undefined;
@@ -96,9 +91,9 @@ export function selectionTarget(plugin: ScribeAiPlugin, view: EditorView): Quick
 
 /** 选区是否仍然有效：文件没换、范围里的文字没变、编辑器仍可编辑。 */
 export function selectionMatches(plugin: ScribeAiPlugin, view: EditorView, target: QuickTarget): boolean {
-	const file = noteFile(view);
+	const file = editorFile(view, plugin.app);
 	return !target.changed && view.dom.isConnected && editable(view) && file === target.file && target.file.path === target.path
-		&& plugin.app.vault.getFileByPath(target.path) === target.file && isPublicVaultItem(plugin.app.vault, target.file)
+		&& plugin.app.vault.getFileByPath(target.path) === target.file
 		&& view.state.sliceDoc(target.from, target.to) === target.text;
 }
 

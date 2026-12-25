@@ -91,7 +91,7 @@ void test('批注模态框按实际文件定位，并在整篇删除时包含筛
 		modalHost, keymap: {},
 		vault: { configDir: 'vault-config', getFileByPath: (note: string) => note === file.path ? file : null,
 			cachedRead: async () => '原文位置', on: () => ({}), offref() {} },
-		workspace: { getLeavesOfType: () => [], on: () => ({}), offref() {} },
+		workspace: { iterateAllLeaves() {}, on: () => ({}), offref() {} },
 	} as unknown as App;
 	const settings = normalizeSettings(null);
 	const annotations = createAnnotations(app, settings, path.join(dir, 'annotations.json'));

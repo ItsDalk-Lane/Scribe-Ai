@@ -122,9 +122,9 @@ void test('阶段5性能与质量验收：大规模写入/检索耗时、剔除�
 	const buildMs = performance.now() - buildStarted;
 	const syntheticMessages = request.messages.filter(message => message.role === 'user'
 		&& message.promptSections?.some(section => section.nested?.some(child => child.tag === 'memories')));
-	assert.equal(syntheticMessages.length, 1);
-	const payload = JSON.parse(syntheticMessages[0]!.promptSections![0]!.nested![0]!.text) as unknown[];
-	assert.ok(payload.length <= 3, '上下文组装遵守召回条数上限');
+	assert.equal(syntheticMessages.length, 0);
+	assert.equal(request.memoryTrace, undefined);
+	assert.doesNotMatch(request.messages.map(promptText).join('\n'), /<memories>|<memory-index>/u);
 	assert.ok(estimateMemoryTokens(promptText(request.messages[0]!)) > 0);
 
 	// 撤销与彻底清除：撤销恢复删除，彻底清除不可复活。

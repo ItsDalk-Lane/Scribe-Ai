@@ -16,7 +16,7 @@ import { Popover } from '../../ui/Popover';
 import { SuggestionList, SuggestionSearch } from '../../ui/Suggestions';
 import { setTooltip } from '../../ui/host/tooltip';
 import type { ConversationStore, ConversationSummary, NoteRef } from '../../types';
-import { isImageFile } from '../../tools/support/imageData';
+import { imageAttachmentPath } from '../../orchestration/context/fileAttachments';
 import { pastedImagePreview } from '../chatMedia';
 import { composerShortcut, isImeComposing, referenceQuery, removeReferenceQuery } from '../composerKeyboard';
 import { conversationReference, conversationReferenceTitle } from '../conversationReference';
@@ -78,7 +78,7 @@ export function ContextChips({ app, refs, quotes, disabled, onRemove, onRemoveQu
 				const label = `${text.remove} ${ref.pastedImage ? name : ref.path}`;
 				const source = pastedImagePreview(app.vault.adapter, ref);
 				const fileLabel = <>
-					<Icon name={ref.kind === 'folder' ? 'folder' : isImageFile(ref.path) ? 'image' : 'file-text'} />
+					<Icon name={ref.kind === 'folder' ? 'folder' : imageAttachmentPath(ref) ? 'image' : 'file-text'} />
 					<span className="scribe-context-name" ref={node => { if (node) setTooltip(node, ref.path); }}>
 						{isAbsolute(ref.path) ? ref.path : name}
 					</span>

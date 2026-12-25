@@ -1,0 +1,36 @@
+before 85 {'S5-FIX5-C': 22, 'S5-FIX5-E': 37}
+c-before 28 {'S5-FIX5-C': 23}
+e-before 57 {'S5-FIX5-E': 40}
+c-first 28 all passing
+e-first 57 all passing
+edges-before 21 {'S5-FIX5-C': 4, 'S5-FIX5-E': 6}
+edges-second 21 all passing
+contexts-before 15 {'S5-FIX5-C': 4, 'S5-FIX5-E': 2}
+contexts-second 15 all passing
+scope-before 19 {'S5-FIX5-C': 2, 'S5-FIX5-E': 1}
+scope-after 19 all passing
+dream-before 28 {'S5-FIX5-E': 1}
+dream-after 28 all passing
+green 131 all passing
+green-check 131 all passing
+final by group {'S5-FIX5-C': 45, 'S5-FIX5-E': 86}
+previous-final 169 all passing
+previous-first 169 {'S5-BG': 3, 'S5-FIX1-01': 1, 'S5-FIX1-05': 1, 'S5-FIX1-14': 1, 'S5-FIX1-15': 1, 'S5-FIX1-16': 1, 'S5-FIX1-17': 1, 'S5-FIX1-C01': 1, 'S5-FIX2-D06': 1, 'S5-FIX2-M02': 1, 'S5-FIX2-M03': 1, 'S5-FIX2-M04': 1, 'S5-FIX3-D': 1, 'S5-FIX3-R': 11, 'S5-FIX3-S': 3, 'S5-FIX4-B': 6, 'S5-FIX4-C': 5, 'S5-FIX4-D': 1}
+previous-second 169 {'S5-FIX4-C': 2}
+combined-first 275 all passing
+combined-second 290 all passing
+combined 300 all passing
+异会话召回 未完成 active / recall (1, 1) -> (0, 0)
+异会话召回 未提交 active / recall (1, 1) -> (0, 0)
+异会话召回 下周再做 active / recall (1, 1) -> (0, 0)
+异会话召回 预期周五 active / recall (1, 1) -> (0, 0)
+异会话召回 对团队的要求 active / recall (1, 1) -> (0, 0)
+业务未完成 未完成 event active / recall (1, 1) -> (0, 0)
+业务未完成 未完成 method active / recall (1, 1) -> (0, 0)
+业务未完成 尚需完成 event active / recall (1, 1) -> (0, 0)
+业务未完成 尚需完成 method active / recall (1, 1) -> (0, 0)
+历史完整引文 initial / after handoff / final ['2026-06-03', None, '2024-01-02']
+历史短引文 initial / after handoff / final ['2026-06-03', None, '2024-01-02']
+日期未知 initial / after handoff / final ['2026-06-03', None, None]
+明说今天 initial / after handoff / final ['2026-06-03', None, '2026-06-03']
+No names removed or multiplicities lost. Independent cases = 131 + 169 = 300.

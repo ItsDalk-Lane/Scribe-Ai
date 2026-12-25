@@ -22,7 +22,7 @@ function chooseNote(plugin: ScribeAiPlugin): Promise<TFile | undefined> {
 	return new Promise((resolve) => {
 		const suggest = new (class extends FuzzySuggestModal<TFile> {
 			private chosen = false;
-			getItems() { return this.app.vault.getMarkdownFiles().filter(file => isPublicVaultItem(this.app.vault, file)); }
+			getItems() { return this.app.vault.getFiles().filter(file => isPublicVaultItem(this.app.vault, file)); }
 			getItemText(file: TFile) { return file.path; }
 			onChooseItem(file: TFile) { this.chosen = true; resolve(file); }
 			onClose() { super.onClose(); if (!this.chosen) resolve(undefined); }
@@ -37,6 +37,9 @@ export async function assignAnnotationNote(plugin: ScribeAiPlugin, oldPath: stri
 		const file = await chooseNote(plugin);
 		const { vault } = plugin.app;
 		if (!file || vault.getFileByPath(oldPath) || vault.getFileByPath(file.path) !== file || !isPublicVaultItem(vault, file)) return false;
+		const path = file.path;
+		const text = await vault.cachedRead(file);
+		if (text.includes('\0') || file.path !== path || vault.getFileByPath(path) !== file || vault.getFileByPath(oldPath)) return false;
 		const service = plugin.services.annotations;
 		const count = service.recordsOf(oldPath).length;
 		if (!count) return false;

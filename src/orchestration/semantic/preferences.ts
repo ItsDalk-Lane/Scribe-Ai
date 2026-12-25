@@ -17,7 +17,7 @@ export interface SourcePreferences {
 	excludedMessages: string[];
 	deleted: string[];
 }
-export type Preferences = Record<Corpus, SourcePreferences> & { version: 2 };
+export type Preferences = Record<Corpus, SourcePreferences> & { version: 2; historyRevision?: number };
 export const corpora = ['notes', 'chats'] as const;
 export const stringList = (raw: unknown): string[] => Array.isArray(raw)
 	? [...new Set(raw.filter((s): s is string => typeof s === 'string' && Boolean(s)))] : [];
@@ -36,7 +36,13 @@ function sourcePreferences(value?: Partial<SourcePreferences>): SourcePreference
 
 export function restorePreferences(raw: unknown): Preferences {
 	const saved = raw as Partial<Preferences> | undefined;
-	return { version: 2, notes: sourcePreferences(saved?.notes), chats: sourcePreferences(saved?.chats) };
+	const chats = sourcePreferences(saved?.chats);
+	if (raw && typeof raw === 'object' && !('version' in raw) && 'forgotten' in raw) {
+		chats.exclude = stringList(raw.forgotten);
+	}
+	const revision = saved?.historyRevision;
+	return { version: 2, notes: sourcePreferences(saved?.notes), chats,
+		...(revision && Number.isSafeInteger(revision) && revision > 0 ? { historyRevision: revision } : {}) };
 }
 
 /** Authorization is tied to one receiver and one data source. Narrower scopes are handled by the caller. */
@@ -93,16 +99,26 @@ export function migrateLocalModel(settings: ScribeSettings, old: Legacy) {
 }
 
 export async function migratePreferences(root: string, local: LocalState, settings: ScribeSettings, embeddings: EmbeddingService,
-	saveModels: () => Promise<void>) {
+	saveModels: () => Promise<void>, retired = false) {
 	const raw = local.retrievalPreferences?.();
 	const prefs = restorePreferences(raw);
 	if (!raw || typeof raw !== 'object' || 'version' in raw) return prefs;
 	const old = raw as Legacy;
+	// 两种旧索引均已停用时，沿用排除范围即可，绝不为旧历史检索导入模型或授予发送权限。
+	if (retired) {
+		prefs.notes.exclude = stringList(old.exclude);
+		prefs.chats.exclude = stringList(old.forgotten);
+		await local.saveRetrievalPreferences(prefs);
+		return prefs;
+	}
 	const dir = await openCache(root, local.memoryScope);
 	await ensurePrivateStoredDirectory(dir);
 	const checkpoint = join(dir, 'before-v2.json');
 	if (!await readStoredJson(checkpoint)) {
-		const manifest = async (key: Corpus) => (await readdir(join(dir, key))).filter(f => /^[a-f0-9]{64}\.json$/u.test(f));
+		const manifest = async (key: Corpus) => {
+			await ensurePrivateStoredDirectory(join(dir, key));
+			return (await readdir(join(dir, key))).filter(f => /^[a-f0-9]{64}\.json$/u.test(f));
+		};
 		await writeStoredJson(checkpoint, { preferences: old, notes: await manifest('notes'), chats: await manifest('chats') });
 	}
 	let ref = builtinRef;

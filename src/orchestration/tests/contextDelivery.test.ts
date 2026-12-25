@@ -49,7 +49,11 @@ void test('交付记录只在派发后写入：内容不变不重复写，写失
 	await flushDeliveries(host);
 	await flushDeliveries(host);
 	assert.deepEqual(texts(disk), ['一', '三'], '一直写不进去就只沿用上次成功的那份');
-	assert.equal(host.unsaved, undefined, '本轮结束时的补写只做一次');
+	assert.equal((host.unsaved as SavedContextDelivery[] | undefined)?.length, 1, '最终写盘失败不得静默清掉待写内容');
+	assert.equal(host.unconfirmed, true, '写盘最终失败必须标出无法确认');
+	failures = 0;
+	await flushDeliveries(host);
+	assert.deepEqual(texts(disk), ['一', '三'], '本轮结束时的补写只做一次，不为补记重发或反复写盘');
 });
 
 void test('记忆提醒按锚点合并：同一条链上先后交付的形式只留最新，没变化的锚点不重复写', async () => {

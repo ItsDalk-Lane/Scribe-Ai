@@ -12,6 +12,7 @@ import { errorText } from '../skills/dialog';
 import { quickModelLabel } from './actionEditor';
 
 interface ResultTarget {
+	literal?: boolean;
 	text: string;
 	verify: () => Promise<boolean>;
 	expandSelection?: (text: string, signal: AbortSignal) => Promise<string>;
@@ -82,6 +83,11 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 		draft.current = value;
 		element.empty();
 		setHasDraft(Boolean(value.trim()));
+		if (target.literal) {
+			element.setText(value);
+			setEditable(true);
+			return;
+		}
 		let alive = true;
 		const owner = new Component();
 		owner.load();
@@ -97,7 +103,7 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 			setEditable(true);
 		});
 		return () => { alive = false; owner.unload(); };
-	}, [plugin, running, value]);
+	}, [plugin, running, value, target.literal]);
 
 	function stop() {
 		active.current?.abort();
@@ -114,7 +120,7 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 	}
 	function edited() {
 		if (!output.current || running || !editable) return;
-		draft.current = htmlToMarkdown(output.current);
+		draft.current = target.literal ? output.current.innerText : htmlToMarkdown(output.current);
 		setHasDraft(Boolean(draft.current.trim()));
 	}
 	async function copy() {
@@ -156,7 +162,7 @@ function QuickResult({ plugin, action, target, receiver, close }: {
 		}
 	}
 	return <>
-		<div className="scribe-quick-draft markdown-rendered" data-streaming={running || undefined} ref={output}
+		<div className={target.literal ? "scribe-quick-draft" : "scribe-quick-draft markdown-rendered"} data-literal={target.literal || undefined} data-streaming={running || undefined} ref={output}
 			contentEditable={editable && !running && !writing} suppressContentEditableWarning role="textbox" aria-multiline="true"
 			aria-readonly={!editable || running || writing} aria-label={tr('generated-result')}
 			onInput={edited} onClick={event => {

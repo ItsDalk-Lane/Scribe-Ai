@@ -1,0 +1,26 @@
+✔ a different model service waits for consent and stopping a worker dismisses only its own request (369.35775ms)
+✔ a dispatched worker completes the parent checklist item while an explorer can only read it (651.474834ms)
+✔ 子助手的签收稿按原行验收，回执条数与实到数量分别交给父助手 (630.055959ms)
+✔ 子助手按补交指引交稿并送达主聊 (415.679334ms)
+✔ 子助手中断重开后按请求指引交稿并送达主聊 (452.292333ms)
+✔ a submitted result stays quiet and reaches the main chat on its next requested turn (350.08425ms)
+✔ a delivered and accepted child result permits the first final answer and replaces the pending handoff (296.486333ms)
+✔ 收到子助手来稿后仍按用户要求只交表格 (300.734292ms)
+✔ steering wakes an explicit subagent wait and preserves the child and the original round (219.426959ms)
+✔ one slot runs a nested worker and the delegator is woken by its result (580.084541ms)
+✔ stopping the root leaves its child alive and a letter to an idle thread starts its next turn (631.162792ms)
+✔ a tool-disabled worker can explicitly submit a full text draft (168.398292ms)
+✔ the child limit is shared and separate approvals cannot overwrite each other on the same file (811.537916ms)
+✔ the main agent coordinates and reviews parallel work (accept) (766.375ms)
+✔ the main agent coordinates and reviews parallel work (repeated-error) (753.776584ms)
+✔ the main agent coordinates and reviews parallel work (continued-revision) (1182.720583ms)
+✔ a reopened worker receives only uncommitted inbox instructions and repairs a missing receipt once (127.812958ms)
+✔ 计划可以派出只读探索，重开后的子任务也受同一权限限制 (497.0035ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9325.041084

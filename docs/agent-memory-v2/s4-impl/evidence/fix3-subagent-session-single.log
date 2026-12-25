@@ -1,0 +1,31 @@
+命令: TMPDIR=<tmp> node scripts/memory-v2-s3/run-tests.mjs src/orchestration/tests/subagentSession.test.ts
+退出码: 0
+实际计数: tests 18 / pass 18 / fail 0 / cancelled 0 / skipped 0
+说明: 以下为原始输出（已去除本机临时目录绝对路径与用户名）。
+
+✔ a different model service waits for consent and stopping a worker dismisses only its own request (457.862ms)
+✔ a dispatched worker completes the parent checklist item while an explorer can only read it (892.023167ms)
+✔ 子助手的签收稿按原行验收，回执条数与实到数量分别交给父助手 (880.52475ms)
+✔ 子助手按补交指引交稿并送达主聊 (538.249083ms)
+✔ 子助手中断重开后按请求指引交稿并送达主聊 (638.744666ms)
+✔ a submitted result stays quiet and reaches the main chat on its next requested turn (440.304ms)
+✔ a delivered and accepted child result permits the first final answer and replaces the pending handoff (401.505334ms)
+✔ 收到子助手来稿后仍按用户要求只交表格 (405.820041ms)
+✔ steering wakes an explicit subagent wait and preserves the child and the original round (320.919083ms)
+✔ one slot runs a nested worker and the delegator is woken by its result (824.2845ms)
+✔ stopping the root leaves its child alive and a letter to an idle thread starts its next turn (852.205291ms)
+✔ a tool-disabled worker can explicitly submit a full text draft (234.291125ms)
+✔ the child limit is shared and separate approvals cannot overwrite each other on the same file (1105.553791ms)
+✔ the main agent coordinates and reviews parallel work (accept) (1081.266167ms)
+✔ the main agent coordinates and reviews parallel work (repeated-error) (979.127792ms)
+✔ the main agent coordinates and reviews parallel work (continued-revision) (1511.60525ms)
+✔ a reopened worker receives only uncommitted inbox instructions and repairs a missing receipt once (193.002583ms)
+✔ 计划可以派出只读探索，重开后的子任务也受同一权限限制 (729.576667ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12619.133916

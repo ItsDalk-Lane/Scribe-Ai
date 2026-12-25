@@ -1,0 +1,34 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix3Wiring.test.ts
+✔ S4-FIX3-3a：中性输入下未声明的共享待办工具不得执行，合法发现后仍可创建 (391.843292ms)
+✔ S4-FIX3-3b：35 个工具只搜索 Extra1 后，未声明的 ListConversations 不得经 call_tool 执行 (174.396042ms)
+✔ S4-FIX3-8b：真实会话中非对象与嵌套敏感记忆参数不进入会话文件与关闭记忆后的历史 (227.133ms)
+✔ S4-FIX3-4c：真实会话中途关闭原文许可后，来源查询与深度发送均不再外发原文 (248.081917ms)
+✔ S4-FIX3-4b：真实服务装配在关闭当前原文许可后不得放行来源摘录 (38.415083ms)
+✔ S4-FIX3-9：真实签名协议转换中混合记忆批次整批省略且普通正文与结果保留 (152.150125ms)
+✔ S7 M12/M15/M17 混合批次的实际协议与普通材料 fork (146.704ms)
+✔ S7 M12/M15/M17 混合批次的实际协议与普通材料 side (23.158583ms)
+✔ S7 M12/M15/M17 混合批次的实际协议与普通材料 child (302.884125ms)
+✔ S7 M12/M15/M17 混合批次的实际协议与普通材料 unsigned-fork (140.097041ms)
+✔ S7 M12/M15/M17 混合批次的实际协议与普通材料 unsigned-side (20.50125ms)
+✔ S7 M12/M15/M17 混合批次的实际协议与普通材料 unsigned-child (302.310542ms)
+✔ S4-FIX3-10：同一任务暂停并重启恢复时仍按原引用还原工具回执 (216.817417ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true direct (144.140167ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true unnamed (137.797834ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true mismatch (145.993541ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true indirect (140.971084ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 true alias (141.885458ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false direct (151.176708ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false unnamed (144.005791ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false mismatch (143.696667ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false indirect (148.002458ms)
+✔ S7 M16/M17 无令牌的旧查询和写入恢复保持配对且拒绝重送 false alias (145.952917ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4102.436375
+
+exit 0

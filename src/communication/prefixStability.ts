@@ -759,7 +759,7 @@ const segmentTagSet = new Set([
 	'session-snapshot', 'session-context', 'session-supplement', 'reference-material',
 	'selected-material', 'quoted-conversation', 'system-reminder', 'user-request', 'goal-context',
 	'approved-plan', 'skill-instructions', 'subagent-state', 'subagent-assignment', 'subagent-notice',
-	'collaboration-update',
+	'collaboration-update', 'resident_memory', 'recalled_memory',
 ]);
 
 interface SegmentInfo { kind: PrefixDiffCategory; hash: string }
@@ -852,7 +852,9 @@ function segmentKindForTag(tag: string, inner: string, transient: boolean): Pref
 		case 'available-skills': return 'skills';
 		case 'available-subagents': return 'agents';
 		case 'mcp-context': return 'mcp';
-		case 'memory-index': return 'memory';
+		case 'memory-index':
+		case 'resident_memory': return 'memory';
+		case 'recalled_memory': return transient ? 'transient-tail' : 'memory';
 		case 'session-snapshot':
 		case 'session-context':
 		case 'session-supplement': return 'opening';

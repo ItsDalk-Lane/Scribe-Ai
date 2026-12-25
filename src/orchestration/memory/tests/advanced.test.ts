@@ -13,7 +13,9 @@ import { promptText } from '../../context/promptXml';
 import { scanKnowledgeScope } from '../../knowledge';
 import { includedNote } from '../../semantic/sourceIndex';
 import { createReadDelivery } from '../../../runtime/readDelivery';
-import { SkillAccessChangedError } from '../../../skills/mentions';
+import { makeService } from '../../memoryV2/tests/fixtures';
+import { targetVersionOf } from '../../memoryV2/scope';
+import { captureTaskGrant, recipientFromDestination } from '../../memoryV2/capture';
 import { createModelCoordinator } from '../../../runtime/modelCoordinator';
 import { createToolCoordinator } from '../../../runtime/toolCoordinator';
 import { createToolExecutor } from '../../../tools/executor';
@@ -81,6 +83,7 @@ async function sessionHarness(t: TestContext, options: {
 	stream: ModelService['stream'];
 	settings?: ScribeSettings;
 	memory?: LongTermMemoryService;
+	memoryV2?: ReturnType<typeof makeService>;
 	modules?: ToolModule[];
 	modelConnection?: ModelService['modelConnection'];
 	root?: { app: App; cwd: string; store: ConversationStore };
@@ -108,7 +111,7 @@ async function sessionHarness(t: TestContext, options: {
 		send: async (request: ModelRequest) => options.stream(request).result(),
 	};
 	const sessions = createSessionController(app, settings, runtime, store, undefined, sessionModels as unknown as NonNullable<Parameters<typeof createSessionController>[5]>,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, options.memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, options.memory, undefined, undefined, options.memoryV2);
 	t.after(() => sessions.dispose());
 	return { app, cwd, store, settings, sessions };
 }
@@ -140,7 +143,7 @@ function syntheticMessages(request: ModelRequest): Message[] {
 		&& message.promptSections?.some(section => section.nested?.some(child => child.tag === 'memories')));
 }
 
-void test('两个独立任务真实上下文：旧锚点按预算重建，同一经验不挂到新输入', async (t) => {
+void test('两个独立任务真实上下文均不再挂接旧经验，原文件不受影响', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source', '旧会话指令');
@@ -159,29 +162,27 @@ void test('两个独立任务真实上下文：旧锚点按预算重建，同一
 	const first = await harness.sessions.submit({ conversationId, instruction: '数据库迁移失败怎么办', refs: [] }).result;
 	assert.equal(first.status, 'done', first.error);
 	assert.equal(requests.length, 1);
-	assert.equal(syntheticMessages(requests[0]!).length, 1);
-	assert.match(requests[0]!.messages.map(promptText).join('\n'), /先备份再回滚/u);
+	assert.equal(syntheticMessages(requests[0]!).length, 0);
+	assert.doesNotMatch(requests[0]!.messages.map(promptText).join('\n'), /先备份再回滚/u);
 
 	const second = await harness.sessions.submit({ conversationId, instruction: '数据库迁移失败怎么办', refs: [] }).result;
 	assert.equal(second.status, 'done', second.error);
 	assert.equal(requests.length, 2);
 	const secondRequest = requests[1]!;
 	const synthetics = syntheticMessages(secondRequest);
-	assert.equal(synthetics.length, 1, '旧锚点与新输入的经验提醒合并为一个临时尾块，不重复挂到多条消息');
+	assert.equal(synthetics.length, 0);
 	const firstTaskMessageIndex = secondRequest.messages.findIndex(message => message.role === 'user' && message.content.includes('数据库迁移失败怎么办'));
 	assert.ok(firstTaskMessageIndex >= 0);
-	// 动态召回/经验提醒统一位于整个消息序列的最末，排在全部历史与当前工具回执之后。
-	assert.equal(secondRequest.messages.at(-1), synthetics[0]);
+	assert.doesNotMatch(secondRequest.messages.map(promptText).join('\n'), /先备份再回滚/u);
 	const lastUserIndex = secondRequest.messages.length - 1 - [...secondRequest.messages].reverse()
 		.findIndex(message => message.role === 'user' && Boolean(message.content) && !message.promptSections?.length);
 	assert.ok(lastUserIndex > firstTaskMessageIndex);
-	assert.ok(secondRequest.messages.indexOf(synthetics[0]!) > lastUserIndex);
-	assert.equal(secondRequest.memoryTrace?.filter(item => item.origin === 'experience' && item.selected).length, 1);
+	assert.equal(secondRequest.memoryTrace, undefined);
 	assert.doesNotMatch(JSON.stringify((await store.load(conversationId)).runs.flatMap(run => run.state.messages)), /先备份再回滚|<memories>/u);
 	assert.equal(experience.status, 'active');
 });
 
-void test('记忆索引变化只在尾部追加新版本，头部前缀字节冻结（前缀缓存合同）', async (t) => {
+void test('旧索引变化不改变请求开场，也不再添加任何旧索引增量', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const service = createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
@@ -204,11 +205,10 @@ void test('记忆索引变化只在尾部追加新版本，头部前缀字节冻
 	};
 	const firstIndex = residentIndex(requests[0]!);
 	const firstTaskIndex = requests[0]!.messages.findIndex(message => message.role === 'user' && message.content === '第一次提问');
-	assert.ok(firstIndex > 0, '开场快照仍在最前，常驻记忆不在开场里');
-	assert.equal(firstIndex, firstTaskIndex - 1, '常驻记忆紧跟开场之后、本轮任务消息之前');
-	assert.equal(requests[0]!.messages.filter(message => message.promptSections?.some(section => section.tag === 'memory-index')).length, 1);
+	assert.equal(firstIndex, -1);
+	assert.ok(firstTaskIndex >= 0);
 	const openingBefore = promptText(requests[0]!.messages[0]!);
-	assert.match(residentText(requests[0]!), /初始索引标记甲/u);
+	assert.doesNotMatch(residentText(requests[0]!), /初始索引标记甲/u);
 
 	// 记忆内容变化：新增一条偏好，使常驻索引文本改变；重新组装只输出当前有效的一份，不残留旧索引或增量。
 	await memoryStore.save({ category: 'preference', title: '新增偏好', summary: '追加索引标记乙' });
@@ -219,14 +219,13 @@ void test('记忆索引变化只在尾部追加新版本，头部前缀字节冻
 	assert.equal(promptText(secondRequest.messages[0]!), openingBefore, '开场快照保持不变，不承载旧记忆索引');
 	const secondIndex = residentIndex(secondRequest);
 	const secondTaskIndex = secondRequest.messages.findIndex(message => message.role === 'user' && message.content === '第二次提问');
-	assert.equal(secondRequest.messages.filter(message => message.promptSections?.some(section => section.tag === 'memory-index')).length, 1, '旧索引与增量不再回放');
-	assert.equal(secondIndex, secondTaskIndex - 1, '常驻记忆位于全部保留历史之后、本轮任务消息之前');
-	assert.match(residentText(secondRequest), /初始索引标记甲/u);
-	assert.match(residentText(secondRequest), /追加索引标记乙/u);
-	assert.doesNotMatch(JSON.stringify(secondRequest.messages.slice(0, secondIndex)), /初始索引标记甲|追加索引标记乙/u, '历史与开场不再携带记忆索引');
+	assert.ok(secondTaskIndex > firstTaskIndex);
+	assert.equal(secondIndex, -1);
+	assert.equal(residentText(secondRequest), '');
+	assert.doesNotMatch(JSON.stringify(secondRequest.messages), /初始索引标记甲|追加索引标记乙/u);
 });
 
-void test('压缩移除原锚点后解除去重，新输入重新召回同一经验', async () => {
+void test('压缩前后不按旧锚点重复检索', async () => {
 	const host = memoryDrive();
 	let enabled = true;
 	const service = createLongTermMemoryService({
@@ -249,7 +248,7 @@ void test('压缩移除原锚点后解除去重，新输入重新召回同一经
 	const first = contextHarness(run1, { instruction: '数据库迁移失败怎么办' });
 	first.ctx.task.id = 'task-1';
 	const req1 = await first.builder.build(first.ctx, [taskMessage(first.ctx.task.request)], 100_000);
-	assert.equal(syntheticMessages(req1).length, 1);
+	assert.equal(syntheticMessages(req1).length, 0);
 	run1.dispose();
 
 	const historyTask = taskMessage({ conversationId: 'conv-current', instruction: '数据库迁移失败怎么办', refs: [] });
@@ -265,13 +264,13 @@ void test('压缩移除原锚点后解除去重，新输入重新召回同一经
 	]);
 	const req2 = await second.builder.build(second.ctx, [taskMessage(second.ctx.task.request)], 100_000);
 	const synthetics2 = syntheticMessages(req2);
-	assert.equal(synthetics2.length, 1, '旧锚点仍可见时只重建旧提醒，不挂到新输入');
+	assert.equal(synthetics2.length, 0);
 	const historyInput = req2.messages.find(message => message.role === 'user' && !message.promptSections?.length && message.content.includes('数据库迁移失败怎么办'));
 	assert.ok(historyInput);
-	assert.equal(req2.messages.at(-1), synthetics2[0], '动态提醒统一放在消息序列最末');
+	assert.doesNotMatch(JSON.stringify(req2.messages), /先备份再回滚/u);
 	run2.dispose();
 
-	// 模拟压缩后旧任务消息不再在上下文里：锚点退出，去重解除，新输入重新召回。
+	// 即使经过压缩，旧开关也不会重新启用。
 	const run3 = service.createRun({ workspacePath: '/vault', conversationId: 'conv-current', taskId: 'task-3' });
 	run3.resident = async () => ({ refs: [], trace: [] });
 	const third = contextHarness(run3, { instruction: '数据库迁移失败怎么办' });
@@ -281,14 +280,14 @@ void test('压缩移除原锚点后解除去重，新输入重新召回同一经
 	third.ctx.historySources = new Map();
 	const req3 = await third.builder.build(third.ctx, [taskMessage(third.ctx.task.request)], 100_000);
 	const synthetics3 = syntheticMessages(req3);
-	assert.equal(synthetics3.length, 1, '锚点退出后重新匹配可再次召回');
+	assert.equal(synthetics3.length, 0);
 	let latestInput: Message | undefined;
 	for (let index = req3.messages.length - 1; index >= 0; index--) {
 		const message = req3.messages[index]!;
 		if (message.role === 'user' && !message.promptSections?.length) { latestInput = message; break; }
 	}
 	assert.ok(latestInput);
-	assert.equal(req3.messages.at(-1), synthetics3[0], '动态提醒合并放在最末临时尾块');
+	assert.doesNotMatch(JSON.stringify(req3.messages), /先备份再回滚/u);
 	run3.dispose();
 	void enabled;
 });
@@ -318,7 +317,9 @@ void test('临时引用表绑定会话、工作区、接收方且禁用后不沿
 	run.resident = async () => ({ refs: [], trace: [] });
 	const { builder, ctx } = contextHarness(run, { instruction: '数据库迁移失败怎么办' });
 	await builder.build(ctx, [taskMessage(ctx.task.request)], 100_000);
-	assert.equal(subscribed, 1);
+	assert.equal(subscribed, 0, '新组装器不订阅旧存储');
+	await run.validate([ref]);
+	assert.equal(subscribed, 1, '历史服务的独立读取仍按会话隔离');
 	const key = `task:${ctx.task.id}:initial`;
 	const recipient = JSON.stringify(['{"providerId":"test","model":"model-a","reasoning":null}', '', '', '', '', '', '']);
 	// 直接验证绑定键：会话、工作区、接收方不同都不沿用，禁用会清空。
@@ -392,7 +393,7 @@ void test('缺少结果或验证说明的经验即使 active 且有来源也不�
 	run.dispose();
 });
 
-void test('真实来源校验：不存在、改变、删除时阻止发送并使记忆失效，重新核算独立来源', async (t) => {
+void test('旧来源独立复核缺失、变化、删除及多来源，正文不进入现行请求', async (t) => {
 	const { cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const sourceA = await appendConversation(store, 'conv-source-a', '旧会话 A');
@@ -405,8 +406,8 @@ void test('真实来源校验：不存在、改变、删除时阻止发送并使
 	const runMissing = service.createRun({ workspacePath: cwd, conversationId: 'conv-current', taskId: 'task-missing' });
 	const missingCtx = contextHarness(runMissing, { instruction: '普通问题', workspace: cwd });
 	const missingRequest = await missingCtx.builder.build(missingCtx.ctx, [taskMessage(missingCtx.ctx.task.request)], 100_000);
-	assert.match(missingRequest.messages.map(promptText).join('\n'), /来源不存在的偏好/u);
-	await assert.rejects(missingRequest.beforeSend!('https://model.test/chat'), error => error instanceof SkillAccessChangedError);
+	assert.doesNotMatch(missingRequest.messages.map(promptText).join('\n'), /来源不存在的偏好/u);
+	assert.equal(await runMissing.validate([memoryRef(missing)]), false);
 	assert.equal((await memory.get(missing.id))?.status, 'invalid');
 	const missingRetry = await missingCtx.builder.build(missingCtx.ctx, [taskMessage(missingCtx.ctx.task.request)], 100_000);
 	assert.doesNotMatch(missingRetry.messages.map(promptText).join('\n'), /来源不存在的偏好/u);
@@ -423,7 +424,7 @@ void test('真实来源校验：不存在、改变、删除时阻止发送并使
 	const changedRequest = await changedCtx.builder.build(changedCtx.ctx, [taskMessage(changedCtx.ctx.task.request)], 100_000);
 	await changedRequest.beforeSend!('https://model.test/chat');
 	await appendConversation(store, 'conv-source-a', '来源被改写');
-	await assert.rejects(changedRequest.beforeSend!('https://model.test/chat'), error => error instanceof SkillAccessChangedError);
+	assert.equal(await runChanged.validate([memoryRef(changed)]), false);
 	const changedEntry = await memory.get(changed.id);
 	assert.equal(changedEntry?.status, 'invalid');
 	assert.equal(changedEntry?.evidence.every(item => !item.active), true);
@@ -448,7 +449,7 @@ void test('真实来源校验：不存在、改变、删除时阻止发送并使
 	await deletedRequest.beforeSend!('https://model.test/chat');
 	const summary = await store.getSummary('conv-source-c');
 	await store.delete('conv-source-c', summary);
-	await assert.rejects(deletedRequest.beforeSend!('https://model.test/chat'), error => error instanceof SkillAccessChangedError);
+	assert.equal(await runDeleted.validate([memoryRef(deletedEntry)]), false);
 	assert.equal((await memory.get(deletedEntry.id))?.status, 'invalid');
 	runDeleted.dispose();
 
@@ -466,7 +467,7 @@ void test('真实来源校验：不存在、改变、删除时阻止发送并使
 	await independentRequest.beforeSend!('https://model.test/chat');
 	// sourceB 改变后只撤回 B，保留 A 的独立来源。
 	await appendConversation(store, 'conv-source-e', 'E 改写');
-	await assert.rejects(independentRequest.beforeSend!('https://model.test/chat'), error => error instanceof SkillAccessChangedError);
+	assert.equal(await runIndependent.validate([memoryRef(independent)]), false);
 	const after = await memory.get(independent.id);
 	assert.equal(after?.status, 'active');
 	assert.equal(after?.evidence.filter(item => item.active).length, 1);
@@ -499,9 +500,9 @@ void test('来源临时不可用不持久撤销，恢复后可继续校验且不
 	const ctx = contextHarness(run, { instruction: '临时来源经验', workspace: cwd });
 	const request = await ctx.builder.build(ctx.ctx, [taskMessage(ctx.ctx.task.request)], 100_000);
 	assert.equal(loads, 0, '组装阶段不逐条加载会话来源');
-	assert.match(request.messages.map(promptText).join('\n'), /临时来源偏好/u);
+	assert.doesNotMatch(request.messages.map(promptText).join('\n'), /临时来源偏好/u);
 	failing = true;
-	await assert.rejects(request.beforeSend!('https://model.test/chat'), error => error instanceof SkillAccessChangedError);
+	assert.equal(await run.validate([memoryRef(pref), memoryRef(experience)]), false);
 	assert.equal(loads, 1, '同一次发送复核只加载一次相同来源会话');
 	const storedPref = await memory.get(pref.id);
 	const storedExperience = await memory.get(experience.id);
@@ -513,11 +514,12 @@ void test('来源临时不可用不持久撤销，恢复后可继续校验且不
 	const duringOutage = await ctx.builder.build(ctx.ctx, [taskMessage(ctx.ctx.task.request)], 100_000);
 	assert.doesNotMatch(duringOutage.messages.map(promptText).join('\n'), /临时来源偏好|先备份再回滚/u);
 	failing = false;
+	assert.equal(await run.validate([memoryRef(pref), memoryRef(experience)]), true);
 	await request.beforeSend!('https://model.test/chat');
 	run.dispose();
 });
 
-void test('真实前台 dialog 与普通主聊可用记忆，自动化任务不可用，且任务结束释放订阅', async (t) => {
+void test('前台对话和自动化均不再触发旧系统或遗留订阅', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source-dialog', '旧会话');
@@ -546,9 +548,8 @@ void test('真实前台 dialog 与普通主聊可用记忆，自动化任务不�
 	assert.equal(dialog.status, 'done', dialog.error);
 	assert.equal(requests.length, 1);
 	const dialogText = requests[0]!.messages.map(promptText).join('\n');
-	assert.match(dialogText, /前台偏好/u);
-	assert.match(dialogText, /<system-reminder>[\s\S]*<memories>[\s\S]*先备份再回滚/u);
-	assert.equal(requests[0]!.containsLocalEvidence, true);
+	assert.doesNotMatch(dialogText, /前台偏好|<memories>|先备份再回滚/u);
+	assert.notEqual(requests[0]!.containsLocalEvidence, true);
 	assert.equal(activeSubscriptions, 0, '真实任务结束应释放订阅');
 
 	const automationId = await harness.sessions.createConversation();
@@ -566,14 +567,10 @@ void test('真实前台 dialog 与普通主聊可用记忆，自动化任务不�
 void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，正确地址、重试复核和插话都被覆盖', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
-	const source = await appendConversation(store, 'conv-source-h', '旧会话');
-	const service = createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
-	const memory = await service.storeFor(cwd);
-	await memory.save({ category: 'preference', title: '接收方偏好', summary: '必须核对地址' });
-	const experience = await memory.save({
-		category: 'experience', title: '数据库迁移失败处理', summary: '先备份再回滚',
-		experience: { success: '先备份', steps: ['备份'] }, result: '成功', verification: '已核对',
-		sources: [source.ref],
+	const memoryV2 = makeService(t, cwd, { ownerContext: '', deviceBinding: '', conversations: store });
+	await memoryV2.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
+	await memoryV2.createRecord({ actor: '', workspace: { mode: 'vault', path: cwd } }, {
+		scopeType: 'workspace', pinned: true, confirmations: { pin: true }, summary: '接收方偏好，先备份再回滚',
 	});
 	const connection = () => ({ api: 'openai-completions' as const, source: 'configured' as const, baseUrl: 'https://expected-model.test/v1' });
 	const settings = normalizeSettings({ providerId: 'p', model: 'm' });
@@ -591,14 +588,14 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 		return { async *[Symbol.asyncIterator]() { yield* fakeStream(await response, request.signal); }, result: () => response, cancel() {} };
 	};
 	const wrongHarness = await sessionHarness(t, {
-		stream: wrongStream, settings, memory: service, root: { app, cwd, store }, modelConnection: connection,
+		stream: wrongStream, settings, memoryV2, root: { app, cwd, store }, modelConnection: connection,
 	});
 	const wrongId = await wrongHarness.sessions.createConversation();
 	const wrong = await wrongHarness.sessions.submit({ conversationId: wrongId, instruction: '数据库迁移失败怎么办', refs: [] }).result;
 	assert.equal(wrong.status, 'failed');
-	assert.match(wrong.error ?? '', /接收地址|已授权接收方/u);
+	assert.match(wrong.error ?? '', /接收地址|接收方|实际发送地址/u);
 	assert.equal(wrongSent, 0, '错误地址绝不派发');
-	assert.ok(wrongRequests[0]?.messages.some(message => message.promptSections?.some(section => section.tag === 'memory-index')));
+	assert.ok(wrongRequests[0]?.messages.some(message => message.promptSections?.some(section => section.tag === 'resident_memory')));
 
 	const goodRequests: ModelRequest[] = [];
 	let goodSent = 0;
@@ -612,7 +609,7 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 		return { async *[Symbol.asyncIterator]() { yield* fakeStream(await response, request.signal); }, result: () => response, cancel() {} };
 	};
 	const goodHarness = await sessionHarness(t, {
-		stream: goodStream, settings, memory: service, root: { app, cwd, store }, modelConnection: connection,
+		stream: goodStream, settings, memoryV2, root: { app, cwd, store }, modelConnection: connection,
 	});
 	const goodId = await goodHarness.sessions.createConversation();
 	const good = await goodHarness.sessions.submit({ conversationId: goodId, instruction: '数据库迁移失败怎么办', refs: [] }).result;
@@ -621,18 +618,22 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 	assert.match(goodRequests[0]!.messages.map(promptText).join('\n'), /先备份再回滚/u);
 
 	// 同一请求重试/插话语境下每次发送前都核对实际地址。
-	const run = service.createRun({ workspacePath: cwd, conversationId: 'conv-h-direct', taskId: 'task-h-direct' });
 	const steerText = '数据库迁移失败还要检查什么';
 	const steer: Message = { role: 'user', id: 'steer:h', content: steerText, taskPrompt: { instruction: steerText.length, references: 0, quotes: 0 } };
-	const { ctx, builder } = contextHarness(run, {
+	const { ctx, builder } = contextHarness(undefined, { model: { providerId: 'p', model: 'm' },
 		instruction: '数据库迁移失败怎么办', conversationId: 'conv-h-direct', workspace: cwd,
 		modelConnection: { providerId: 'p', model: 'm', baseUrl: 'https://expected-model.test/v1', api: 'openai-completions', fingerprint: 'fp' },
 	});
 	ctx.task.id = 'task-h-direct';
+	const recipient = recipientFromDestination(ctx.model, ctx.modelDestination);
+	ctx.memoryV2 = { service: memoryV2, context: { actor: '', entry: 'agent', recipient, taskId: ctx.task.id,
+		workspace: ctx.task.request.workspace, conversationId: ctx.task.request.conversationId, targetVersion: targetVersionOf(ctx.task.request) } };
+	ctx.task.request.memoryV2Grant = await captureTaskGrant(memoryV2, { ownerContext: '', recipient, request: ctx.task.request,
+		taskId: ctx.task.id, workspace: ctx.task.request.workspace, capturedBy: 'submit' });
 	const request = await builder.build(ctx, [taskMessage(ctx.task.request), steer], 100_000);
+	assert.equal(request.containsMemoryEvidence, true);
 	await request.beforeSend!('https://expected-model.test/v1/chat/completions');
-	await assert.rejects(request.beforeSend!('https://other-model.test/chat'), /接收地址/u);
-	run.dispose();
+	await assert.rejects(request.beforeSend!('https://other-model.test/chat'), /接收地址|接收方|实际发送地址/u);
 
 	// 排队消息同样按已确认接收方绑定实际发送地址。
 	const queueRequests: ModelRequest[] = [];
@@ -647,7 +648,7 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 		return { async *[Symbol.asyncIterator]() { yield* fakeStream(await response, queuedRequest.signal); }, result: () => response, cancel() {} };
 	};
 	const queueHarness = await sessionHarness(t, {
-		stream: wrongQueueStream, settings, memory: service, root: { app, cwd, store }, modelConnection: connection,
+		stream: wrongQueueStream, settings, memoryV2, root: { app, cwd, store }, modelConnection: connection,
 	});
 	const queuedConversation = await queueHarness.sessions.createConversation();
 	const queuedRoute = queuedModelDestination({ providerId: 'p', model: 'm' }, connection)!;
@@ -659,26 +660,24 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 	const queuedResult = await queueHarness.sessions.submitQueued(queuedMessage, {}, () => {}).result;
 	assert.equal(queuedResult.status, 'failed');
 	assert.equal(queueSent, 0, '排队消息发往错误地址也必须阻止');
-	assert.ok(queueRequests[0]?.messages.some(message => message.promptSections?.some(section => section.tag === 'memory-index')));
-	void experience;
+	assert.ok(queueRequests[0]?.messages.some(message => message.promptSections?.some(section => section.tag === 'resident_memory')));
 });
 
 void test('真实工具链 SearchMemory 能获得运行时记忆上下文并展开结果', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
-	const source = await appendConversation(store, 'conv-source-tool', '旧会话');
-	const service = createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, conversationStore: store });
-	await (await service.storeFor(cwd)).save({
-		category: 'experience', title: '数据库迁移失败处理', summary: '先备份再回滚',
-		experience: { success: '先备份', steps: ['备份'] }, result: '成功', verification: '已核对',
-		sources: [source.ref],
+	const memoryV2 = makeService(t, cwd, { ownerContext: '', deviceBinding: '', conversations: store });
+	await memoryV2.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
+	await memoryV2.createRecord({ actor: '', workspace: { mode: 'vault', path: cwd } }, {
+		scopeType: 'workspace', summary: '数据库迁移失败处理，先备份再回滚', subject: '数据库迁移失败',
 	});
 	const requests: ModelRequest[] = [];
 	const stream = modelStream(requests, (request) => {
 		if (request.messages.some(message => message.role === 'tool' && message.toolCallId === 'mem-call')) return emptyModelResponse('完成。');
 		return emptyModelResponse('', [{ id: 'mem-call', name: 'SearchMemory', input: { query: '数据库迁移失败', intent: '搜索长期记忆' } }]);
 	});
-	const harness = await sessionHarness(t, { stream, memory: service, modules: [memoryTools], root: { app, cwd, store } });
+	const harness = await sessionHarness(t, { stream, memoryV2, modules: [memoryTools], root: { app, cwd, store },
+		modelConnection: () => ({ api: 'openai-completions', source: 'configured', baseUrl: 'https://model.test' }) });
 	const conversationId = await harness.sessions.createConversation();
 	const state = await harness.sessions.submit({
 		conversationId, instruction: '使用 SearchMemory 搜索长期记忆里的数据库迁移经验', refs: [],
@@ -695,7 +694,7 @@ void test('真实工具链 SearchMemory 能获得运行时记忆上下文并展�
 	assert.doesNotMatch(JSON.stringify(state.messages), /先备份再回滚/u);
 });
 
-void test('提交、排队、插话与续作冻结记忆授权及接收方，实时开关只做交集且旧记录保守不注入', { timeout: 15_000 }, async (t) => {
+void test('提交、排队、插话与续作无法借旧开关和旧快照自动授权', { timeout: 15_000 }, async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const settings = normalizeSettings({ providerId: 'p', model: 'm' });
@@ -740,7 +739,7 @@ void test('提交、排队、插话与续作冻结记忆授权及接收方，实
 	settings.memory = { enabled: true };
 	const normal = await harness.sessions.submit({ conversationId: normalId, instruction: '普通主聊问题', refs: [] }).result;
 	assert.equal(normal.status, 'done', normal.error);
-	assert.equal(hasPreference(requests.at(-1)), true);
+	assert.equal(hasPreference(requests.at(-1)), false);
 
 	// 排队：入队时冻结；入队后打开开关、关闭开关或旧队列缺少授权都不能获得记忆。
 	const queueOffId = await harness.sessions.createConversation();
@@ -765,7 +764,7 @@ void test('提交、排队、插话与续作冻结记忆授权及接收方，实
 	await store.enqueue(queueNormalId, queuedNormal);
 	const queuedNormalResult = await harness.sessions.submitQueued(queuedNormal, {}, () => {}).result;
 	assert.equal(queuedNormalResult.status, 'done', queuedNormalResult.error);
-	assert.equal(hasPreference(requests.at(-1)), true);
+	assert.equal(hasPreference(requests.at(-1)), false);
 
 	// 旧队列（没有授权记录）在开关打开时也保守不注入。
 	const oldStore = createConversationStore(join(cwd, 'transcripts'));
@@ -836,10 +835,10 @@ void test('提交、排队、插话与续作冻结记忆授权及接收方，实
 	assert.equal(syntheticMessages(frozenSteerRequests[1]!).some(message => /数据库迁移失败处理/u.test(promptText(message))), false);
 	const normalSteerRequests = await runSteer(false);
 	assert.ok(normalSteerRequests.length >= 2);
-	assert.match(normalSteerRequests[1]!.messages.map(promptText).join('\n'), /先备份再回滚/u, '普通授权插话仍可召回经验');
+	assert.doesNotMatch(normalSteerRequests[1]!.messages.map(promptText).join('\n'), /先备份再回滚/u, '即使允许旧授权也不可恢复旧注入');
 });
 
-void test('真实 SearchMemory 结果与先前合成记忆命中同一条经验时下一轮不重复正文并优先保留工具结果', async (t) => {
+void test('旧服务不得与同名 V2 查询工具同时注入，未获新许可时配对仍完整', async (t) => {
 	const { app, cwd } = await fixture(t);
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const source = await appendConversation(store, 'conv-source-tool-overlap', '旧会话');
@@ -862,15 +861,14 @@ void test('真实 SearchMemory 结果与先前合成记忆命中同一条经验�
 	assert.equal(state.status, 'done', state.error);
 	assert.equal(requests.length, 2);
 	const firstSynthetic = syntheticMessages(requests[0]!);
-	assert.equal(firstSynthetic.length, 1, '首轮先由伪用户记忆消息命中经验');
-	assert.match(promptText(firstSynthetic[0]!), new RegExp(entry.id));
+	assert.equal(firstSynthetic.length, 0);
 	const toolResult = requests[1]!.messages.find(message => message.role === 'tool' && message.toolCallId === 'mem-overlap');
-	assert.ok(toolResult && toolResult.role === 'tool' && toolResult.isError === false);
-	assert.match(toolResult.content, new RegExp(entry.id), '下一轮保留主动工具结果');
-	assert.equal(syntheticMessages(requests[1]!).length, 0, '重放锚点排除工具已给出的同一条经验');
+	assert.ok(toolResult && toolResult.role === 'tool' && toolResult.isError);
+	assert.match(toolResult.content, /stale/u);
+	assert.equal(syntheticMessages(requests[1]!).length, 0);
 	const prompt = requests[1]!.messages.map(promptText).join('\n');
-	assert.equal(prompt.split(entry.id).length - 1, 1, '下一轮同一经验 ID 只出现一次');
-	assert.equal(prompt.split('先备份再回滚').length - 1, 1, '下一轮同一经验正文只出现一次');
+	assert.ok(!prompt.includes(entry.id));
+	assert.doesNotMatch(prompt, /先备份再回滚/u);
 	assert.equal(requests[1]!.containsLocalEvidence, true);
 });
 
@@ -939,9 +937,11 @@ void test('向量索引随删除和彻底清除联动清理，保留其他工作
 	service.dispose();
 
 	// 重启后首次使用清理其他途径删除留下的陈旧向量，同时保留有效条目。
-	const d = await storeA.save(make('重启保留经验', 'conv-d'));
-	const e = await storeA.save(make('重启删除经验', 'conv-e'));
+	await assert.rejects(storeA.save(make('过期写入', 'stale')), /此操作已失效/u);
 	const service2 = createLongTermMemoryService({ vaultRoot: root, drive: host.drive, journal: host.journal, enabled: () => true, embedder });
+	const reopened = await service2.storeFor('/工作区/甲');
+	const d = await reopened.save(make('重启保留经验', 'conv-d'));
+	const e = await reopened.save(make('重启删除经验', 'conv-e'));
 	await vectorSimilarities(service2)([d, e], '查询', signal);
 	keys = await rowKeys();
 	assert.ok(keys.has(memoryVectorKey(d)) && keys.has(memoryVectorKey(e)));
@@ -1013,7 +1013,7 @@ void test('真实路径回归：实际写入的记忆文件被知识库范围与
 	service.dispose();
 });
 
-void test('锚点被淘汰和蒸馏后记录收紧，预算变宽也不会无故膨胀，引用表有界', async () => {
+void test('宽窄预算都不会恢复旧锚点，旧临时引用表保持有界', async (t) => {
 	const host = memoryDrive();
 	const service = createLongTermMemoryService({ vaultRoot: '/vault', drive: host.drive, journal: host.journal, enabled: () => true });
 	const store = await service.storeFor('/vault');
@@ -1035,8 +1035,7 @@ void test('锚点被淘汰和蒸馏后记录收紧，预算变宽也不会无故
 	const first = contextHarness(run1, { instruction: '数据库迁移失败怎么办', conversationId: 'conv-anchor' });
 	first.ctx.task.id = 'task-a1';
 	const req1 = await first.builder.build(first.ctx, [taskMessage(first.ctx.task.request)], 100_000);
-	const payload1 = JSON.parse(syntheticMessages(req1)[0]!.promptSections![0]!.nested![0]!.text) as { id: string }[];
-	assert.equal(payload1.length, 2);
+	assert.equal(syntheticMessages(req1).length, 0);
 	run1.dispose();
 
 	const historyTask = taskMessage({ conversationId: 'conv-anchor', instruction: '数据库迁移失败怎么办', refs: [] });
@@ -1066,19 +1065,15 @@ void test('锚点被淘汰和蒸馏后记录收紧，预算变宽也不会无故
 	const budget = inputBytes(baseline) + briefTop + 40;
 	const tight = makeSecond();
 	const req2 = await tight.built.builder.build(tight.built.ctx, [taskMessage(tight.built.ctx.task.request)], budget);
-	const payload2 = JSON.parse(syntheticMessages(req2)[0]!.promptSections![0]!.nested![0]!.text) as { id: string; steps?: unknown }[];
-	assert.equal(payload2.length, 1, '预算紧张时先淘汰低价值条目');
-	assert.equal(payload2[0]!.steps, undefined, '长条被蒸馏为短结论');
-	assert.ok(req2.memoryTrace?.some(item => item.origin === 'experience' && !item.selected && item.reason === 'budget'));
+	assert.equal(syntheticMessages(req2).length, 0);
+	assert.equal(req2.memoryTrace, undefined);
+	assert.equal(inputBytes(req2), inputBytes(baseline));
 	tight.run.dispose();
 
 	const wide = makeSecond();
 	const req3 = await wide.built.builder.build(wide.built.ctx, [taskMessage(wide.built.ctx.task.request)], 100_000);
-	const payload3 = JSON.parse(syntheticMessages(req3)[0]!.promptSections![0]!.nested![0]!.text) as { id: string; steps?: unknown }[];
-	const distilledEntry = payload3.find((entry) => entry.id === payload2[0]!.id);
-	assert.ok(distilledEntry, '蒸馏后的旧锚点仍按记录恢复');
-	assert.equal(distilledEntry.steps, undefined, '蒸馏后的锚点不因预算变宽重新膨胀');
-	assert.equal(payload3.filter((entry) => entry.id === payload2[0]!.id).length, 1, '同一经验不重复出现');
+	assert.equal(syntheticMessages(req3).length, 0);
+	assert.doesNotMatch(JSON.stringify(req3.messages), /先备份再回滚甲|先核对再处理乙/u);
 	// 有界临时引用表最多保留 16 个锚点。
 	const recipient = memoryRecipientBinding({ providerId: 'test', model: 'model-a' });
 	for (let index = 0; index < 20; index++) {
@@ -1133,7 +1128,7 @@ void test('撤回唯一来源导致条目失效后向量清理只保留有效可
 	service.dispose();
 });
 
-void test('整段来源会话排除后重建请求过滤常驻偏好且不撤回条目，恢复排除后新任务可立即使用', { timeout: 20_000 }, async (t) => {
+void test('整段来源会话排除及恢复均保留原条目，不产生额外旧召回', { timeout: 20_000 }, async (t) => {
 	const { app, cwd } = await fixture(t);
 	const retrievalRoot = await realpath(cwd);
 	await mkdir(join(retrievalRoot, '.scribe-ai'), { mode: 0o700 });
@@ -1205,6 +1200,6 @@ void test('整段来源会话排除后重建请求过滤常驻偏好且不撤回
 	const nextId = await harness.sessions.createConversation();
 	const second = await harness.sessions.submit({ conversationId: nextId, instruction: '恢复排除后的新任务', refs: [] }).result;
 	assert.equal(second.status, 'done', second.error);
-	assert.match(requests.at(-1)!.messages.map(promptText).join('\n'), /临时库来源偏好|来自被排除的历史会话/u);
+	assert.doesNotMatch(requests.at(-1)!.messages.map(promptText).join('\n'), /临时库来源偏好|来自被排除的历史会话/u);
 	assert.equal((await memStore.get(preference.id))?.status, 'active');
 });

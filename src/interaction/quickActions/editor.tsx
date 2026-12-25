@@ -1,6 +1,6 @@
-import { EditorState, Prec, type Extension } from '@codemirror/state';
+import { Prec, type Extension } from '@codemirror/state';
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view';
-import { editorInfoField, Notice, type Modal } from 'obsidian';
+import { Notice, type Modal } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { mapQuickRange, quickReceiver } from '../../orchestration/quickAction';
 import { createObsidianLinkResolver, expandQuickActionLinks } from '../../orchestration/quickActionLinks';
@@ -9,8 +9,10 @@ import { createHostContentRoot } from '../../ui/host/createHostContentRoot';
 import { annotateSelection, saveSelectionAs } from '../annotations/editor';
 import { tr } from '../locales/translate';
 import { errorText } from '../skills/dialog';
-import { isPublicVaultItem } from '../vaultSuggestions';
-import { holdSelectionHighlight, quickSelectionHighlight, registerToolbarHold, selectionMatches, verifySelection, type QuickTarget } from './selection';
+import { markdownText } from '../../textFormat';
+import { confirmEditorSend } from '../editorSend';
+import { editorFile } from '../nativeEditor';
+import { holdSelectionHighlight, quickSelectionHighlight, registerToolbarHold, selectionMatches, selectionTarget, verifySelection, type QuickTarget } from './selection';
 import { openQuickResult } from './result';
 import { QuickToolbar } from './toolbar';
 
@@ -92,14 +94,6 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 			return Boolean(win && node instanceof win.Element && node.closest(`[data-scribe-quick-owner="${this.owner}"]`));
 		}
 
-		private get file() {
-			return this.view.dom.closest('.markdown-source-view') ? this.view.state.field(editorInfoField, false)?.file ?? null : null;
-		}
-
-		private get editable() {
-			return this.view.state.facet(EditorView.editable) && !this.view.state.facet(EditorState.readOnly);
-		}
-
 		private matches(target: Target): boolean {
 			return !this.destroyed && selectionMatches(plugin, this.view, target);
 		}
@@ -115,7 +109,8 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				else this.tracked.changed = true;
 			}
 			if (update.selectionSet && !update.startState.selection.eq(update.state.selection) || update.docChanged) { this.dismissed = false; this.held = false; }
-			if (update.selectionSet || update.docChanged || update.focusChanged || update.viewportChanged || update.geometryChanged) this.schedule();
+			if (update.selectionSet || update.docChanged || update.focusChanged || update.viewportChanged || update.geometryChanged
+				|| (this.shown && this.shown.file !== editorFile(this.view, plugin.app))) this.schedule();
 		}
 
 		private schedule = () => {
@@ -151,15 +146,15 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 		private render() {
 			const { view } = this;
 			const config = settings();
-			const file = this.file;
-			const { main, ranges } = view.state.selection;
-			const text = view.state.sliceDoc(main.from, main.to);
-			if (!config.enabled || this.dismissed || this.held || modal || this.pointer !== undefined || !file || file.extension !== 'md' || !this.editable
-				|| !isPublicVaultItem(plugin.app.vault, file) || ranges.length !== 1 || !text.trim()
+			if (!config.enabled || this.dismissed || this.held || modal || this.pointer !== undefined
 				|| (!view.hasFocus && !this.inToolbar(view.dom.ownerDocument.activeElement))) {
 				this.hide();
 				return;
 			}
+			const target = selectionTarget(plugin, view);
+			if (!target) { this.hide(); return; }
+			const { file, text } = target;
+			const { main } = view.state.selection;
 			// 按活动选区光标（main.head）定位，避免长选区滚出首行后工具栏不可见。
 			const headBias: 1 | -1 = main.head >= main.anchor ? -1 : 1;
 			const fallbackBias: 1 | -1 = headBias === -1 ? 1 : -1;
@@ -168,9 +163,8 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				?? view.coordsAtPos(main.to, -1)
 				?? view.coordsAtPos(main.from, 1);
 			if (!coordinate()) { this.hide(); return; }
-			if (this.shown?.file === file && this.shown.text === text && this.shown.from === main.from && this.shown.to === main.to
+			if (this.shown?.file === file && this.shown.path === target.path && this.shown.text === text && this.shown.from === main.from && this.shown.to === main.to
 				&& this.shownHead === main.head && this.shownSettings === config) return;
-			const target: Target = { from: main.from, to: main.to, text, file, path: file.path };
 			this.shown = target;
 			this.shownHead = main.head;
 			this.shownSettings = config;
@@ -187,7 +181,7 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 			const viewport = view.dom.closest('.markdown-source-view')
 				?.querySelector<HTMLElement>(':scope > .cm-editor > .cm-scroller');
 			this.root.render(<QuickToolbar anchor={anchor} owner={this.owner} entries={visibleQuickEntries(config.entries)} limit={config.limit}
-				collisionArea={viewport ? { root: viewport } : undefined}
+				collisionArea={{ root: viewport ?? view.scrollDOM }}
 				dismiss={this.dismiss} dialog={() => {
 					if (!this.matches(target)) return;
 					this.tracked = target;
@@ -247,11 +241,16 @@ export function quickActionEditor(plugin: ScribeAiPlugin): Extension {
 				const release = this.highlight(target);
 				modal = openQuickResult(plugin, entry, {
 					text: target.text,
+					literal: !markdownText(target.path),
 					verify: () => this.verify(target),
-					expandSelection: (text, signal) => expandQuickActionLinks(text, target.path, createObsidianLinkResolver(plugin.app), signal),
+					expandSelection: async (text, signal) => {
+						await confirmEditorSend(plugin.app, target.path, signal);
+						return markdownText(target.path) ? expandQuickActionLinks(text, target.path, createObsidianLinkResolver(plugin.app), signal) : text;
+					},
 					// 保存为评论或备注后正文里随即出现标记，工具栏不再重新出现。
 					saveAs: async (kind, text) => {
-						const saved = await saveSelectionAs(this.view, kind, text);
+						if (!await this.verify(target)) return false;
+						const saved = await saveSelectionAs(this.view, kind, text, target);
 						if (saved) this.hold();
 						return saved;
 					},

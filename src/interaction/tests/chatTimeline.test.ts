@@ -20,7 +20,7 @@ void test('a start and result occupy the same row; a notice leaves it untouched'
 	assert.equal(notified[0], after[0]);
 });
 
-void test('only a continuous series of tools of the same kind forms a group', () => {
+void test('file operations stay separate while repeated searches still form a group', () => {
 	const first = read('read-1');
 	const second = read('read-2');
 	const third = read('read-3');
@@ -28,9 +28,10 @@ void test('only a continuous series of tools of the same kind forms a group', ()
 	const fifth = { ...read('edit-5'), call: { id: 'edit-5', name: 'Edit', input: {} } };
 	const text = { kind: 'text' as const, id: 'answer', messageId, content: '接着检查。' };
 	const rows = timelineRows([first, second, third, text, fourth, fifth]);
-	assert.deepEqual(rows, [
-		{ kind: 'tool-group', id: 'group:read-1', members: [first, second, third] }, text, fourth, fifth,
-	]);
+	assert.deepEqual(rows, [first, second, third, text, fourth, fifth]);
+	const search = (id: string) => ({ ...read(id), call: { id, name: 'Grep', input: { pattern: id } } });
+	const searches = [search('s1'), search('s2')];
+	assert.deepEqual(timelineRows(searches), [{ kind: 'tool-group', id: 'group:s1', members: searches }]);
 });
 
 void test('each skill read has an individual row, including consecutive reads', () => {

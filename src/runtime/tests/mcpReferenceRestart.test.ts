@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pendingTransport } from './pendingTransport';
 import type { App } from 'obsidian';
 import type { ModelRequest, RunContext, RunState, ToolCall } from '../../types';
 import { createMcpManager } from '../../tools/external/mcp';
@@ -307,8 +308,7 @@ void test('MCP 参考块：重启后尚未连上的服务，它的条目在连�
 	const saved = await records(before.store, id);
 	const branch = await before.sessions.forkConversation(id, turn.taskId);
 	// 新进程里 Beta 是非必需服务，还没连上就开始续聊。
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const later = scripted(['第二轮完成。', '第三轮完成。']);
 	const runtime = open(app, later.service, manager(cwd, servers(), [{ id: 'beta', gate }]));
 	t.after(() => runtime.sessions.dispose());
@@ -487,8 +487,7 @@ void test('MCP 参考块：同一进程里后来启用的工具、晚连上的�
 	assert.equal((await records(reopened.store, id)).length, 2, '重启与增删都不新增记录');
 
 	// 晚连上的服务：首个请求发出时它还没连上，快照里没有它；连上之后说明与工具作为一条增量追加一次。
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const late = scripted(['a', 'b', 'c']);
 	const slow = open(app, late.service, manager(cwd, servers(), [{ id: 'beta', gate }]));
 	t.after(() => slow.sessions.dispose());

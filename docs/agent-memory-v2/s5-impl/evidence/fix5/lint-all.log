@@ -1,0 +1,7 @@
+$ JITI_FS_CACHE=false npm run lint
+
+> scribe-ai@1.2.5 lint
+> eslint . && npm run check:ui
+
+
+exit 143

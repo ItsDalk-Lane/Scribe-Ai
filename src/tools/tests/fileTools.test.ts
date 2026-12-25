@@ -35,7 +35,12 @@ async function fileToolsFixture(testContext: TestContext) {
 	const outside = join(directory, 'outside');
 	await Promise.all([mkdir(cwd), mkdir(outside)]);
 	const usedVaultApi = new Set<string>();
-	const app = { vault: {
+	const app = { fileManager: {
+		async trashFile(file: TFile) {
+			usedVaultApi.add('trashFile');
+			await rename(join(cwd, file.path), join(directory, 'trashed'));
+		},
+	}, vault: {
 		configDir: 'test-config',
 		getFileByPath: (path: string) => path === 'note.md' ? { path } : null,
 		readBinary(file: TFile) {
@@ -1708,12 +1713,95 @@ for (const stage of ['创建等待', '宿主回调', '磁盘替换'] as const) {
 	});
 }
 
-void test('删除只读一次待核对正文，读后换入同名文件、原地改写或撤权均不删除', async t => {
+void test('已索引笔记按用户偏好移到回收站，超出快照上限的中英文内容仍能从备份逐字节恢复', async t => {
+	const { context, cwd, run } = await fileToolsFixture(t);
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const file = { file_path: 'note.md' }, path = join(cwd, file.file_path);
+	let calls = 0;
+	context.app.vault.trash = async () => assert.fail('must respect the user’s trash preference');
+	context.app.fileManager.trashFile = async entry => {
+		assert.equal(entry.path, file.file_path);
+		await rename(path, join(cwd, 'trash-' + ++calls));
+	};
+	context.recordFileChange = async () => {};
+	for (const source of ['中文原稿。\r\n'.repeat(5000), 'Original note.\n'.repeat(7000)]) {
+		const bytes = Buffer.from('\uFEFF' + source);
+		assert.ok(bytes.length > 65_536);
+		await writeFile(path, bytes);
+		await run('Read', file);
+		const result = await run('DeleteFile', file);
+		const backup = /Backed up the original before deletion to (.+)\./u.exec(result)?.[1];
+		assert.ok(backup, result);
+		assert.deepEqual(await readFile(join(cwd, backup)), bytes);
+		assert.deepEqual(await readFile(join(cwd, 'trash-' + calls)), bytes);
+		await assert.rejects(readFile(path), { code: 'ENOENT' });
+		await run('RestoreFile', { ...file, backup_path: backup });
+		assert.deepEqual(await readFile(path), bytes);
+	}
+	assert.equal(calls, 2);
+});
+
+void test('回收站接口缺失、调用失败或索引路径不符时保留原件和备份，不降级为永久删除', async t => {
+	const { context, cwd, run } = await fileToolsFixture(t);
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const input = { file_path: 'note.md' }, path = join(cwd, input.file_path);
+	await writeFile(path, 'original');
+	await run('Read', input);
+	const { executor } = createToolLayer();
+	const changes: string[] = [];
+	context.recordFileChange = async event => { changes.push(event.operation); };
+	let calls = 0;
+	context.app.fileManager.trashFile = async () => { calls++; throw new Error('trash failed'); };
+	const check = async (id: string, error: RegExp) => {
+		const result = await executor.execute({ id, name: 'DeleteFile', input }, context);
+		assert.ok(result.isError && result.execution?.progress?.kind === 'backup', result.content);
+		assert.match(result.content, error);
+		assert.equal(result.execution.fileCommitted, undefined);
+		assert.equal(await readFile(path, 'utf8'), 'original');
+		assert.equal(await readFile(join(cwd, result.execution.progress.backup), 'utf8'), 'original');
+		assert.equal(calls, 1);
+	};
+	await check('failed', /trash failed/u);
+	const stale = context.app.vault.getFileByPath(input.file_path);
+	assert.ok(stale);
+	stale.path = 'other.md';
+	const lookup = t.mock.method(context.app.vault, 'getFileByPath', () => stale);
+	await check('stale', /File changed/u);
+	lookup.mock.restore();
+	Reflect.deleteProperty(context.app.fileManager, 'trashFile');
+	await check('missing', /trash is unavailable/iu);
+	assert.equal(changes.includes('deleted'), false);
+});
+
+void test('删除前副本同长度损坏或备份目录不可用，原文件和回收站均不动', async t => {
+	const { context, cwd, run } = await fileToolsFixture(t);
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const file = { file_path: 'note.md' }, path = join(cwd, file.file_path);
+	context.app.fileManager.trashFile = async () => assert.fail('trash should not be reached');
+	await writeFile(path, 'first');
+	await run('Read', file);
+	const move = fs.rename;
+	const hook = t.mock.method(fs, 'rename', async (...args: Parameters<typeof move>) => {
+		await move(...args);
+		if (String(args[1]).endsWith('.bak')) await writeFile(args[1], 'other');
+	});
+	syncBuiltinESMExports();
+	try {
+		await assert.rejects(run('DeleteFile', file), /verification failed/u);
+	} finally { hook.mock.restore(); syncBuiltinESMExports(); }
+	const root = join(cwd, '.scribe-ai');
+	await rm(root, { recursive: true });
+	await writeFile(root, 'unavailable');
+	await assert.rejects(run('DeleteFile', file), /数据目录无效/u);
+	assert.equal(await readFile(path, 'utf8'), 'first');
+});
+
+for (const indexed of [true, false]) void test(`${indexed ? '回收站' : '磁盘'}删除只读一次待核对正文，读后换入同名文件、原地改写或撤权均不删除`, async t => {
 	const { context, cwd, run, usedVaultApi } = await fileToolsFixture(t);
 	let enabled = true;
 	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => enabled, 'full-access');
 	const { executor } = createToolLayer();
-	const input = { file_path: 'note.md' }, path = join(cwd, 'note.md');
+	const input = { file_path: indexed ? 'note.md' : 'unindexed.md' }, path = join(cwd, input.file_path);
 	const snapshots: (string | undefined)[] = [];
 	context.recordFileChange = async e => { snapshots.push(e.change && 'before' in e.change ? e.change.before : undefined); };
 	for (const mode of ['swap', 'identical', 'edit', 'disable', ...(process.platform === 'win32' ? [] : ['link']), 'ok']) {
@@ -1729,7 +1817,7 @@ void test('删除只读一次待核对正文，读后换入同名文件、原地
 			if (args[0] !== path) return file;
 			opens++;
 			const close = file.close.bind(file);
-			file.close = async () => {
+			const closeAndChange = async () => {
 				await close();
 				if (mode === 'disable') enabled = false;
 				if (mode === 'edit') await writeFile(path, 'edited');
@@ -1742,13 +1830,17 @@ void test('删除只读一次待核对正文，读后换入同名文件、原地
 					await writeFile(path, mode === 'swap' ? 'replacement' : 'before');
 				}
 			};
+			// 关闭时读取流可能同步再次请求关闭，先保存同一个 Promise，再模拟一次变更。
+			let closing: Promise<void> | undefined;
+			file.close = () => closing ??= Promise.resolve().then(closeAndChange);
 			return file;
 		});
 		syncBuiltinESMExports();
 		try {
 			const result = await executor.execute({ id: mode, name: 'DeleteFile', input }, context);
 			assert.equal(opens, 1);
-			assert.equal(unlinks.mock.callCount(), mode === 'ok' ? 1 : 0);
+			assert.equal(unlinks.mock.calls.filter(call => call.arguments[0] === path).length, mode === 'ok' && !indexed ? 1 : 0);
+			assert.equal(usedVaultApi.has('trashFile'), mode === 'ok' && indexed);
 			if (mode === 'link') assert.ok((await fs.lstat(path)).isSymbolicLink());
 			assert.equal(usedVaultApi.has('readBinary'), false);
 			assert.equal(result.isError, mode !== 'ok', mode + result.content);
@@ -2135,4 +2227,37 @@ void test('声明式计算拒绝不稳定的单遍依赖和覆盖别名，允许
 		assert.match(ok.content, /"orderStable":true/u);
 	}
 	assert.ok((await run('return data.values.length;', ['details.csv','./details.csv'])).isError);
+});
+
+void test('普通工作区文件留下创建、修改、删除和恢复的逐行差异，私密和超限内容只留操作', async t => {
+	const { cwd, context } = await fileToolsFixture(t);
+	context.task.request.workspace = { mode: 'directory', path: cwd };
+	context.permissions = await createPermissionPolicy(cwd, context.app.vault.configDir, [], () => true, 'full-access');
+	const changes: import('../../types').FileChangeReceipt[] = [];
+	context.recordFileChange = async receipt => { changes.push(receipt); };
+	const { executor } = createToolLayer();
+	const execute = async (name: string, input: unknown) => {
+		const result = await executor.execute({ id: 'op-' + changes.length, name, input }, context);
+		assert.equal(result.isError, false, result.content);
+		assert.equal(result.noteChange, undefined);
+		return result;
+	};
+	const file = { file_path: 'a.ts' };
+	await execute('Write', { ...file, content: 'first\nnext\n' });
+	const saved = JSON.parse((await execute('BackupFile', file)).content) as { backup: string };
+	await execute('Edit', { ...file, old_string: 'first', new_string: 'changed' });
+	await execute('DeleteFile', file);
+	await execute('RestoreFile', { ...file, backup_path: saved.backup });
+	assert.deepEqual(changes.map(receipt => receipt.diff?.[0]?.lines), [
+		['+first\n', '+next\n'], ['-first\n', '+changed\n', ' next\n'], ['-changed\n', '-next\n'], ['+first\n', '+next\n'],
+	]);
+	await execute('Write', { file_path: '.env', content: 'sensitive-text' });
+	await execute('Write', { file_path: 'oversize.txt', content: '过大'.repeat(12_000) });
+	assert.equal(changes.length, 6);
+	for (const receipt of changes.slice(-2)) {
+		assert.equal(receipt.operation, 'created');
+		assert.ok(receipt.omittedReason);
+		assert.equal(receipt.diff, undefined);
+		assert.equal(receipt.change, undefined);
+	}
 });

@@ -1,0 +1,51 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/interaction/tests/memoryV2S4Fix4Ui.test.tsx src/orchestration/memoryV2/tests/s3Latency.test.ts src/orchestration/tests/subagentSkills.test.ts src/runtime/tests/prefixWarmingRestart.test.ts
+✔ S4-FIX4-6a：同一已挂载 DeepMemoryPanel 在遗忘条目、关闭总开关、关闭深度授权、屏蔽来源、中途收窄授权及切换范围后实时清除已显示事实与卡片 (946.894125ms)
+✔ S4-FIX4-6b：DeepMemoryPanel 防止早先较慢的异步刷新覆盖后到的失效状态 (173.813875ms)
+✔ S4-FIX4-6c：撤权通知先清除已显示的材料，即使后续读取尚未返回 (140.667375ms)
+S3-LATENCY cold_median_ms=21.22 cold_p95_ms=26.64 hot_median_ms=11.56 hot_p95_ms=14.36
+S3-LATENCY optional_vector_timeout_ms=204.39 status=timeout
+✔ S3-LATENCY 1：冷/热本地检索延迟、预算与安全降级路径及 200ms 可选分支上限 (1147.805625ms)
+✔ 继承完整对话的子任务沿用手动压缩摘要 (656.467125ms)
+✔ 完全访问下委派的内置探索角色仍只读 (676.97625ms)
+✔ 完全访问下点选的内置探索角色仍只读 (577.919125ms)
+✔ 用户直接选择的子 Agent 立即使用角色模型和点选技能，主聊天收取同一份结果 (678.272792ms)
+✔ 分派时 MCP 范围随任务交给可调用的子 Agent (1061.940792ms)
+✔ 菜单点选的手动技能可随分派继承并读取附件 (770.584334ms)
+✔ 直接键入的手动技能可随分派继承并读取附件 (760.315375ms)
+✔ 主模型在分派里自行点名不会授权仅限手动的技能 (628.381792ms)
+✔ 分派前原技能改名且出现同名来源时，子任务保留最初选择 (655.024416ms)
+✔ 明确选定了创建和安装技能后，只读子任务仍不能创建或安装 (707.460875ms)
+✔ prefix diagnostics persist across restart, locate real diff, isolate forks/auxiliary/sidechat, and ignore pre-send failures (1462.163042ms)
+✔ legacy sessions and invalid prefix baselines never trigger false breaks or block reading (399.067708ms)
+✔ cache warming runs only when enabled, does not pollute prefix or chat, stops cleanly on unload/disable/auth change, and does not auto-resume after restart (591.390458ms)
+✔ SDK retry: failed first wire send does not become a baseline candidate; confirmed retry records it once (399.32725ms)
+✔ blocked requests produce zero unhandled rejections and auth digest is skipped while disabled or non-blocking on error (413.215375ms)
+✔ revoking canSendOutbound after scheduling cancels warming before network fetch without triggering UI (391.413917ms)
+✔ warming restart states do not leak stale unload across boots and completed warmed is not misreported as interrupted (823.24425ms)
+✔ corrupt latest prefix-diagnostic invalidates older baseline instead of silently falling back to stale fingerprint (578.798375ms)
+✔ 追加真实图片会记录媒体选项变化且前缀仍判为追加 (252.081458ms)
+✔ 缓存 TTL 档位变化记录 cacheSettings 选项且前一输入量只用服务商实报 (625.936584ms)
+✔ 服务商不报输入与缓存读取时前一输入量保持未知且保留用量估算 (355.099042ms)
+✔ 服务商实报零输入时前一输入量保留为零而不是未知 (277.855959ms)
+✔ prefix diagnostics record build/record version, cache tier, dispatch timing, restart, thread create/continue/full evidence, breakpoints and tool split (456.254208ms)
+✔ Claude 常驻记忆请求：断点落在常驻块前稳定历史与本轮稳定末端，临时尾巴不标记 (383.23975ms)
+✔ Claude 保温按派发事件入口时刻计时，不被异步落盘拖延（5 分钟/40 秒、1 小时/370 秒） (407.182292ms)
+✔ 相同输入去重基准重启后沿用最近一次实际发送时刻 (7.344333ms)
+✔ 删除开场活动笔记时按实际变化的 session-snapshot 段落归类为首差异 opening (216.461375ms)
+✔ Claude 线程增量续接断点协同（10 路读取）：够得到时补早期断点，够不到且值得时仅本次全量并可恢复线程 (546.83925ms)
+✔ Claude 线程增量续接断点协同（21 路读取）：够得到时补早期断点，够不到且值得时仅本次全量并可恢复线程 (1000.018667ms)
+✔ 临时尾部撤下导致连续两次新建线程时按实际传输标记重建，并给出稳定前缀截至位置 (221.041666ms)
+✔ 失败与空结果不推进成功候选：跨重启仍对照最近成功基准并记录服务商实报读写量 (290.793833ms)
+✔ 服务商返回空结果时不推进候选基准 (208.761042ms)
+✔ 任务记录恢复最近确认成功时刻与最近实际派发时刻：忽略失败附带基准与辅助派发，支持中断后 dispatched 事实 (16.297792ms)
+✔ 跨进程失败重试不持续误报重启标记 (328.90725ms)
+ℹ tests 38
+ℹ suites 0
+ℹ pass 38
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10860.480792
+
+exit 0

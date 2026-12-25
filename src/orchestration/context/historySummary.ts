@@ -1,3 +1,5 @@
+import { historicalMemoryReceipt, withoutAutomaticMemory } from './memoryHistory';
+import { isMemoryToolCall } from '../memoryV2/sanitize';
 import { workspaceWording } from './workspacePrompt';
 import { systemXml, xmlText } from './promptXml';
 import { Buffer } from 'node:buffer';
@@ -69,7 +71,7 @@ function summarizedToolSteps(run: SavedRun): string {
 		if (message.role !== 'tool' || message.skipped || message.subagentActivity || message.local) continue;
 		const call = message.toolCallId ? calls.get(message.toolCallId) : undefined;
 		const name = call?.name ?? message.toolName;
-		if (!name) continue;
+		if (!name || historicalMemoryReceipt(message) || (call && isMemoryToolCall(call))) continue;
 		const args = call?.input as Record<string, unknown> | undefined;
 		const rawTarget = args?.file_path ?? args?.notebook_path ?? args?.path ?? args?.pattern ?? args?.query ?? args?.command;
 		const target = typeof rawTarget === 'string' && !secretCommandPattern.test(rawTarget) ? excerpt(rawTarget, 80) : '';
@@ -99,7 +101,9 @@ export function searchHistory(ctx: RunContext, runs: readonly SavedRun[], query:
 		if (!ownHistory(run) || !sameWorkspace(ctx, run)) continue;
 		const commands = commandEvidence(ctx, run).reverse().map(({ command, ...receipt }) =>
 			({ role: 'command', ...receipt, text: command }));
-		const messages = run.state.messages.flatMap((message, index) => {
+		const messages = run.state.messages.flatMap((original, index) => {
+			const message = withoutAutomaticMemory(original);
+			if (!message) return [];
 			if ((message.role !== 'user' && message.role !== 'assistant') || message.subagentActivity || message.incomplete
 				|| message.progressUpdate || message.local || message.toolCalls?.length) return [];
 			const text = index === 0 && message.role === 'user' ? run.request.instruction
@@ -122,7 +126,7 @@ export function searchHistory(ctx: RunContext, runs: readonly SavedRun[], query:
 
 function summaryMaterial(ctx: RunContext, run: SavedRun, previous?: SavedRun): { stated: boolean; lines: string[] } | undefined {
 	if (run.request.selection) return;
-	const users = run.state.messages.filter(({ role, subagentActivity }) => role === 'user' && !subagentActivity).map(({ content }, index) =>
+	const users = run.state.messages.filter(message => message.role === 'user' && !message.subagentActivity && withoutAutomaticMemory(message)).map(({ content }, index) =>
 		index === 0 ? run.request.instruction : content);
 	const replies = run.state.messages.filter(({ role, incomplete, subagentActivity, progressUpdate }) => role === 'assistant' && !incomplete && !subagentActivity && !progressUpdate);
 	const sources = noteSources(ctx, run);

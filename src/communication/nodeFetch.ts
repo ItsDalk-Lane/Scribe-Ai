@@ -18,6 +18,7 @@ import type { NetworkTimeouts } from './timeouts';
 export interface DiagnosticRequestInit extends RequestInit {
 	diagnosticOwner?: string;
 	beforeDispatch?: () => void;
+	onDispatched?: () => void;
 }
 export interface WireRequest {
 	address: string;
@@ -176,7 +177,11 @@ export function createNodeFetch(
 					if (interruptBody) interruptBody(error);
 					else fail(error);
 				};
-				const dispatched = () => { if (!failed) void note({ phase: 'dispatched' }); };
+				const dispatched = () => {
+					if (failed) return;
+					init?.onDispatched?.();
+					void note({ phase: 'dispatched' });
+				};
 				const onSocket = (socket: Socket) => {
 					if (closed) return;
 					if (!socket.connecting) { firstByte(); return; }

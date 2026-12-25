@@ -65,9 +65,12 @@ export interface CacheWarmingCaptureMeta {
 	/** 主请求实际派发到网络的时刻（可信时钟）；缺失或异常时退回开始等待回复前的保守基准。 */
 	dispatchedAt?: () => number | undefined;
 	/** 保温触发时与真正出网前做非交互式校验（开关、路由、凭据、模型与外发权限）。返回 ok=false 时立即取消且不重发。 */
-	revalidate?: (address?: string) => Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> | { ok: true } | { ok: false; reason: CacheWarmingReason };
+	revalidate?: (address?: string, search?: string) => Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> | { ok: true } | { ok: false; reason: CacheWarmingReason };
 	/** 记录非敏感保温状态到所属主会话日志（异常静默，不阻断聊天）。 */
 	recordEvent?: (event: SavedCacheWarmingEvent) => Promise<void>;
+	/** 保温重放前核对最终正文所需的授权快照（仅内存，不落盘）。 */
+	memoryV2Wire?: { residentPrompt?: string; recallPrompt?: string; taskPrompt?: string };
+	memoryV2Protocol?: string;
 }
 
 export interface CacheWarmerHooks {
@@ -75,7 +78,7 @@ export interface CacheWarmerHooks {
 	enabled: () => boolean;
 	/** 用干净选项重放请求（调用方负责隔离审计、前缀追踪、对话及工具状态，并走安全与权限核验）。 */
 	replay: (model: Model<Api>, context: Context, options: SimpleStreamOptions, meta?: CacheWarmingCaptureMeta,
-		guard?: (address?: string) => Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }>) => {
+		guard?: (address?: string, search?: string) => Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }>) => {
 		result(): Promise<AssistantMessage>;
 		/** 若重放在真正出网前被校验拦截，返回取消原因以便与普通网络失败区分。 */
 		blockedReason?: () => CacheWarmingReason | undefined;
@@ -574,7 +577,7 @@ export class CacheWarmer {
 			this.emit({ ...baseEvent, at: this.now(), state: 'skipped', reason: 'uneconomical', expectedSavings: decision.expectedSavings }, meta?.recordEvent);
 			return;
 		}
-		const guard = async (address?: string): Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> => {
+		const guard = async (address?: string, search?: string): Promise<{ ok: true } | { ok: false; reason: CacheWarmingReason }> => {
 			if (this.disposed || generation !== this.generation) return { ok: false, reason: 'session-switched' };
 			if (!this.hooks.enabled()) return { ok: false, reason: 'disabled' };
 			// 复核本身（读凭据、权限或网络地址检查）可能耗时跨过 TTL；每次出网前都要按当下时钟重新判断。
@@ -582,7 +585,7 @@ export class CacheWarmer {
 			if (meta?.revalidate) {
 				let check: { ok: true } | { ok: false; reason: CacheWarmingReason };
 				try {
-					check = await meta.revalidate(address);
+					check = await meta.revalidate(address, search);
 				} catch {
 					check = { ok: false, reason: 'permission-invalid' };
 				}

@@ -1,7 +1,7 @@
 import type { Message, TaskMemoryGrant, TaskRequest } from '../../types';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { redact } from '../semantic/sources';
-import { memoryTokens } from './search';
+import { memoryTokens } from './textTokens';
 
 export interface UserFragment {
 	index: number;

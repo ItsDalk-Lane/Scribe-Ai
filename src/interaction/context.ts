@@ -1,7 +1,7 @@
 import type { ApprovalResult, AuxiliaryUsage, Message, RunEvent, RunState, RunStep, SavedRun, ToolApproval } from '../types';
 import { toolSignature } from '../tools/support/toolSignature';
-import { recordedTimeline, steerRow, toolRowId } from './chatTurnContent';
-import { applyTimelineChange, attemptGroup, blockId, mcpRestoreNotice, retryNotice } from './chatTimeline';
+import { recordedTimeline, steerRow } from './chatTurnContent';
+import { applyTimelineChange, attemptGroup, blockId, mcpRestoreNotice, retryNotice, toolRowId } from './chatTimeline';
 import type { NoticeRow, TimelineItem, ToolRow } from './chatTimeline';
 
 export interface ChatApproval extends ToolApproval {
@@ -9,6 +9,7 @@ export interface ChatApproval extends ToolApproval {
 }
 
 export interface ChatExecution {
+	fileChanges?: SavedRun['fileChanges'];
 	state: RunState | null;
 	turn: number;
 	items: readonly TimelineItem[];
@@ -97,14 +98,17 @@ function acceptState(previous: ChatExecution, state: RunState, step?: RunStep, r
 	const next = notice ? put(resolved, notice) : resolved;
 	const modelIntent = !state.pendingCalls.length && previous.state?.taskId === state.taskId && previous.turn === state.turn
 		? previous.modelIntent : undefined;
-	return { state, turn: state.turn, items: resolveTools(next), messageId, answerMessage, modelIntent };
+	return { state, turn: state.turn, items: resolveTools(next), messageId, answerMessage, modelIntent,
+		...(previous.state?.taskId === state.taskId && previous.fileChanges && { fileChanges: previous.fileChanges }) };
 }
 
 export function restoreExecution(run: DisplayedRun): ChatExecution {
 	if (run.displayed) {
 		const cached = run.displayed.state;
-		return cached && cached.auxiliaryUsage !== run.state.auxiliaryUsage
+		const displayed = cached && cached.auxiliaryUsage !== run.state.auxiliaryUsage
 			? { ...run.displayed, state: { ...cached, auxiliaryUsage: run.state.auxiliaryUsage } } : run.displayed;
+		return run.fileChanges && run.fileChanges.length > (displayed.fileChanges?.length ?? 0)
+			? { ...displayed, fileChanges: run.fileChanges } : displayed;
 	}
 	const hasUser = run.state.messages.some(({ role, subagentActivity }) => role === 'user' && !subagentActivity);
 	const state = hasUser ? run.state : {
@@ -113,6 +117,7 @@ export function restoreExecution(run: DisplayedRun): ChatExecution {
 	};
 	const retries = hasUser ? run.retries : run.retries?.map((retry) => ({ ...retry, beforeMessage: retry.beforeMessage + 1 }));
 	const restored = acceptState(emptyExecution, state, run.step, retries);
+	if (run.fileChanges) restored.fileChanges = run.fileChanges;
 	if (!run.partial) return restored;
 	const messageId = `partial:${state.taskId}:${state.turn}`;
 	const item = { kind: 'text' as const, id: blockId(messageId, 'text', 0), messageId, content: run.partial };
@@ -124,6 +129,9 @@ export function restoreExecution(run: DisplayedRun): ChatExecution {
 
 export function updateExecution(previous: ChatExecution, event: RunEvent): ChatExecution {
 	switch (event.type) {
+		case 'file-change':
+			return previous.state?.taskId === event.taskId
+				? { ...previous, fileChanges: [...previous.fileChanges ?? [], event.receipt] } : previous;
 		case 'turn-start':
 			return { ...previous, turn: event.turn, modelRetry: undefined, modelIntent: undefined };
 		case 'context-compaction':

@@ -12,6 +12,16 @@ export function toolKind(name: string): ToolKind {
 	return toolPresentation(name)[2] ?? 'generic';
 }
 
+const mutations = new Set(['Write', 'Edit', 'NotebookEdit', 'DeleteFile', 'RestoreFile']);
+
+export function fileMutation(name: string) {
+	return mutations.has(name);
+}
+
+export function fileTool(name: string) {
+	return name === 'Read' || name === 'ReadFiles' || name === 'BatchFiles' || mutations.has(name);
+}
+
 const targetFields: Record<ToolKind, readonly string[]> = {
 	read: ['file_path'],
 	write: ['file_path'],

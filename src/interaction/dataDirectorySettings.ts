@@ -8,6 +8,7 @@ import { clearSpillFiles, sweepSpillFiles } from '../tools/support/spillCleanup'
 import { retainedImagePaths } from '../orchestration/storage/retainedImages';
 import { conversationIdPattern } from '../orchestration/storage/paths';
 import { uiText } from './uiText';
+import { confirmAction } from './ConfirmModal';
 
 const RETENTION_DAYS = [7, 30, 90, 180, 0] as const;
 
@@ -84,29 +85,52 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 		setting.addButton((button) => button.setButtonText(text.openDirectory).onClick(() => openDirectory(paths.data, path)));
 	}
 
-	const retention = (name: string, description: string, current: number, apply: (days: number) => void,
+	const traces = plugin.services.standaloneTraces;
+	type Retention = 'logRetentionDays' | 'standaloneTraceRetentionDays' | 'spillCleanupDays' | 'conversationArchiveDays';
+	const retention = (name: string, description: string, field: Retention,
 		choices: readonly number[] = RETENTION_DAYS, disabled = text.keepForever) => {
-		const label = (days: number) => !days ? disabled : days === 1 ? '24 h' : `${days} ${text.days}`;
+		const current = settings[field];
+		const label = (days: number) => !days ? disabled : days === -1 ? text.keepForever : days === 1 ? '24 h' : `${days} ${text.days}`;
 		new Setting(panel).setName(name).setDesc(description).addDropdown((dropdown) => {
 			for (const days of choices) dropdown.addOption(String(days), label(days));
 			// 旧配置里可能存过选项之外的天数，保留它以免下拉框显示为空。
 			if (!choices.includes(current)) dropdown.addOption(String(current), label(current));
 			dropdown.setValue(String(current)).onChange(async (value) => {
-				apply(Number(value));
-				await plugin.saveSettings();
+				const previous = settings[field];
+				settings[field] = Number(value);
+				try { await plugin.saveSettings(); }
+				catch {
+					settings[field] = previous;
+					dropdown.setValue(String(previous));
+					new Notice(text.saveFailed);
+					return;
+				}
+				if (field === 'logRetentionDays') logs.sweep(settings[field]);
+				if (field === 'standaloneTraceRetentionDays') {
+					try { await traces.sweep(); } catch { new Notice(tr('trace-clear-error')); }
+				}
 			});
 		});
 	};
-	retention(text.logRetentionDays, text.logRetentionDescription, settings.logRetentionDays, (days) => {
-		settings.logRetentionDays = days;
-		logs.sweep(days);
+	retention(text.logRetentionDays, text.logRetentionDescription, 'logRetentionDays');
+	retention(tr('trace-retention'), tr('trace-retention-help'), 'standaloneTraceRetentionDays',
+		[0, 1, 7, 30, 90, 180, -1], tr('trace-metadata-only'));
+	new Setting(panel).setName(tr('trace-clear')).setDesc(tr('trace-clear-help')).addButton(button => {
+		button.setButtonText(tr('trace-clear-now')).setClass('mod-warning').onClick(() => {
+			confirmAction(plugin.app, {
+				title: tr('trace-clear'), message: tr('trace-clear-confirm'), cancelText: text.cancel, confirmText: tr('trace-clear-now'),
+				onConfirm: async () => {
+					try {
+						const count = await traces.clearContent();
+						new Notice(tr('trace-cleared', { count }));
+					} catch { new Notice(tr('trace-clear-error')); }
+				},
+			});
+		});
 	});
-	retention(text.spillCleanupDays, text.spillCleanupDaysDescription, settings.spillCleanupDays, (days) => {
-		settings.spillCleanupDays = days;
-	});
-	retention(text.conversationArchiveDays, text.conversationArchiveDescription, settings.conversationArchiveDays, (days) => {
-		settings.conversationArchiveDays = days;
-	}, [1, 3, ...RETENTION_DAYS], text.disableArchive);
+	retention(text.spillCleanupDays, text.spillCleanupDaysDescription, 'spillCleanupDays');
+	retention(text.conversationArchiveDays, text.conversationArchiveDescription, 'conversationArchiveDays',
+		[1, 3, ...RETENTION_DAYS], text.disableArchive);
 
 	new Setting(panel).setName(text.toolConcurrency).setDesc(text.toolConcurrencyDescription).addDropdown((dropdown) => {
 		for (const value of [1, 2, 3, 4, 5, 6, 7, 8]) dropdown.addOption(String(value), String(value));
@@ -143,7 +167,7 @@ export function renderDataDirectorySettings(panel: HTMLElement, plugin: ScribeAi
 	}));
 }
 
-/** 启动时复用一次目录遍历。运行期间只压缩闲置对话，不额外触发日志或临时文件删除。 */
+/** 启动和运行期间按独立期限清理请求正文。日志和临时文件只在启动时清理。 */
 export async function sweepRetainedFiles(plugin: ScribeAiPlugin, isActive = () => true, archiveOnly = false): Promise<void> {
 	const { settings, logs, paths, orchestration } = plugin.services;
 	const now = Date.now();
@@ -152,6 +176,8 @@ export async function sweepRetainedFiles(plugin: ScribeAiPlugin, isActive = () =
 	const current = () => isActive() && settings.conversationArchiveDays === idle
 		&& (archiveOnly || settings.logRetentionDays === days);
 	if (!current()) return;
+	try { await plugin.services.standaloneTraces?.sweep(isActive); }
+	catch { if (isActive()) new Notice(tr('trace-clear-error')); }
 	let cleanDiagnostics: ((id: string) => boolean) | undefined;
 	try {
 		if (!archiveOnly) {

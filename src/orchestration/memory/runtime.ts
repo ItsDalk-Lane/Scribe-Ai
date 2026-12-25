@@ -16,7 +16,7 @@ import {
 	type ResidentMemoryResult,
 } from './render';
 import { rankMemoryEntries, RECALL_ABSOLUTE, RECALL_RELATIVE, type ScoredMemory } from './search';
-import { openMemoryStore, type MemoryStore } from './store';
+import { openMemoryStore, pendingMemoryJournalWrites, type MemoryStore } from './store';
 import { checkConversationSource, createConversationSourceRef, type ConversationSourceStore } from './sources';
 import type { MemorySourceAuthorizer, MemorySourceDecision, MemorySourceSnapshot } from './sourceAccess';
 import type { MemoryCategory, MemoryEntry, MemoryScope } from './types';
@@ -132,6 +132,7 @@ export interface LongTermMemoryService {
 	recallFeedback?(conversationId: string): MemoryRecallFeedbackGroup[];
 	subscribeFeedback?(listener: (conversationId?: string) => void): () => void;
 	dispose(): void;
+	whenStopped?(): Promise<void>;
 }
 
 export interface MemoryRecallBudget {
@@ -141,6 +142,8 @@ export interface MemoryRecallBudget {
 }
 
 export interface LongTermMemoryServiceOptions {
+	/** 与用户总开关分离。管线退出后旧管理对象也无权打开或改动文件。 */
+	runtimeActive?: () => boolean;
 	vaultRoot: string;
 	drive?: MemoryDrive;
 	journal?: MemoryJournalStore | ((memoryRoot: string) => MemoryJournalStore);
@@ -837,6 +840,9 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	private readonly recallSettings?: () => MemoryRecallBudget;
 	private disposed = false;
 	private readonly temporary = new Map<string, TemporarySession>();
+	private readonly runtimeActive: () => boolean;
+	private readonly subscriptions = new Set<() => void>();
+	private stopped?: Promise<void>;
 	/** 轻量会话反馈索引：只保存已采用条目的编号与版本，按会话限量并有界淘汰。 */
 	private readonly recallFeedbackByConversation = new Map<string, Map<string, Map<string, { id: string; version: number }>>>();
 	private readonly feedbackListeners = new Set<(conversationId?: string) => void>();
@@ -852,6 +858,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 		this.drive = options.drive ?? createMemoryFileDrive(options.vaultRoot);
 		this.journalOption = options.journal;
 		this.enabledFn = options.enabled;
+		this.runtimeActive = options.runtimeActive ?? (() => true);
 		this.now = options.now;
 		this.conversationStore = options.conversationStore;
 		this.sourceAuthorizer = options.authorizeSource;
@@ -888,10 +895,10 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 
 	private journalFor(memoryRoot: string): MemoryJournalStore {
 		const option = this.journalOption;
-		if (typeof option !== 'function') return option ?? createFileMemoryJournal(this.vaultRoot, memoryRoot);
+		if (option && typeof option !== 'function') return option;
 		let journal = this.journalByRoot.get(memoryRoot);
 		if (!journal) {
-			journal = option(memoryRoot);
+			journal = option ? option(memoryRoot) : createFileMemoryJournal(this.vaultRoot, memoryRoot);
 			this.journalByRoot.set(memoryRoot, journal);
 		}
 		return journal;
@@ -907,7 +914,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	enabled(): boolean {
 		let result = false;
 		try {
-			result = this.enabledFn() === true;
+			result = !this.disposed && this.runtimeActive() && this.enabledFn() === true;
 		} catch {
 			result = false;
 		}
@@ -925,6 +932,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	}
 
 	notifyMemoryRemoved(workspacePath: string, entryIds: string[]): void {
+		if (this.disposed || !this.runtimeActive()) return;
 		try { this.onMemoryRemoved?.({ workspacePath, entryIds }); } catch { /* 整理清理触发失败不影响记忆删除。 */ }
 	}
 
@@ -966,6 +974,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 
 	saveStoredAnchor(workspaceId: string, conversationId: string, recipientKey: string, anchorKey: string,
 		refs: readonly MemoryEntryRef[], scores: readonly number[], distilled: boolean): void {
+		if (!this.enabled()) return;
 		const key = this.sessionKey(workspaceId, conversationId, recipientKey);
 		const now = Date.now();
 		if (!refs.length) {
@@ -1007,6 +1016,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	}
 
 	private scheduleVectorPrune(): Promise<void> {
+		if (this.disposed || !this.runtimeActive()) return Promise.resolve();
 		this.vectorDirty = true;
 		if (!this.vectorPruning) {
 			this.vectorPruning = (async () => {
@@ -1025,12 +1035,14 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	}
 
 	private globalStore(memoryRoot = this.memoryRoot): Promise<MemoryStore> {
+		if (this.disposed || !this.runtimeActive()) return Promise.reject(new MemoryError('invalid', '旧记忆服务已停用。'));
 		let store = this.globalStores.get(memoryRoot);
 		if (!store) {
 			store = openMemoryStore({
 				drive: this.drive,
 				journal: this.journalFor(memoryRoot),
 				memoryRoot,
+				isRootCurrent: () => !this.disposed && this.runtimeActive(),
 				...(this.now && { now: this.now }),
 			});
 			this.globalStores.set(memoryRoot, store);
@@ -1061,6 +1073,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	}
 
 	recordRecallFeedback(conversationId: string, taskId: string, trace: readonly MemoryTrace[]): void {
+		if (this.disposed || !this.runtimeActive()) return;
 		const selected = trace.filter(item => item.selected).map(item => ({ id: item.id, version: item.version }));
 		if (!selected.length || !conversationId || !taskId) return;
 		let conversation = this.recallFeedbackByConversation.get(conversationId);
@@ -1110,9 +1123,10 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 	}
 
 	storeFor(workspacePath: string): Promise<MemoryStore> {
+		if (this.disposed || !this.runtimeActive()) return Promise.reject(new MemoryError('invalid', '旧记忆服务已停用。'));
 		this.syncRoot();
 		const memoryRoot = this.memoryRoot;
-		const isRootCurrent = () => { try { return this.memoryRoot === memoryRoot; } catch { return false; } };
+		const isRootCurrent = () => { try { return !this.disposed && this.runtimeActive() && this.memoryRoot === memoryRoot; } catch { return false; } };
 		const sourceCheck = this.conversationStore ? (entry: MemoryEntry) => this.checkEntrySources(entry) : undefined;
 		const key = memoryRoot + '\0' + (workspaceIdOf(workspacePath) || workspacePath);
 		let store = this.stores.get(key);
@@ -1127,7 +1141,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 				...(this.now && { now: this.now }),
 			});
 			const ready = opening.then(opened => {
-				if (this.disposed) return opened;
+				if (!isRootCurrent()) throw new MemoryError('invalid', '旧记忆服务或目录已切换。');
 				const originalDelete = opened.delete.bind(opened);
 				const originalPurge = opened.purge.bind(opened);
 				opened.delete = async (...args) => {
@@ -1140,11 +1154,11 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 					await this.pruneVectors();
 					this.notifyMemoryRemoved(workspacePath, [args[0]]);
 				};
-				opened.subscribe(change => {
+				this.subscriptions.add(opened.subscribe(change => {
 					if (change.added.length || change.updated.length || change.moved.length || change.deleted.length) {
 						void this.scheduleVectorPrune();
 					}
-				});
+				}));
 				return opened;
 			});
 			this.stores.set(key, ready);
@@ -1226,7 +1240,7 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 		if (!this.enabled()) throw new Error('长期记忆未启用。');
 		this.syncRoot();
 		const rootAtStart = this.memoryRoot;
-		const assertSameRoot = () => { if (this.memoryRoot !== rootAtStart) throw new Error('记忆根目录已切换，读取已失效。'); };
+		const assertSameRoot = () => { if (!this.enabled() || this.memoryRoot !== rootAtStart) throw new Error('记忆根目录已切换，读取已失效。'); };
 		if (!request || !Array.isArray(request.workspacePaths) || !request.workspacePaths.length) {
 			throw new Error('必须显式选择工作区范围。');
 		}
@@ -1279,11 +1293,25 @@ class LongTermMemoryServiceImpl implements LongTermMemoryService {
 		} else {
 			entries = entries.sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? -1 : 1)).slice(0, limit);
 		}
+		assertSameRoot();
 		return { entries, refs: entries.map(memoryRef), workspacePaths: paths };
 	}
 
+	whenStopped(): Promise<void> {
+		return this.stopped ?? Promise.resolve();
+	}
+
 	dispose() {
+		if (this.disposed) return;
 		this.disposed = true;
+		this.vectorDirty = false;
+		for (const unsubscribe of this.subscriptions) unsubscribe();
+		this.subscriptions.clear();
+		const journals = new Set(this.journalByRoot.values());
+		if (this.journalOption && typeof this.journalOption !== 'function') journals.add(this.journalOption);
+		this.stopped = Promise.all([
+			this.vectors.dispose(), this.vectorPruning, ...Array.from(journals, pendingMemoryJournalWrites),
+		]).then(() => undefined);
 		this.clearTemporary();
 		this.recallFeedbackByConversation.clear();
 		this.feedbackListeners.clear();

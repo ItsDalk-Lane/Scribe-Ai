@@ -1,0 +1,44 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix3CoreWiring.test.ts
+✔ S5-FIX3-X 真会话、自动调度、最终协议和生产账本 2200 (2481.310125ms)
+ℹ {"cap":2200,"bytes":[],"ledger":[["main",120,5]],"counts":{"day":0,"month":0},"records":0}
+✔ S5-FIX3-X 真会话、自动调度、最终协议和生产账本 12000 (4424.526083ms)
+ℹ {"cap":12000,"bytes":[2226,2217,2335,2603,1876],"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✖ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 off (802.325292ms)
+记忆接收方授权复核失败，未匹配的接收方保持禁用。
+✔ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 unavailable (707.286125ms)
+✔ S7 M07 实发和保存逐次匹配 agent (283.949542ms)
+✔ S7 M07 实发和保存逐次匹配 dialog (123.365083ms)
+✔ S7 M07 实发和保存逐次匹配 plan (246.320959ms)
+✔ S7 M04 拒绝持久化 submit legacy (299.370708ms)
+✔ S7 M04 拒绝持久化 submit missing (293.092125ms)
+✔ S7 M04 拒绝持久化 queue legacy (17.579959ms)
+✔ S7 M04 拒绝持久化 queue missing (16.964833ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 10
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9968.793041
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-ZCwvqP/orchestration/memoryV2/tests/s5Fix3CoreWiring.test.cjs:423274:80
+✖ S5-FIX3-B M23 同一隔离工作区四项独立业务操作 off (802.325292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZCwvqP/orchestration/memoryV2/tests/s5Fix3CoreWiring.test.cjs:423361:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+exit 1

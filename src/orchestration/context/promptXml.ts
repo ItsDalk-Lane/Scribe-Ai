@@ -7,6 +7,7 @@ const tags = [
 	'available-skills', 'available-subagents', 'mcp-context', 'session-snapshot',
 	'user-request', 'selected-material', 'quoted-conversation', 'goal-context',
 	'subagent-assignment', 'subagent-notice', 'subagent-state', 'collaboration-update',
+	'resident_memory', 'recalled_memory',
 ] as const;
 
 /** 注入段落的来源：哪个文件的哪个版本。指纹按正文算，可据此判断是否同一版。 */

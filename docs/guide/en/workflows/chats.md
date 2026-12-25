@@ -45,6 +45,7 @@ Press Enter to send and Shift+Enter to add a line. If the Agent shows a question
 
   ![① Click Chat history in the note header. ② Open a record under This note to return to the saved exchange.](../../../readme/en/chats-note-history.png)
 
+- Under **General**, archiving and permanent deletion have separate confirmation settings. Deleting a chat or workspace with file backups always shows the count and asks for confirmation. Choose **Save backups elsewhere** and select a folder outside the plugin data directory. Check the copies and `index.json`, which lists sizes and original paths available from history. Cancel to keep the chat and its backups.
 - Rename frequently used chats. Use **Archived** to find or restore archived entries. Export any conversation you want to read later before deleting it.
 
   ![① Click the pencil to rename a record. ② Click the archive icon to move it out of the current list. ③ Open Archived to find it again.](../../../readme/en/chats-history-actions.png)

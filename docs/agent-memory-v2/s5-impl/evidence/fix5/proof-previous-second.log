@@ -1,0 +1,233 @@
+✔ S5-BG M18：获准完成任务入队提取，固定两段请求，候选写入工作区且非人工锁定 (133.6985ms)
+✔ S5-BG M18：普通对话与计划即使两种完成态也不入队；明确拒绝与缺授权分开 (127.876208ms)
+✔ S5-BG M18：同源重复任务不重复写入；临时要求与引用指令不固化 (88.975084ms)
+✔ S5-BG M18/M19：后台不得覆盖手工更新；与人工锁定项冲突只隔离候选 (165.368042ms)
+✔ S5-BG M19：来源撤回后在途与排队任务失效，重新提炼同源被屏蔽 (82.459542ms)
+✔ S5-BG 配额：后台四项共用日限额，耗尽进入等待额度，未派发归还可重试 (129.142375ms)
+✔ S5-BG 重启恢复：未派发 running 重新入队，已派发未知保留占用不重试 (62.803084ms)
+✔ S5-BG 暂停与取消：暂停后不再派发，取消未派发任务归还额度 (51.593958ms)
+✔ S5-BG M19：忘记后同源内容再提炼被屏蔽，不复活 (253.223291ms)
+✔ S5-BG M18：方法候选缺少已核验回执不升级为验证经验 (78.327167ms)
+✔ S5-WIRE DREAM：整理建议只进待审核派生视图，不改写记录或调整顺序 (212.967042ms)
+✔ S5-WIRE WIKI：主题按版本重建，引用越界与虚构日期不落库，空集合撤下 (107.995292ms)
+✔ S5-WIRE 历史提炼：预览→单次明示授权→入队→提取，接收方与额度受控 (137.350459ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (1.648334ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (18.89175ms)
+✔ S5-WIRE 用量：后台四类用途分别记账，缺失用量不当零 (152.631375ms)
+✔ S5-FIX1-01 真实落盘事件自动驱动后台：两种成功状态都无需手动处理即完成获准学习 (285.459792ms)
+✔ S5-FIX1-02 来源核验返回禁止后不得发生任何提取请求 (75.043333ms)
+✔ S5-FIX1-03 屏蔽首条消息、转发用户消息、记忆回执与仅限本地材料不得成为证据 (92.921125ms)
+✔ S5-FIX1-04 明确拒绝学习的消息不得作为用户证据；合法否定条件业务规则保留原义 (203.765875ms)
+✔ S5-FIX1-05 真实会话分叉后同一原始来源只计一次；忘记来源后分叉不得复活 (158.112291ms)
+✔ S5-FIX1-06 并发领取：两个处理器同时处理同一任务只派发一次且日月计数只加一次 (161.997667ms)
+✔ S5-FIX1-07 在途取消与失效：迟到结果不得写回成功或新增有效记录 (74.260875ms)
+✔ S5-FIX1-08 在途撤回提取授权或关闭提取：候选不得提交 (68.788333ms)
+✔ S5-FIX1-09 输入投影：超长材料不硬截断否定词，未知日期不伪造，引用范围与实际发送一致 (78.769209ms)
+✔ S5-FIX1-10 输出因上限停止时即使可解析也不得写入；正式契约与产品解析一致 (48.25725ms)
+✔ S5-FIX1-11 正式契约拒绝的重复整理建议与重复主题结论，产品解析也必须拒绝 (0.333ms)
+✔ S5-FIX1-12 整理建议的独立来源与实证门槛：无效引用与单张手写卡片不得写成有效方法建议 (85.862958ms)
+✔ S5-FIX1-13 提取候选准入：引用指令、临时要求、相反判断、真假混合引用与伪造经历不得成为有效记录 (57.118625ms)
+✔ S5-FIX1-14 无关成功回执不得证明方法；真实偏好必须贯通写入、检索与自动召回 (79.194041ms)
+✔ S5-FIX1-15 裁决输入使用真实旧卡引用与事件日期，且只接受实际发送的目标集合 (147.315417ms)
+✔ S5-FIX1-16 裁决目标被忘记时迟到的并列判断不得新建有效记录 (120.17125ms)
+✔ S5-FIX1-17 同等自动结论冲突双方都退出自动加载并留下关系；更正保留自动性质与新来源 (104.88275ms)
+✔ S5-FIX1-18 历史提炼预览预算真实生效；实际发送正文与契约序列化逐字一致 (58.189417ms)
+✔ S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限本地材料不得进入整理和主题请求 (426.484083ms)
+✔ S5-FIX1-C02 目录工作区排程保留设备与签名版本；启用真实凭证核验后两项任务仍可执行 (166.789542ms)
+✔ S5-FIX1-C03 跨工作区待办隔离：工作区 B 不得列出工作区 A 的待办 (94.09725ms)
+✔ S5-FIX1-C04 同一天修改记录后重新安排主题必须产生新待办；内容无变化隔天零调用 (240.554208ms)
+✔ S5-FIX1-C05 主题重建事务性替换：旧页失效、新页有效，且按完整基础版本集合决定是否重建 (163.414875ms)
+✔ S5-FIX1-C06 超过单包上限须稳定分组并完整覆盖；时间线日期必须得到全部引用卡片支持 (268.386584ms)
+✔ S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题不受影响 (94.564709ms)
+✔ S5-FIX1-C08 后台实际构建并维护本地向量索引：新增、编辑、失效、撤回、重建与模型变化 (128.299209ms)
+✔ S5-FIX1-C09 模型或维度变化后旧向量不可比较；禁用本地语义时清理并且前台不补向量 (60.578125ms)
+✔ S5-FIX1-C10 索引维护异常降级：嵌入失败时保留文本检索且不阻断其他后台任务 (54.977042ms)
+✔ S5-FIX1-C11 索引文件原子写入：损坏或中断不得留下半份索引 (35.23575ms)
+✔ S5-FIX2-D01 翻译邮件引用中的规则不得当作用户本人偏好，也不得自动召回 (133.743292ms)
+✔ S5-FIX2-D02 颠倒顺序的规则不得生效 (100.506459ms)
+✔ S5-FIX2-D03 遗漏外发例外的通用结论不得直接生效 (88.686792ms)
+✔ S5-FIX2-D04 仅共享词语不得接受原文未提及的发布日期与接收部门 (97.865833ms)
+✔ S5-FIX2-D05 测试通过回执不得证明发布次数或备份归档经历 (89.446042ms)
+✔ S5-FIX2-D06 正常偏好继续写入并自动召回（回归对照） (145.853083ms)
+✔ S5-FIX2-M01 仅限本地处理的手写记录不得进入整理与主题实际请求 (223.790542ms)
+✔ S5-FIX2-M02 同一任务两条消息生成的记录不得支持跨任务规律建议 (262.470834ms)
+✔ S5-FIX2-M03 整理证据日期使用事件发生日而不是来源入库日 (222.147708ms)
+✔ S5-FIX2-M04 建议存储完整保留结论、条件、类型与对应证据 (379.879458ms)
+✔ S5-FIX2-M05 二十一条记录的整理完整覆盖而不是只处理前二十项 (247.172625ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 quoted (133.788333ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 exception (103.627709ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 false-method (134.629125ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 real-method (133.369375ms)
+✔ S5-FIX3-D 授权跨会话实际自动召回 positive (146.230791ms)
+✔ S5-FIX3-R 真实裁决和版本关系 add (286.734209ms)
+✔ S5-FIX3-R 真实裁决和版本关系 parallel (206.771792ms)
+✔ S5-FIX3-R 真实裁决和版本关系 enrich (187.121875ms)
+✔ S5-FIX3-R 真实裁决和版本关系 correct (163.508416ms)
+✔ S5-FIX3-R 真实裁决和版本关系 supersede (137.485333ms)
+✔ S5-FIX3-R 真实裁决和版本关系 conflict (125.869833ms)
+✔ S5-FIX3-R 真实裁决和版本关系 review (95.935291ms)
+✔ S5-FIX3-R 真实裁决和版本关系 ignore (95.218958ms)
+✔ S5-FIX3-R 真实裁决和版本关系 contradiction (89.807959ms)
+✔ S5-FIX3-R 真实裁决和版本关系 sensitive (88.86875ms)
+✔ S5-FIX3-R 真实裁决和版本关系 rollback (95.167333ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 replace (129.286125ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 block (88.218458ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 deny (82.161417ms)
+✔ S5-FIX3-A 适配器收到历史请求后重新核对 workspace (97.752875ms)
+✔ S5-FIX3-A 新身份不能列出旧身份的任何状态或会话编号 (103.879708ms)
+✔ S5-FIX3-H 旧批次必须重新预览授权 missing (64.239834ms)
+✔ S5-FIX3-H 旧批次必须重新预览授权 empty (59.310375ms)
+✔ S5-FIX3-H 费用预览覆盖任务数、实际消息封装和最多四次裁决 (78.858584ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 forget (154.035667ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 purge (170.112166ms)
+✔ S5-FIX3-S 同条消息独立事实及最小进度 progress (117.474042ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 summary (68.249958ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 quote (52.838417ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 result (62.528ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 steps (58.296333ms)
+✔ S5-FIX3-P 整包拒绝且进度不得保存受限字段 topic (58.972208ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 无对象相同 (222.239667ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 无对象相反 (153.383666ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 周报相同 (166.996167ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 周报相反 (177.85075ms)
+✔ S5-FIX4-B 无关手写规则不阻止独立偏好 (192.056917ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 今天 (87.482ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 版次 (69.139208ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 仅限一次 (64.774917ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 询问 (69.933542ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 假设 (58.454ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 翻译 (69.017958ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 第三方 (65.669542ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 摘录 (55.476791ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 无依据行动 (53.247ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 无依据条件 (75.234042ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 无依据对象 (50.145208ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 条件截短 (52.088333ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经历复用结果 (38.968333ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经历无结果 (43.68825ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 长期偏好 (50.996792ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 用户自述 (50.740166ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 实际工具 (40.16275ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 工具经验 (44.157125ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验正确条件 (52.901834ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验等回执错误条件 (28.838792ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 事实遗漏否定 (38.155708ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 自述变更动作 (33.306375ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 推测长期 (37.772583ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 未说明长期 (28.287459ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验虚构条件 (33.713833ms)
+✔ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 summary (44.026875ms)
+✔ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 topic (46.935125ms)
+✔ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 duplicate (33.691167ms)
+✔ S5-FIX4-B 取代在同一事务写入自动来源标志，人工更改后受到保护 (543.218792ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 明示本轮 (78.335458ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 省略限定 (88.982208ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 注明日期 (99.305417ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 完整条件 (147.313792ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 转告 (79.712583ms)
+✔ S5-FIX4-C 完整语境及材料入口派发次数 没有长期承诺 (79.527125ms)
+✔ S5-FIX4-E 同一已提交任务的两份成功回执不可归纳 method (136.615167ms)
+✔ S5-FIX4-E 同一已提交任务的两份成功回执不可归纳 pattern (125.859292ms)
+✖ S5-FIX4-C 分清经历、意向和条件范围 verified (148.332708ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 user (127.750833ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 deferred (125.819958ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 suggested (94.476792ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 unproven-time (145.146875ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 quoted-action (106.725708ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 separate-instruction (105.084542ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 method (245.541333ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 pattern (231.119541ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 condition (211.682334ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 wrong-result (242.497041ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 unrelated (176.298ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 different (146.749208ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 outside (142.436584ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 skill (110.5215ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid (123.162625ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid-pattern (96.967375ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 duplicate (86.917958ms)
+✔ S5-FIX4-D 递增时钟下同一版本集只生成一份有效建议 (153.172083ms)
+✔ S5-FIX4-D 基础集合新增成员 dream dispatch (68.671458ms)
+✔ S5-FIX4-D 基础集合新增成员 dream commit (60.665625ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki dispatch (61.974833ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki commit (66.019042ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 annual (180.642125ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 archive (110.382583ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 unsupported-limit (109.298416ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 wrong-count (87.400292ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 reversed (121.829375ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 changed-condition (92.4775ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 ambiguous (93.234ms)
+✔ S5-FIX4-C 逐项核对自述、操作及完整结果 one-off-prefix (123.975583ms)
+✔ S5-FIX4-E 技能单独授权与人工审核 off (131.042667ms)
+ℹ {"jobs":[["dream","success",null],["index","success",null]],"attempts":1,"reviews":0,"approved":0}
+✔ S5-FIX4-E 技能单独授权与人工审核 unproven (113.062ms)
+ℹ {"jobs":[["dream","success",null],["index","success",null]],"attempts":1,"reviews":0,"approved":0}
+✔ S5-FIX4-E 技能单独授权与人工审核 withdraw (93.335291ms)
+ℹ {"jobs":[["dream","success",null],["index","success",null]],"attempts":1,"reviews":1,"approved":0}
+✔ S5-FIX4-E 技能单独授权与人工审核 decline (96.0515ms)
+ℹ {"jobs":[["dream","success",null],["index","success",null]],"attempts":1,"reviews":1,"approved":0}
+✔ S5-FIX4-E 技能单独授权与人工审核 accept (91.977084ms)
+ℹ {"jobs":[["index","success",null],["dream","success",null]],"attempts":1,"reviews":1,"approved":1}
+✔ S5-FIX4-E 技能单独授权与人工审核 parse-draft (79.808833ms)
+ℹ {"jobs":[["index","success",null],["dream","success",null]],"attempts":1,"reviews":1,"approved":1}
+✔ S5-FIX4-E 技能单独授权与人工审核 revoked-source (75.648291ms)
+ℹ {"jobs":[["dream","stale","version-changed"],["index","success",null]],"attempts":1,"reviews":1,"approved":0}
+✔ S5-FIX4-E 技能单独授权与人工审核 off-before-review (71.199084ms)
+ℹ {"jobs":[["index","success",null],["dream","success",null]],"attempts":1,"reviews":0,"approved":0}
+ℹ tests 169
+ℹ suites 0
+ℹ pass 167
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2419.539291
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-7IIBij/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:48452:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 实际工具 (40.16275ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0
+  -   1,
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-7IIBij/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:48463:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0 ],
+    expected: [ 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-7IIBij/orchestration/memoryV2/tests/s5Fix4Evidence.test.cjs:48330:37
+✖ S5-FIX4-C 分清经历、意向和条件范围 verified (148.332708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0
+  -   1,
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-7IIBij/orchestration/memoryV2/tests/s5Fix4Evidence.test.cjs:48355:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0 ],
+    expected: [ 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

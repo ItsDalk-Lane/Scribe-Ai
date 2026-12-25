@@ -2,7 +2,10 @@ import { createConversationActivity } from '../../orchestration/conversationActi
 import { dispatchInDom, renderInDom } from '../../ui/tests/renderInDom';
 import { testWindow } from '../../ui/tests/domWindow';
 import { Button } from '../../ui/Button';
-import { within } from '@testing-library/react/pure';
+import { waitFor, within } from '@testing-library/react/pure';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import assert from 'node:assert/strict';
 import { mockModalHost } from './modalHost';
 import test from 'node:test';
@@ -18,14 +21,16 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const doc = testWindow.document as unknown as Document;
 	const hostView = renderInDom(t, <Button>History</Button>);
 	const dialogs = within(hostView.container);
-	const app = { modalHost: hostView.container } as unknown as App;
+	const vault = await mkdtemp(join(tmpdir(), 'scribe-delete-confirm-'));
+	t.after(() => rm(vault, { recursive: true, force: true }));
+	const app = { modalHost: hostView.container, vault: { adapter: { getBasePath: () => vault } } } as unknown as App;
 	const historyButton = hostView.getByRole<HTMLButtonElement>('button', { name: 'History' });
 	const noop = () => {};
 	const saveSettings = t.mock.fn(async () => {});
 	let finishDelete = () => {};
 	const pendingDelete = new Promise<void>(resolve => { finishDelete = resolve; });
 	const onDelete = t.mock.fn((_id: string, _expected?: import('../../types').ConversationSummary) => pendingDelete);
-	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true, communication: { credentialIds: {} } };
+	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true, confirmChatDeletion: true, communication: { credentialIds: {} } };
 	const plugin = {
 		app: { secretStorage: { getSecret: () => null, setSecret: () => {} } },
 		activeNote: { note: () => null },
@@ -44,9 +49,9 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const remove = view.getByRole('button', { name: 'Delete chat Fixture chat' });
 	const openRemoval = () => {
 		dispatchInDom(() => remove.click());
-		return dialogs.getByRole('dialog');
+		return dialogs.findByRole('dialog');
 	};
-	const first = openRemoval();
+	const first = await openRemoval();
 	const cancel = within(first).getByRole('button', { name: 'Cancel' });
 	const box = within(first).getByRole<HTMLInputElement>('checkbox', { name: 'Don’t ask again' });
 	assert.equal(first.querySelector('.modal-title')?.textContent, 'Delete chat');
@@ -69,7 +74,7 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	assert.equal(onDelete.mock.callCount(), 0);
 	assert.equal(saveSettings.mock.callCount(), 0);
 
-	const reopened = within(openRemoval());
+	const reopened = within(await openRemoval());
 	const nextBox = reopened.getByRole<HTMLInputElement>('checkbox', { name: 'Don’t ask again' });
 	assert.equal(nextBox.checked, false);
 	nextBox.click();
@@ -81,11 +86,13 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	// 删除仍在核对操作版本时，不能提前保存永久跳过确认的选择。
 	assert.equal(settings.confirmChatRemoval, true);
 	assert.equal(saveSettings.mock.callCount(), 0);
+	await waitFor(() => assert.equal(onDelete.mock.callCount(), 1));
 	assert.deepEqual(onDelete.mock.calls.map(call => call.arguments), [['fixture', { id: 'fixture', title: 'Fixture chat', updatedAt: 1 }]]);
 	assert.ok(dialogs.getByRole('dialog'));
 	finishDelete();
 	await confirm.clickResult;
-	assert.equal(settings.confirmChatRemoval, false);
+	assert.equal(settings.confirmChatRemoval, true);
+	assert.equal(settings.confirmChatDeletion, false);
 	assert.equal(saveSettings.mock.callCount(), 1);
 	assert.equal(dialogs.queryByRole('dialog'), null);
 	assert.equal(confirm.disabled, false);
@@ -108,4 +115,67 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	close();
 	assert.equal(onClose.mock.callCount(), 1);
 	assert.equal(dialogs.queryByRole('dialog'), null);
+});
+
+void test('跳过归档提示后仍确认删除，有备份时可先另存，取消和备份变化均不删除', async t => {
+	mockModalHost(t);
+	const { confirmHistoryAction } = await import('../confirmHistoryAction');
+	const vault = await mkdtemp(join(tmpdir(), 'scribe-delete-backup-'));
+	t.after(() => rm(vault, { recursive: true, force: true }));
+	const directory = join(vault, '.scribe-ai', 'conversations', 'fixture', 'backups', 'task');
+	const name = 'a'.repeat(64) + '.bak';
+	const destination = join(vault, 'export');
+	const host = renderInDom(t, <Button>History</Button>);
+	const dialogs = within(host.container);
+	const app = { modalHost: host.container, vault: { adapter: { getBasePath: () => vault } } };
+	const settings = { confirmChatRemoval: true, confirmChatDeletion: true };
+	const receipt = 'Deleted notes/原笔记.md.\nBacked up the original before deletion to .scribe-ai/conversations/fixture/backups/task/' + name + '.';
+	const runs = [{ state: { taskId: 'task', status: 'completed', messages: [
+		{ role: 'tool', toolName: 'DeleteFile', isError: false, content: receipt },
+	] } }];
+	const plugin = { services: { app, settings, orchestration: { conversations: { load: async () => ({ runs }) } } },
+		saveSettings: async () => {} } as unknown as ScribeAiPlugin;
+	const action = t.mock.fn(async () => true);
+	const show = async (operation: 'archive' | 'delete') => {
+		confirmHistoryAction(plugin, { id: 'fixture', title: 'Chat', updatedAt: 1 }, operation, action, () => {});
+		return within(await dialogs.findByRole('dialog'));
+	};
+	const archive = await show('archive');
+	archive.getByRole('checkbox').click();
+	const accept = archive.getByRole<HostButton>('button', { name: 'Archive chat' });
+	accept.click();
+	await accept.clickResult;
+	assert.equal(settings.confirmChatRemoval, false);
+	assert.equal(settings.confirmChatDeletion, true);
+	const first = await show('delete');
+	first.getByRole('button', { name: 'Cancel' }).click();
+	assert.equal(action.mock.callCount(), 1);
+	settings.confirmChatDeletion = false;
+	await mkdir(directory, { recursive: true });
+	await mkdir(destination);
+	await writeFile(join(directory, name), 'raw bytes');
+	const review = await show('delete');
+	assert.ok(review.getByText(/1 file backup/u));
+	assert.equal(review.queryByRole('checkbox'), null);
+	Object.assign(testWindow, { electronWindow: {}, electron: { remote: { dialog: {
+		showOpenDialog: async () => ({ canceled: false, filePaths: [destination] }),
+	} } } });
+	t.after(() => { Object.assign(testWindow, { electronWindow: undefined, electron: undefined }); });
+	const save = review.getByRole<HostButton>('button', { name: 'Save backups elsewhere' });
+	save.click();
+	await save.clickResult;
+	const [copy] = await readdir(destination);
+	assert.equal(await readFile(join(destination, copy!, 'fixture', 'task', name), 'utf8'), 'raw bytes');
+	assert.deepEqual(JSON.parse(await readFile(join(destination, copy!, 'index.json'), 'utf8')), [
+		{ file: 'fixture/task/' + name, bytes: 9, original: 'notes/原笔记.md' },
+	]);
+	review.getByRole('button', { name: 'Cancel' }).click();
+	assert.equal(await readFile(join(directory, name), 'utf8'), 'raw bytes');
+	assert.equal(action.mock.callCount(), 1);
+	const changed = await show('delete');
+	await writeFile(join(directory, 'b'.repeat(64) + '.bak'), 'new');
+	const remove = changed.getByRole<HostButton>('button', { name: 'Delete chat' });
+	remove.click();
+	await remove.clickResult;
+	assert.equal(action.mock.callCount(), 1);
 });

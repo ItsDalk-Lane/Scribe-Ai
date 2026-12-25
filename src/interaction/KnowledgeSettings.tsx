@@ -100,6 +100,7 @@ function NumberRow({ name, info, value, min, max, disabled, wide, onCommit }: {
 
 function statusLabel(status: KnowledgeServiceStatus): string {
 	if (!status.enabled) return tr('knowledge-status-disabled');
+	if (status.issue === 'accounting') return tr('knowledge-status-accounting');
 	if (status.paused || status.issue === 'paused') return tr('knowledge-status-paused');
 	if (status.issue === 'authorization') return tr('knowledge-status-authorization');
 	if (status.issue === 'budget') return tr('knowledge-status-budget');
@@ -109,7 +110,7 @@ function statusLabel(status: KnowledgeServiceStatus): string {
 
 function statusTone(status: KnowledgeServiceStatus) {
 	if (!status.enabled) return 'neutral' as const;
-	if (status.issue === 'authorization' || status.issue === 'budget') return 'error' as const;
+	if (status.issue === 'authorization' || status.issue === 'budget' || status.issue === 'accounting') return 'error' as const;
 	if (status.paused || status.issue === 'paused') return 'stopped' as const;
 	if (!status.ready || status.progress.active > 0 || status.progress.pending > 0) return 'active' as const;
 	return 'done' as const;
@@ -255,10 +256,12 @@ export function KnowledgeSettings({ plugin }: { plugin: ScribeAiPlugin }) {
 	const progressValue = status.progress.processed + status.progress.skipped + status.progress.failed;
 	const failedCount = Math.max(status.progress.failed, lastBuild?.failed ?? 0);
 	const showRetryFailed = failedCount > 0 || Boolean(lastBuild?.error) || Boolean(status.issue);
+	const canResume = status.paused || status.issue === 'accounting' || status.issue === 'budget' || status.issue === 'paused';
 	const activeUsage = usagePeriod === 'month' ? status.usage.month : status.usage.allTime;
 	const usageRows = [
 		{ key: 'initial', label: tr('knowledge-usage-initial'), value: activeUsage.initial },
 		{ key: 'incremental', label: tr('knowledge-usage-incremental'), value: activeUsage.incremental },
+		{ key: 'query', label: tr('knowledge-usage-query'), value: activeUsage.query },
 		{ key: 'deep', label: tr('knowledge-usage-deep'), value: activeUsage.deep },
 		{ key: 'total', label: tr('knowledge-usage-total'), value: activeUsage.total },
 	];
@@ -435,10 +438,10 @@ export function KnowledgeSettings({ plugin }: { plugin: ScribeAiPlugin }) {
 			<Row title={tr('knowledge-maintenance')} info={tr('knowledge-maintenance-desc')}>
 				<Button size="sm" disabled={!status.enabled || busy}
 					onClick={() => void perform(async () => {
-						if (status.paused) await host.resume();
+						if (canResume) await host.resume();
 						else await host.pause();
 					})}>
-					{status.paused ? tr('knowledge-resume') : tr('knowledge-pause')}
+					{canResume ? tr('knowledge-resume') : tr('knowledge-pause')}
 				</Button>
 				{showRetryFailed && <Button size="sm" disabled={!status.enabled || busy}
 					onClick={() => void perform(async () => {
@@ -504,6 +507,12 @@ export function KnowledgeSettings({ plugin }: { plugin: ScribeAiPlugin }) {
 							</tr>)}
 						</tbody>
 					</table>
+					{!!activeUsage.total.estimatedCalls && <p className="scribe-source-help">{tr('knowledge-usage-estimates', {
+						count: activeUsage.total.estimatedCalls,
+					})}</p>}
+					{usagePeriod === 'month' && status.usage.monthReserved > 0 && <p className="scribe-source-help">{tr('knowledge-usage-reserved', {
+						tokens: status.usage.monthReserved.toLocaleString(),
+					})}</p>}
 				</div>
 			</details>
 		</section>

@@ -57,6 +57,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 	const webFetch = approval.kind === 'web-fetch';
 	const browser = approval.kind === 'browser';
 	const media = approval.kind === 'media';
+	const memoryDeep = approval.kind === 'memory-deep';
 	const command = commandRule(approval);
 	const title = access ? approval.workspace ? workspaceWording(text.chatApprovalAccess) : text.chatApprovalAccess : (approval.title === '创建文件' || approval.title === 'Create file') ? text.chatApprovalCreate
 		: (approval.title === '修改文件' || approval.title === 'Modify file') ? text.chatApprovalEdit : approvalLabel(approval.title);
@@ -151,7 +152,7 @@ export default function ApprovalView({ approval, source, executionMode }: {
 				{approval.kind === 'shell' && <p className="scribe-chat-disclosure">{approval.workspace ? workspaceWording(text.chatShellDisclosure) : text.chatShellDisclosure}</p>}
 				{shell && approval.background && <p className="scribe-chat-disclosure">{text.chatBackgroundApproval}</p>}
 				{access && <p className="scribe-chat-disclosure">{text.chatApprovalPathDisclosure}</p>}
-				{approval.after !== undefined && (shell || mcp || webSearch || webFetch || browser || media
+				{approval.after !== undefined && (shell || mcp || webSearch || webFetch || browser || media || memoryDeep
 					? <div className="scribe-approval-content" data-kind={shell ? 'command' : 'parameters'}>
 						{!shell && <strong>{webSearch ? tr('search-query-to-send')
 							: webFetch ? tr('link-to-fetch') : tr('operation-parameters')}</strong>}

@@ -2,9 +2,13 @@
 
 # Editor, quick actions, and annotations
 
+The selection toolbar, comments, remarks, completion, and the **Conversation** and **Chat history** buttons work in Obsidian’s native text editor. This includes files opened by third-party plugins that use the native editor, with any extension or none. In split panes, each editor keeps its own file’s annotations and conversation links.
+
+Starting a conversation from the header adds a reference to the current file, subject to existing permissions and size limits. Chat history groups conversations linked to that file. Scribe Ai uses file names and directories to identify sensitive files such as `.env.local` and private keys. You can still copy text, save local annotations, and browse history. Both automatic and manual completion are disabled for these files. Scribe Ai skips automatic attachment and asks for confirmation before sending.
+
 ## Work with selected text
 
-1. Select a passage in the Markdown editor. The selection toolbar can open a conversation, add a comment or remark, or use clipboard and configured actions.
+1. Select a passage in the editor. The selection toolbar can open a conversation, add a comment or remark, or use clipboard and configured actions.
 
    ![① After selecting text, click Shorten to two to open the rewrite result. ② Use the comment icon for feedback. ③ Use the remark icon to add context.](../../../readme/en/editor-selection-actions.png)
 
@@ -20,6 +24,8 @@
 5. If the selection changed or the note closed, select the text again or copy the current result for manual use.
 
 ## Enable auto-completion
+
+Completion uses the file format and the editor’s language information. It takes note structure into account for Markdown, preserves syntax and indentation for code and configuration files, and falls back to plain text for unknown formats.
 
 1. Go to **Settings → Scribe Ai → Services → Auto-completion** and turn on **Enable auto-completion**.
 2. For native DeepSeek completion, link a dedicated DeepSeek key or reuse an eligible key from Models.
@@ -49,6 +55,6 @@ Native fill-in-the-middle completion sends text before and after the cursor and 
 
 4. Under **Services → Comments and remarks**, review **Send annotations with referenced notes**. When enabled, attach the note and ask “Which details do the comments ask me to fill in before publishing?”
 
-Annotations live alongside the note. After a substantial rewrite, the old passage may be hard to locate. Use **Scribe Ai: View annotations whose note is missing** in the command palette if a note moved or is missing.
+Annotations are stored separately. Scribe reads the latest saved copy before writing and merges distinct annotations by ID. If two edits to the same annotation conflict, both versions are kept for review. An edit takes precedence over a simultaneous deletion. If saving fails, keep the window open, check the data directory and retry. After a substantial rewrite, the old passage may be hard to locate. Use **Scribe Ai: View annotations whose note is missing** in the command palette if a note moved or is missing.
 
 [Watch the full annotation walkthrough](../../../readme/en/annotations.gif) · [Data and outgoing requests](../reference/data.md)

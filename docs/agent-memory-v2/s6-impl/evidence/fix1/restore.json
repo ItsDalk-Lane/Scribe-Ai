@@ -1,0 +1,24 @@
+{
+  "before": {
+    "main.js": true,
+    "styles.css": true,
+    "manifest.json": true,
+    "data.json": true
+  },
+  "testBundle": "214d00d60af380825a4675d243b26066bfa23bd15f15ef63771c223be088aded",
+  "loaded": true,
+  "outcome": "done",
+  "disk": {
+    "main.js": true,
+    "styles.css": true,
+    "manifest.json": true,
+    "data.json": true
+  },
+  "originalLoaded": true,
+  "after": {
+    "main.js": true,
+    "styles.css": true,
+    "manifest.json": true,
+    "data.json": true
+  }
+}

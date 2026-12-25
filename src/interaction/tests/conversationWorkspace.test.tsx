@@ -1,13 +1,13 @@
 import { fireEvent, dispatchInDom, renderInDom } from '../../ui/tests/renderInDom';
 import { waitFor, within } from '@testing-library/react/pure';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import type { App } from 'obsidian';
-import type { SessionController, Workspace } from '../../types';
+import type { ConversationSummary, SessionController, Workspace } from '../../types';
 import type { WorkspaceGroup } from '../../orchestration/workspace';
 import { PortalProvider } from '../../ui/host/PortalProvider';
 import { mockModalHost } from './modalHost';
@@ -59,7 +59,7 @@ void test('工作区菜单用同一个编辑弹窗增补目录，并在删除确
 	const extra = join(parent, 'Second folder');
 	await Promise.all([mkdir(vault), mkdir(extra)]);
 	const group = { id: join(parent, 'First folder'), folders: [join(parent, 'First folder')] };
-	const rows = [{ id: 'archived', title: 'Archived chat', updatedAt: 1, workspacePath: group.id, archived: true as const }];
+	const rows: ConversationSummary[] = [{ id: 'archived', title: 'Archived chat', updatedAt: 1, workspacePath: group.id, archived: true }];
 	const edit = t.mock.fn(async (_group: WorkspaceGroup, _paths: string[]) => {});
 	const remove = t.mock.fn(async () => {});
 	const app = { modalHost, keymap: {}, vault: { adapter: { getBasePath: () => vault } } } as unknown as App;
@@ -99,4 +99,21 @@ void test('工作区菜单用同一个编辑弹窗增补目录，并在删除确
 	assert.ok(await modal.findByText(/1, including archived chats/u));
 	click(modal.getByRole('button', { name: 'Cancel' }));
 	assert.equal(remove.mock.callCount(), 0);
+
+	rows.push({ id: 'active', title: 'Active chat', updatedAt: 2, workspacePath: group.id });
+	const copies = [];
+	for (const { id } of rows) {
+		const directory = join(vault, '.scribe-ai', 'conversations', id, 'backups', 'task');
+		await mkdir(directory, { recursive: true });
+		const path = join(directory, 'a'.repeat(64) + '.bak');
+		await writeFile(path, id);
+		copies.push(path);
+	}
+	await choose('Delete workspace');
+	assert.ok(await modal.findByText(/2, including archived chats/u));
+	assert.ok(modal.getByText(/2 file backup/u));
+	assert.ok(modal.getByRole('button', { name: 'Save backups elsewhere' }));
+	click(modal.getByRole('button', { name: 'Cancel' }));
+	assert.equal(remove.mock.callCount(), 0);
+	assert.deepEqual(await Promise.all(copies.map(path => readFile(path, 'utf8'))), ['archived', 'active']);
 });

@@ -7,6 +7,7 @@ import type { App } from 'obsidian';
 import type { ModelService, ScribeSettings, SessionController } from '../../types';
 import { normalizeSettings } from '../settings/defaults';
 import { createHookExecutor } from './hookActions';
+import { rewriteDirectory } from './rewriteHistory';
 import { vaultNoteSummaries } from './noteSummary';
 import { newRule } from './rules';
 
@@ -29,9 +30,10 @@ void test('hook actions write summaries in place, reject stale rewrites, focus c
 	} as unknown as App;
 	const settings: ScribeSettings = normalizeSettings({ providerId: 'test-provider', model: 'test-model' });
 	let duringRewrite: () => Promise<unknown> = async () => {};
+	let reply = 'Rewritten text', progressOnly = false;
 	const models = { modelConnection: () => ({ baseUrl: 'https://example.test' }), async send() {
 		await duringRewrite();
-		return { stopReason: 'end', toolCalls: [], content: 'Rewritten text' };
+		return { stopReason: 'end', toolCalls: [], content: reply, progressOnly };
 	} } as unknown as ModelService;
 	let agentRequests = 0;
 	const sessions = { async runHook() {
@@ -55,8 +57,36 @@ void test('hook actions write summaries in place, reject stale rewrites, focus c
 	await assert.rejects(hooks.run(rewrite, 'test', event, signal), /版本已变化/u);
 	assert.equal(await readFile(actual, 'utf8'), 'User edit');
 	duringRewrite = async () => {};
-	await hooks.run(rewrite, 'test', event, signal);
+	const data = join(root, '.scribe-ai');
+	const applied = await hooks.run(rewrite, 'test', event, signal);
+	const copy = await rewriteDirectory(data, applied.rewriteId!);
+	assert.equal(await readFile(join(copy, 'original.md'), 'utf8'), 'User edit');
 	assert.equal(await readFile(actual, 'utf8'), 'Rewritten text');
+	const original = '\uFEFF---\r\ntags: [一]\r\n---\r\n第一段。\r\n保留原始换行和 [[链接]]。\r\n';
+	await writeFile(actual, original);
+	for (reply of ['第一段。\r\n保留原始换行和 [[链接]]。\r\n', '---\ntags: [一]\n---\n第一段。', '---\n---\n' + 'x'.repeat(100),
+		original.replace('tags: [一]', '# 仅注释'), original.replace('tags: [一]', 'tags: ['), original.replace('tags:', 'new:')]) {
+		const draft = await hooks.run(rewrite, 'test', event, signal);
+		assert.equal(draft.draft, true);
+		assert.equal(await readFile(actual, 'utf8'), original);
+		const directory = await rewriteDirectory(data, draft.rewriteId!);
+		assert.equal(await readFile(join(directory, 'draft.md'), 'utf8'), reply);
+		assert.equal(await readFile(join(directory, 'original.md'), 'utf8'), original);
+	}
+	reply = original.replace('第一段', '已改写');
+	progressOnly = true;
+	await assert.rejects(hooks.run(rewrite, 'test', event, signal), /未返回完整/u);
+	assert.equal(await readFile(actual, 'utf8'), original);
+	progressOnly = false;
+	const updated = await hooks.run(rewrite, 'test', event, signal);
+	assert.equal(await readFile(actual, 'utf8'), reply);
+	const directory = await rewriteDirectory(data, updated.rewriteId!);
+	await writeFile(actual, await readFile(join(directory, 'original.md')));
+	assert.equal(await readFile(actual, 'utf8'), original);
+	await rm(join(data, 'rewrite-history'), { recursive: true });
+	await writeFile(join(data, 'rewrite-history'), 'unavailable');
+	await assert.rejects(hooks.run(rewrite, 'test', event, signal), /数据目录/u);
+	assert.equal(await readFile(actual, 'utf8'), original);
 
 	const command = { ...rule, hook: { trigger: 'file-renamed' as const, action: 'command' as const, commandId: 'example:save', focusFile: true } };
 	await hooks.run(command, 'test', { trigger: 'file-renamed', path, oldPath: 'Before.md' }, signal);
@@ -69,6 +99,10 @@ void test('hook actions write summaries in place, reject stale rewrites, focus c
 	const output = { ...rule, hook: { ...rule.hook, action: 'agent-task' as const, outputPath: 'Out/{slug}-{fileName}' } };
 	const results = await Promise.all([hooks.run(output, 'test', event, signal), hooks.run(output, 'test', event, signal)]);
 	assert.deepEqual(results.map(result => result.outputPath).sort(), ['Out/test-Note-1.md', 'Out/test-Note.md']);
+	for (const result of results) {
+		assert.equal(await hooks.ownsOutput!(result.outputPath!, 'test'), true);
+		assert.equal(await hooks.ownsOutput!(result.outputPath!, 'other'), false);
+	}
 	assert.match(await readFile(join(root, 'Out/test-Note.md'), 'utf8'), /incomplete: true[\s\S]+Partial reply/u);
 	await assert.rejects(hooks.run({ ...output, hook: { ...output.hook, outputPath: 'settings/result.md' } }, 'test', event, signal), /允许范围/u);
 	assert.equal(agentRequests, 2);

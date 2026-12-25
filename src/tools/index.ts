@@ -7,7 +7,7 @@ import { chatTaskTools } from './chatTaskTools';
 import { createToolExecutor } from './executor';
 import { goalTools } from './goalTool';
 import { knowledgeTools } from './knowledgeTools';
-import { memoryTools } from './memoryTools';
+import { createMemoryTools, memoryTools } from './memoryTools';
 import { planTools } from './planTools';
 import { readFilesTool } from './readFiles';
 import { readTools } from './readTools';
@@ -38,7 +38,7 @@ export { createToolRegistry };
 /** 工具层的统一出口：能力清单 + 统一执行入口 */
 export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cacheDirectory?: string, web: ToolModule = () => [], app?: App,
 	media: ToolModule = () => [], shellPreference?: 'bash' | 'powershell', automationDraft: ToolModule = () => [],
-	browserMode?: () => BrowserMode): ToolLayer {
+	browserMode?: () => BrowserMode, memoryRuntime?: () => import('../orchestration/memoryV2/runtime').MemoryPipeline): ToolLayer {
 	const shellJobs = new ShellJobs(history, cacheDirectory);
 	const external = { web, shell: shellModule(shellJobs, shellPreference), mcp: () => mcp ? createMcpTools(mcp) : [] };
 	const browser = browserTools(app, browserMode ? { getMode: browserMode } : undefined);
@@ -64,7 +64,7 @@ export function createToolLayer(history?: ShellJobHistory, mcp?: McpManager, cac
 		structuredOutputTool,
 		skillTools,
 		knowledgeTools,
-		memoryTools,
+		memoryRuntime ? createMemoryTools(memoryRuntime) : memoryTools,
 		external.web,
 		browser,
 		media,

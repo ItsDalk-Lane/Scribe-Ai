@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import type { ConversationSummary, RunState, SessionController, SessionRunOptions, TaskRequest } from '../../types';
 import { summaryDocument, type NoteSummaries } from './noteSummary';
 import { automationRunning, createAutomationService, type HookExecutor, type HookResult } from './service';
-import { hookPrompt, type HookEvent } from './hookRules';
+import { hookHourlyLimit, hookPrompt, type HookEvent } from './hookRules';
 import { minute, newRule, occurrence, ruleIssues } from './rules';
 
 const day = 24 * 60 * minute;
@@ -321,6 +321,55 @@ void test('hooks debounce separately by rule and file, check the settled propert
 	await f.service.tick();
 	assert.equal(calls.length, 2);
 	assert.equal(f.service.snapshot().tasks[0]?.runs.length, 2);
+});
+
+void test('a file hook skips its own cached and uncached output, including slow events, while another rule can consume it', async t => {
+	const calls: string[] = [];
+	const owners = new Map<string, string>();
+	const f = await fixture(t, 0, undefined, { validate() {}, async ownsOutput(path, id) { return owners.get(path) === id; },
+		async run(_rule, id, event) {
+			if ('path' in event) calls.push(id + '/' + event.path);
+			return {};
+		} });
+	const rule = { ...newRule('hook'), title: 'First', prompt: 'Read', hook: {
+		trigger: 'file-created' as const, action: 'agent-task' as const, outputPath: 'Result.md', debounceMs: 0,
+	} };
+	const first = await f.service.edit(undefined, rule);
+	const second = await f.service.edit(undefined, { ...rule, title: 'Next', hook: { ...rule.hook, pathGlob: 'Result*.md' } });
+	for (const task of [first, second]) await f.service.change(task.id, 'resume');
+	for (const path of ['Input.md', 'Result.md', 'Result-1.md']) {
+		if (path !== 'Input.md') owners.set(path, first.id);
+		if (path === 'Result-1.md') f.advance(75_000);
+		f.service.receiveHook({ trigger: 'file-created', path, frontmatter: path === 'Result.md' ? { hook: first.id } : undefined });
+		await f.service.tick();
+		await f.settled();
+	}
+	assert.deepEqual(calls, [first.id + '/Input.md', second.id + '/Result.md', second.id + '/Result-1.md']);
+	f.service.dispose();
+});
+
+void test('file Agent jobs have a rolling default hourly limit even at low frequency', async t => {
+	assert.equal(hookHourlyLimit({ trigger: 'file-created', action: 'agent-task', maxRunsPerHour: 0 }), 0);
+	assert.equal(hookHourlyLimit({ trigger: 'agent-turn-ended', action: 'agent-task' }), 0);
+	assert.equal(hookHourlyLimit({ trigger: 'file-modified', action: 'rewrite' }), 0);
+	let count = 0;
+	const f = await fixture(t, 0, undefined, { validate() {}, async run() { count++; return {}; } });
+	const task = await f.service.edit(undefined, { ...newRule('hook'), title: 'Cost cap', prompt: 'Read',
+		hook: { trigger: 'file-created', action: 'agent-task', debounceMs: 0 } });
+	await f.service.change(task.id, 'resume');
+	for (let n = 0; n <= 12; n++) {
+		f.service.receiveHook({ trigger: 'file-created', path: n + '.md' });
+		await f.service.tick();
+		await f.settled();
+		f.advance(minute);
+	}
+	assert.equal(count, 12);
+	f.advance(47 * minute);
+	f.service.receiveHook({ trigger: 'file-created', path: 'next.md' });
+	await f.service.tick();
+	await f.settled();
+	assert.equal(count, 13);
+	f.service.dispose();
 });
 
 void test('agent turns merge counts and retain the latest outcome, while hourly limits survive restart', async t => {

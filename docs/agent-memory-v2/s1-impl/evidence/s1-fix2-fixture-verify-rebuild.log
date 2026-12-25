@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "emptyVaultFilesAfter": 0,
+  "legacyFiles": {
+    "before": 18,
+    "after": 18,
+    "aggregateBefore": "f51ac7a98bd32d92b0ba4a904abc0abaa926d5f30a0b3d98ad4d3c02e0052eec",
+    "aggregateAfter": "f51ac7a98bd32d92b0ba4a904abc0abaa926d5f30a0b3d98ad4d3c02e0052eec",
+    "unchanged": true
+  },
+  "residentIds": [
+    "fixture-dec-alpha",
+    "fixture-pref-global"
+  ],
+  "recalledIds": [
+    "fixture-exp-alpha"
+  ],
+  "evidence": "docs/agent-memory-v2/s1-impl/.work/fixture-rebuild-evidence.json"
+}

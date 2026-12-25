@@ -101,3 +101,19 @@ void test('bounded command observation in a general workspace excludes private t
 	assert.deepEqual(shellVaultChanges(before, after, 'Bash').map(({ path, operation }) => [path, operation]),
 		[['observed.txt', 'modified']]);
 });
+
+void test('命令改动只为当前工作区完整授权的普通文本留差异', async t => {
+	const { vault, ctx } = await fixture(t);
+	const limited = { ...ctx, permissions: { ...ctx.permissions, readLines: (path: string): [number, number] | undefined =>
+		path.endsWith('limited.txt') ? [1, 1] : undefined } };
+	const files = ['index.ts', 'limited.txt', '.env.local', 'bin'];
+	for (const path of files) await writeFile(join(vault, path), 'before\n');
+	const before = await snapshotShellVault(limited);
+	for (const path of files) await writeFile(join(vault, path), path === 'bin' ? 'after\0' : 'after\n');
+	const changes = shellVaultChanges(before, await snapshotShellVault(limited), 'Bash', 'c');
+	assert.equal(changes.length, files.length);
+	for (const change of changes) {
+		assert.deepEqual(change.diff?.[0]?.lines, change.path === 'index.ts' ? ['-before\n', '+after\n'] : undefined);
+		assert.equal(change.change, undefined);
+	}
+});

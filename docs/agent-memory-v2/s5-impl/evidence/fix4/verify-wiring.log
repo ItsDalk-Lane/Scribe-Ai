@@ -1,0 +1,36 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix4Wiring.test.ts src/orchestration/memoryV2/tests/s3Latency.test.ts src/orchestration/tests/subagentSkills.test.ts
+S3-LATENCY cold_median_ms=21.03 cold_p95_ms=26.83 hot_median_ms=10.31 hot_p95_ms=12.38
+S3-LATENCY optional_vector_timeout_ms=204.21 status=timeout
+✔ S3-LATENCY 1：冷/热本地检索延迟、预算与安全降级路径及 200ms 可选分支上限 (1128.313042ms)
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 continuous (1994.571833ms)
+ℹ 首次整理及主题成功 {"mode":"continuous","elapsed":432,"sends":5,"jobs":[["index","running"],["wiki","success"],["dream","success"],["extract","success"],["extract","success"]]}
+ℹ 整批结算检查 {"mode":"continuous","elapsed":443,"sends":5,"jobs":[["index","success"],["wiki","success"],["dream","success"],["extract","success"],["extract","success"]]}
+ℹ {"mode":"continuous","idle":300,"idleTimers":3,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 staggered (2219.313959ms)
+ℹ 首次整理及主题成功 {"mode":"staggered","elapsed":422,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["index","success"],["wiki","stale"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ 整批结算检查 {"mode":"staggered","elapsed":422,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["index","success"],["wiki","stale"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ {"mode":"staggered","idle":300,"idleTimers":4,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 default-staggered (10517.827292ms)
+ℹ 首次整理及主题成功 {"mode":"default-staggered","elapsed":3858,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["wiki","stale"],["index","success"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ 整批结算检查 {"mode":"default-staggered","elapsed":3858,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["wiki","stale"],["index","success"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ {"mode":"default-staggered","idle":2000,"idleTimers":0,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ 继承完整对话的子任务沿用手动压缩摘要 (452.571708ms)
+✔ 完全访问下委派的内置探索角色仍只读 (528.367ms)
+✔ 完全访问下点选的内置探索角色仍只读 (336.710375ms)
+✔ 用户直接选择的子 Agent 立即使用角色模型和点选技能，主聊天收取同一份结果 (375.792ms)
+✔ 分派时 MCP 范围随任务交给可调用的子 Agent (728.552125ms)
+✔ 菜单点选的手动技能可随分派继承并读取附件 (461.595625ms)
+✔ 直接键入的手动技能可随分派继承并读取附件 (487.410125ms)
+✔ 主模型在分派里自行点名不会授权仅限手动的技能 (299.98475ms)
+✔ 分派前原技能改名且出现同名来源时，子任务保留最初选择 (347.454708ms)
+✔ 明确选定了创建和安装技能后，只读子任务仍不能创建或安装 (404.799541ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14973.074875
+
+exit 0

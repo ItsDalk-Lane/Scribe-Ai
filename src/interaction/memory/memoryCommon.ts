@@ -13,8 +13,15 @@ export interface MemoryHost {
 	services: ScribeServices;
 	/** 入口对应的活动聊天工作区；没有时回退库根。 */
 	workspacePath?: string;
+	/** 当前聊天入口的会话绑定；普通对话只绑定本对话，不使用目录工作区。 */
+	activeChatConversationId?: string;
+	activeChatConversationKind?: 'dialog';
+	/** 活动聊天的完整已签工作区对象（含设备与签名），普通对话不携带。 */
+	activeChatWorkspace?: import('../../orchestration/workspace').Workspace;
 	openLinkedConversation?: (link: { conversationId: string }, taskId?: string, role?: 'user' | 'assistant') => unknown;
 	openOriginalSearchSettings?: () => Promise<void>;
+	saveMemoryV2Options?: (next: import('../../orchestration/memoryV2/settings').MemoryV2PluginSettings, scope?: 'pause') => Promise<void>;
+	saveMemoryV2Runtime?: (runtime: 'legacy' | 'v2') => Promise<void>;
 }
 
 export function memoryWorkspaceRoot(app: App): string {

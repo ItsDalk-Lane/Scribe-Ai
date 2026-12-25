@@ -18,6 +18,7 @@ import { ask, assertReplayed, assertStablePrefix, defaultModules, fixture, resta
 
 const create = (subject: string): ToolCall => ({ id: `create-${subject}`, name: 'TaskCreate', input: { subject, description: subject } });
 const change = (id: string, status: string): ToolCall => ({ id: `update-${id}-${status}`, name: 'TaskUpdate', input: { taskId: id, status } });
+const findTasks = (query = 'TaskCreate TaskUpdate TaskList', id = 'find-tasks'): ToolCall => ({ id, name: deferredSearchName, input: { query } });
 function reply(content: string, calls: ToolCall[] = []) {
 	return emptyModelResponse(content, calls);
 }
@@ -53,6 +54,12 @@ void test('共享待办：空清单不注入，跨轮与重启后按原位置回
 	const live = scripted([
 		(request) => {
 			assert.doesNotMatch(text(request), /Shared task list/u, '空清单不注入');
+			assert.equal(request.tools.some(tool => tool.name === 'TaskCreate'), false, '中性输入首请求不得预声明未发现待办工具');
+			return reply('', [findTasks()]);
+		},
+		(request) => {
+			assert.doesNotMatch(text(request), /Shared task list/u, '空清单不注入');
+			assert.equal(request.tools.some(tool => tool.name === 'TaskCreate'), true, '真实搜索后应声明 TaskCreate');
 			return reply('', [create('核对出处'), create('复查表格')]);
 		},
 		(request) => {
@@ -67,7 +74,7 @@ void test('共享待办：空清单不注入，跨轮与重启后按原位置回
 			assert.equal(lists(request).appended.length, 2);
 			has(lists(request).appended.slice(1), /"id":"1"[\s\S]*"status":"in_progress"/u);
 			assert.doesNotMatch(lists(request).appended[1]!, /核对出处|复查表格/u, '增量只带变化');
-			assertStablePrefix(live.requests[1]!, request, '同一轮内');
+			assertStablePrefix(live.requests[2]!, request, '同一轮内');
 			return reply('', [change('1', 'completed')]);
 		},
 		(request) => {
@@ -78,7 +85,7 @@ void test('共享待办：空清单不注入，跨轮与重启后按原位置回
 		(request) => {
 			assert.equal(lists(request).appended.length, 3, '清单没变：续聊不重复注入');
 			assert.deepEqual(lists(request).onUser, []);
-			assertStablePrefix(live.requests[3]!, request, '普通续聊');
+			assertStablePrefix(live.requests[4]!, request, '普通续聊');
 			return reply('第二轮完成。');
 		},
 	]);
@@ -87,14 +94,14 @@ void test('共享待办：空清单不注入，跨轮与重启后按原位置回
 	const id = await before.sessions.createConversation();
 	const first = await ask(before.sessions, id, '核对材料并复查表格。');
 	await ask(before.sessions, id, '继续核对。');
-	assert.equal(live.requests.length, 5);
-	const continued = live.requests[4]!;
+	assert.equal(live.requests.length, 6);
+	const continued = live.requests[5]!;
 	let saved = await deliveries(before.store, id);
 	// 清单没变的最后一步不写；每条记录只写这次新追加的增量。
-	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 4], ['tasks', 6], ['tasks', 8]], '每次变化各记一条，只写新追加的增量');
+	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 6], ['tasks', 8], ['tasks', 10]], '每次变化各记一条，只写新追加的增量');
 	const chain = savedTaskChain(saved)!;
 	assert.equal(chain.base, undefined, '没有把完整清单挂到提问上');
-	assert.deepEqual(chain.updates.map(({ after }) => after), [4, 6, 8]);
+	assert.deepEqual(chain.updates.map(({ after }) => after), [6, 8, 10]);
 	assert.ok(saved.every((delivery) => delivery.kind === 'tasks' && !delivery.reset && delivery.update));
 
 	// 分叉继承分叉点的增量链；重启后从同一份会话记录复原，消息内容与顺序完全一致。
@@ -130,7 +137,7 @@ void test('共享待办：空清单不注入，跨轮与重启后按原位置回
 	t.after(() => after.sessions.dispose());
 	await ask(after.sessions, id, '清理清单。');
 	saved = await deliveries(after.store, id);
-	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 4], ['tasks', 6], ['tasks', 8], ['tasks', 3]], '移除增量记在它所属的那一轮');
+	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 6], ['tasks', 8], ['tasks', 10], ['tasks', 3]], '移除增量记在它所属的那一轮');
 	assert.equal(savedTaskChain(saved)!.updates.length, 4);
 	await ask(after.sessions, id, '再核对。');
 	assert.deepEqual(await deliveries(after.store, id), saved, '清单没有再变，不重复写');
@@ -150,6 +157,7 @@ void test('共享待办：空清单不注入，跨轮与重启后按原位置回
 void test('共享待办：清空后用移除增量说明，不再注入空清单', async t => {
 	const { app } = await fixture(t);
 	const live = scripted([
+		reply('', [findTasks()]),
 		reply('', [create('核对出处')]),
 		'第一轮完成。',
 		(request) => { assert.equal(lists(request).appended.length, 1); return reply('', [change('1', 'deleted')]); },
@@ -186,6 +194,7 @@ void test('共享待办：清空后用移除增量说明，不再注入空清单
 void test('共享待办：从中间改写后不再带入被替换轮次的增量，按保留历史里最近一次交付接着算', async t => {
 	const { app } = await fixture(t);
 	const live = scripted([
+		reply('', [findTasks()]),
 		reply('', [create('核对出处')]),
 		'第一轮完成。',
 		(request) => { assert.equal(lists(request).appended.length, 1); return reply('', [create('复查表格')]); },
@@ -200,7 +209,7 @@ void test('共享待办：从中间改写后不再带入被替换轮次的增量
 	const id = await before.sessions.createConversation();
 	await ask(before.sessions, id, '登记核对任务。');
 	const second = await ask(before.sessions, id, '再登记一项。');
-	assert.deepEqual((await deliveries(before.store, id)).map(({ after }) => after), [3, 3]);
+	assert.deepEqual((await deliveries(before.store, id)).map(({ after }) => after), [5, 3]);
 
 	// 从第二轮的第一条消息改写：这一轮创建的任务与它的增量记录一起作废。
 	const edited = scripted([
@@ -214,12 +223,13 @@ void test('共享待办：从中间改写后不再带入被替换轮次的增量
 	const edit = open(app, edited.service);
 	t.after(() => edit.sessions.dispose());
 	await ask(edit.sessions, id, '换个做法。', { replaceFromTaskId: second.taskId });
-	assert.deepEqual((await deliveries(edit.store, id)).map(({ after }) => after), [3], '改写点之后的记录不再生效');
+	assert.deepEqual((await deliveries(edit.store, id)).map(({ after }) => after), [5], '改写点之后的记录不再生效');
 });
 
 void test('共享待办：真实压缩后旧清单已不在上下文里，按当前有界清单重新开始', async t => {
 	const { app } = await fixture(t);
 	const live = scripted([
+		reply('', [findTasks()]),
 		reply('', [create('核对出处'), create('复查表格')]),
 		'第一轮结论。'.repeat(9_000),
 		(request) => {
@@ -259,15 +269,27 @@ for (const transport of ['native-changes', 'native-additions'] as const) {
 			inputSchema: { type: 'object', properties: { key: { type: 'string' } }, required: ['key'], additionalProperties: false },
 			isReadOnly: true, effects: [], prepare: () => ({ run: () => 'fixture-value' }) };
 		const modules = (all: () => ToolDefinition[]) => defaultModules(all, [() => [extra]]);
-		// 第一批里同时有工具发现与两项任务创建：工具事件与清单增量落在同一个锚点上。
+		// 真实发现过程：先搜索发现 TaskCreate，再在同一批次里同时发起 ExtraLookup 发现与两项任务创建。
 		const live = scripted([
-			reply('', [{ id: 'find-extra', name: deferredSearchName, input: { query: 'ExtraLookup' } }, create('核对出处'), create('复查表格')]),
+			(request) => {
+				assert.equal(request.tools.some(tool => tool.name === 'TaskCreate'), false, '中性输入首请求不得预声明 TaskCreate');
+				assert.equal(request.tools.some(tool => tool.name === 'ExtraLookup'), false, '中性输入首请求不得预声明 ExtraLookup');
+				return reply('', [findTasks('TaskCreate', 'find-create')]);
+			},
+			(request) => {
+				assert.equal(request.tools.some(tool => tool.name === 'TaskCreate'), false, '原生增量声明不得改写初始工具清单');
+				assert.equal(request.messages.some(m => m.role === 'system' && m.toolsAdded?.some(({ name }) => name === 'TaskCreate')), true, 'TaskCreate 必须由原生工具事件首次加入');
+				return reply('', [{ id: 'find-extra', name: deferredSearchName, input: { query: 'ExtraLookup' } }, create('核对出处'), create('复查表格')]);
+			},
 			(request) => {
 				const first = eventBeforeListUpdate(request, 'ExtraLookup', 'create-复查表格');
 				assert.match(request.messages[first.update]!.promptSections![0]!.text, /"subject":"核对出处"/u);
-				// 原生模式下这一批需要的任务工具也随同一个事件声明，清单增量仍排在事件之后。
+				// 同一锚点上的工具增量事件包含新发现的 ExtraLookup 与随非空清单首次加入的 TaskUpdate/TaskList，且不改写初始清单。
+				assert.equal(request.tools.some(tool => tool.name === 'ExtraLookup'), false);
+				assert.equal(request.tools.some(tool => tool.name === 'TaskUpdate'), false);
 				assert.ok(request.messages[first.event]!.toolsAdded?.some(({ name }) => name === 'ExtraLookup'));
-				assert.ok(request.messages[first.event]!.toolsAdded?.some(({ name }) => name === 'TaskCreate'));
+				assert.ok(request.messages[first.event]!.toolsAdded?.some(({ name }) => name === 'TaskUpdate'));
+				assert.ok(request.messages[first.event]!.toolsAdded?.some(({ name }) => name === 'TaskList'));
 				return reply('', [change('1', 'in_progress')]);
 			},
 			(request) => {
@@ -279,7 +301,7 @@ for (const transport of ['native-changes', 'native-additions'] as const) {
 			},
 			(request) => {
 				eventBeforeListUpdate(request, 'ExtraLookup', 'create-复查表格');
-				assertStablePrefix(live.requests[2]!, request, '进入历史后');
+				assertStablePrefix(live.requests[3]!, request, '进入历史后');
 				return reply('第二轮完成。');
 			},
 		], { transport });
@@ -288,11 +310,11 @@ for (const transport of ['native-changes', 'native-additions'] as const) {
 		const id = await before.sessions.createConversation();
 		await ask(before.sessions, id, '登记核对任务。');
 		await ask(before.sessions, id, '继续。');
-		assert.equal(live.requests.length, 4);
+		assert.equal(live.requests.length, 5);
 
 		const reopened = scripted([(request) => {
 			eventBeforeListUpdate(request, 'ExtraLookup', 'create-复查表格');
-			assertReplayed(live.requests[3]!, request, '重启后');
+			assertReplayed(live.requests[4]!, request, '重启后');
 			return reply('第三轮完成。');
 		}], { transport });
 		const after = restart(app, { service: reopened.service, modules });
@@ -307,7 +329,8 @@ void test('共享待办：仅缩短超长回执不算换窗，本轮的增量链
 		inputSchema: { type: 'object', properties: {}, additionalProperties: false }, isReadOnly: true, effects: [],
 		prepare: () => ({ run: () => '很长的工具结果。'.repeat(30_000) }) };
 	const live = scripted([
-		// 首个请求时清单为空：任务出现后只在工具批次之后追加增量。
+		// 首个请求时清单为空：先按真实路径发现任务与 BigOutput 工具，再创建任务。
+		reply('', [findTasks('TaskCreate TaskUpdate TaskList BigOutput', 'find-bulk-tasks')]),
 		reply('', [create('核对出处'), create('复查表格')]),
 		(request) => {
 			assert.deepEqual(lists(request).onUser, []);
@@ -343,7 +366,7 @@ void test('共享待办：仅缩短超长回执不算换窗，本轮的增量链
 	const id = await before.sessions.createConversation();
 	await ask(before.sessions, id, '登记核对任务。');
 	const saved = await deliveries(before.store, id);
-	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 4], ['tasks', 7], ['tasks', 9]], '三次变化各记一条增量，没有重新开始');
+	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 6], ['tasks', 9], ['tasks', 11]], '三次变化各记一条增量，没有重新开始');
 	assert.ok(saved.every((delivery) => delivery.kind === 'tasks' && !delivery.reset));
 	assert.equal(savedTaskChain(saved)!.updates.length, 3);
 
@@ -594,9 +617,10 @@ void test('共享待办：中断续做接续同一轮的增量链，不重新注
 	const { app } = await fixture(t);
 	let running: { taskId: string; result: Promise<RunState> } | undefined;
 	const live = scripted([
+		reply('', [findTasks()]),
 		reply('', [create('核对出处'), create('复查表格')]),
 		() => {
-			assert.equal(lists(live.requests[1]!).appended.length, 1);
+			assert.equal(lists(live.requests[2]!).appended.length, 1);
 			before.sessions.pause(running!.taskId);
 			return reply('不应到达。');
 		},
@@ -608,13 +632,13 @@ void test('共享待办：中断续做接续同一轮的增量链，不重新注
 	const paused = await running.result;
 	assert.equal(paused.status, 'interrupted');
 	const saved = await deliveries(before.store, id);
-	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 4]]);
+	assert.deepEqual(saved.map(({ kind, after }) => [kind, after]), [['tasks', 6]]);
 
 	const resumed = scripted([
 		(request) => {
 			assert.equal(lists(request).appended.length, 1, '续做的首个请求接续中断前的增量');
 			assert.deepEqual(lists(request).onUser, []);
-			assertReplayed(live.requests[1]!, request, '续做的首个请求与中断前逐字节一致');
+			assertReplayed(live.requests[2]!, request, '续做的首个请求与中断前逐字节一致');
 			return reply('', [change('1', 'in_progress')]);
 		},
 		(request) => {
@@ -627,13 +651,13 @@ void test('共享待办：中断续做接续同一轮的增量链，不重新注
 	const done = await after.sessions.resume(id, paused.taskId).result;
 	assert.equal(done.status, 'done', done.error);
 	const records = await deliveries(after.store, id);
-	assert.deepEqual(records.map(({ kind, after }) => [kind, after]), [['tasks', 4], ['tasks', 6]], '续做后只追加新交付的增量');
+	assert.deepEqual(records.map(({ kind, after }) => [kind, after]), [['tasks', 6], ['tasks', 8]], '续做后只追加新交付的增量');
 	assert.equal(savedTaskChain(records)!.updates.length, 2);
 });
 
 void test('共享待办：计划模式等隔离场景不记录也不回放，主聊天的记录不受影响', async t => {
 	const { app } = await fixture(t);
-	const live = scripted([reply('', [create('核对出处')]), '第一轮完成。']);
+	const live = scripted([reply('', [findTasks()]), reply('', [create('核对出处')]), '第一轮完成。']);
 	const before = open(app, live.service);
 	t.after(() => before.sessions.dispose());
 	const id = await before.sessions.createConversation();
@@ -642,7 +666,7 @@ void test('共享待办：计划模式等隔离场景不记录也不回放，主
 	assert.equal(saved.length, 1);
 
 	// 计划模式没有交付记录入口：既不沿用主聊天的增量链，也不新增记录。
-	const plans = scripted([reply('', [create('计划里的任务')]), reply('<!-- scribe-plan -->\n# 分步核对\n## 验收条件\n- 复查结论\n<!-- /scribe-plan -->')]);
+	const plans = scripted([reply('', [findTasks('TaskCreate', 'find-plan-task')]), reply('', [create('计划里的任务')]), reply('<!-- scribe-plan -->\n# 分步核对\n## 验收条件\n- 复查结论\n<!-- /scribe-plan -->')]);
 	const planned = open(app, plans.service, { prepare: (ctx) => { assert.equal(ctx.delivered, undefined, '隔离场景不提供记录入口'); } });
 	t.after(() => planned.sessions.dispose());
 	await planned.sessions.submit({ conversationId: id, instruction: '列出核对步骤', refs: [], intent: 'plan' }, {}, undefined, { executionMode: 'full-access' }).result;
@@ -661,7 +685,7 @@ void test('共享待办：计划模式等隔离场景不记录也不回放，主
 for (const tracked of [true, false]) void test(`共享待办：发送前失败的请求不算交付，不留下记录（${tracked ? '派发时提交' : '发送前检查后提交'}）`, async t => {
 	const { app } = await fixture(t);
 	// 先正常登记一项任务，留下一条已交付的增量。
-	const seed = scripted([reply('', [create('已有任务')]), '已登记。']);
+	const seed = scripted([reply('', [findTasks()]), reply('', [create('已有任务')]), '已登记。']);
 	const first = open(app, seed.service);
 	t.after(() => first.sessions.dispose());
 	const id = await first.sessions.createConversation();

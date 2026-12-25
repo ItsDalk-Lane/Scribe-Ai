@@ -13,8 +13,8 @@ import { createRunPromptContext } from './context/promptContext';
 import { createRecall, workspaceKey } from './semantic/recall';
 import { createKnowledgeCommandCall, createKnowledgeRun } from './knowledge/chatRun';
 import type { KnowledgeHost } from './knowledgeHost';
-import { createLongTermMemoryService, type LongTermMemoryService } from './memory/runtime';
-import { freezeMemoryGrant, memoryGrantWasDenied } from './memory/grant';
+import type { LongTermMemoryService } from './memory/runtime';
+import { memoryGrantWasDenied } from './memory/grant';
 import { createDirectoryRules } from './context/writingRules';
 import type { LocalState } from './storage/localState';
 import { guardModelConnection, queuedModelDestination, sameQueuedDestination, withPreparedModels } from './settings/modelConnection';
@@ -51,7 +51,9 @@ import { createVideoAnalysis } from './context/videoAnalysis';
 import { transcodableVideo } from './context/videoEncoding';
 import { videoSourceKind, videoSources } from './context/videoAttachments';
 import { conversationHistory, historyAfterFreshPlan, runsAfterManualCompaction, sideReferenceCount } from './context/conversationHistory';
-import { contextDeliveryKey, latestDelivery } from './context/contextDelivery';
+import { committedMemoryV2State, contextDeliveryKey, latestDelivery } from './context/contextDelivery';
+import { memoryV2ReceiptMarker } from './memoryV2/toolReceipts';
+import { sanitizeMessageMemoryArgs } from './memoryV2/sanitize';
 import { createHistorySummarizer, searchHistory } from './context/historySummary';
 import { chatConstraints } from './context/chatConstraints';
 import { programmaticReadName } from '../tools/programmaticRead';
@@ -70,11 +72,16 @@ import { subagentToolNames } from '../tools/subagentTools';
 import { structuredOutputToolName } from '../tools/structuredOutputTool';
 import type { ShellJobs } from '../tools/external/shellJobs';
 import { MissingConversationError } from '../types';
+import type { MemoryV2Service } from './memoryV2/service';
+import { captureTaskGrant, entryForRequest, recipientFromDestination, revalidateRunGrant } from './memoryV2/capture';
+import { selectedMemoryPipeline, type MemoryRuntimeLifecycle } from './memoryV2/runtime';
+import { targetVersionOf } from './memoryV2/scope';
+import type { MemoryV2Context } from './memoryV2/types';
 import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
 import type { HookTurn } from './automation/hookRules';
 import type {
-	ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskMemoryGrant, TaskRequest,
+	ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskMemoryGrant, TaskRequest,
 } from '../types';
 
 type SideRuntime = ReturnType<typeof createSideRuntime> & {
@@ -90,6 +97,7 @@ const readOnlyTools = new Set([deferredSearchName, ...readOnlySkillTools, ...cha
 
 interface Steering {
 	workspace?: Workspace;
+	memoryV2Grant?: TaskRequest['memoryV2Grant'];
 	accepting: boolean;
 	changed: AbortController;
 	destination?: QueuedModelDestination;
@@ -177,14 +185,17 @@ async function runTask(
 	selection: RunContext['model'],
 	signal: AbortSignal,
 	observer: RunObserver,
-	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage, longTermMemory, knowledge, canWarmConversation }: {
+	{ restored, replaceFromTaskId, sideSnapshot, management, managed, delivery, side, queued, steering, rememberConversation = true, executionMode, models, subagents, child, skills, goal, localState, saveApprovalMode, annotations, interactive, uiLanguage, knowledge, canWarmConversation, onReplaceFrom, memoryV2, memoryV2Owner }: {
 		restored?: { run: SavedRun; conversation: ConversationSnapshot }; replaceFromTaskId?: string; sideSnapshot?: ConversationSnapshot;
 		management?: ReturnType<typeof createConversationManagement>; managed?: ManagedRun; delivery?: Delivery; side?: SideRuntime;
 		queued?: { message: QueuedMessage; address?: string; onStarted: () => void }; steering?: Steering; rememberConversation?: boolean;
 		executionMode?: ExecutionMode; models?: RunModels; subagents?: ReturnType<typeof createSubagentController>; child?: ChildRunOptions; skills?: SkillRegistry; goal?: ChatGoal; localState?: LocalState;
 		saveApprovalMode?: SaveApprovalMode; annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>;
-		interactive?: boolean; uiLanguage?: UiLanguage; longTermMemory?: LongTermMemoryService; knowledge?: KnowledgeHost;
+		interactive?: boolean; uiLanguage?: UiLanguage; knowledge?: KnowledgeHost;
 		canWarmConversation?: (id: string, expectedMode?: ExecutionMode) => boolean;
+		onReplaceFrom?: (conversationId: string) => Promise<void>;
+		memoryV2?: MemoryV2Service;
+		memoryV2Owner?: string;
 	} = {},
 ): Promise<RunState> {
 	const { providerId, model } = selection;
@@ -214,15 +225,35 @@ async function runTask(
 			observer.onEvent?.(event);
 		},
 	};
+	const persistMessages = (entries: ConversationEntry[]): ConversationEntry[] => entries.map(entry => {
+		if (entry.type !== 'messages') return entry;
+		let changed = false;
+		const messages = entry.messages.map(original => {
+			let message = original;
+			if (message.role === 'tool' && message.memoryV2Receipt) {
+				const { memoryV2Receipt, ...rest } = message;
+				message = { ...rest, content: memoryV2ReceiptMarker(memoryV2Receipt.tool, memoryV2Receipt.token) };
+			} else if (message.role === 'assistant') {
+				message = sanitizeMessageMemoryArgs(message);
+			}
+			if (message !== original) changed = true;
+			return message;
+		});
+		return changed ? { ...entry, messages } : entry;
+	});
 	const transcript = trackRun(child ? {
 		append: (_id, entries) => child.append(entries.flatMap((entry) =>
 			entry.type === 'session' || entry.type === 'segment' || entry.type === 'truncate-from' || entry.type === 'side-file' || entry.type === 'side-usage' || entry.type === 'subagent' || entry.type === 'subagent-report' || entry.type === 'chat-tasks' || entry.type === 'queue-add' || entry.type === 'queue-edit' || entry.type === 'queue-delete' || entry.type === 'queue-reorder' || entry.type === 'queue-reject' || entry.type === 'delivery' ? [] : [entry])),
 	} : sideSnapshot ? undefined : {
 		async append(id, entries) {
 			if (entries[0]?.type === 'start') {
-				if (replaceFromTaskId !== undefined) return conversations.replaceFrom(id, replaceFromTaskId, entries);
+				if (replaceFromTaskId !== undefined) {
+					await conversations.replaceFrom(id, replaceFromTaskId, persistMessages(entries));
+					await onReplaceFrom?.(id);
+					return;
+				}
 				if (queued) {
-					await conversations.append(id, entries, { messages: [queued.message], fifo: true });
+					await conversations.append(id, persistMessages(entries), { messages: [queued.message], fifo: true });
 					queued.onStarted();
 					return;
 				}
@@ -233,7 +264,7 @@ async function runTask(
 					return item ? [item] : [];
 				}) : []);
 			const consumed = forwarded.filter((item) => !item.forwarded);
-			await conversations.append(id, entries, consumed.length ? { messages: consumed.map(({ message }) => message) } : undefined);
+			await conversations.append(id, persistMessages(entries), consumed.length ? { messages: consumed.map(({ message }) => message) } : undefined);
 			for (const item of forwarded) {
 				if (steering && item.forwarded) { steering.evidence = item.evidence; steering.receivedDelivery = true; }
 				steering?.pending.delete(item.message.id);
@@ -244,10 +275,10 @@ async function runTask(
 	const sendingModels = (child || side) && models ? {
 		contextLimits: models.contextLimits, tracksDispatch: models.tracksDispatch,
 		send: ((request, receipt) => models.send({ ...request, diagnosticOwner: side?.parent ?? task.request.conversationId,
-			beforeSend: async (address, fingerprint) => {
+			beforeSend: async (address, fingerprint, routeFingerprint, search) => {
 				await child?.confirmDestination(request, address);
 				await side?.confirmDestination(request, address, fingerprint);
-				await request.beforeSend?.(address, fingerprint);
+				await request.beforeSend?.(address, fingerprint, routeFingerprint, search);
 			},
 		}, receipt)) as ModelService['send'],
 	} : models;
@@ -269,7 +300,7 @@ async function runTask(
 	let started = false;
 	let claimedTask = false;
 	let state: RunState;
-	let memoryRun: ReturnType<LongTermMemoryService['createRun']> | undefined;
+	let deepReleaseContext: MemoryV2Context | undefined;
 	try {
 		if (delivery && !sameQueuedDestination(delivery.route, route)) throw new Error('Target recipient changed. Resubmit.');
 		const conversationId = task.request.conversationId;
@@ -381,17 +412,48 @@ async function runTask(
 			localState && ((commandCwd, command, scope) => localState.isCommandApproved(commandCwd, command, generic ? cwd : undefined, scope)));
 			if (interactive && !dialog && !generic && !intent && !task.request.goalRound
 				&& !task.request.conversationSource && !task.request.subagentNotice) ctx.automationDraft = true;
-			if (longTermMemory && !child && !side && !sideSnapshot && !delivery && !ctx.subagentId && !ctx.isolatedAgent
-				&& intent !== 'review' && !task.request.goalRound && !task.request.conversationSource
-				&& !task.request.subagentNotice && !task.request.selection && !task.request.automation) {
-				memoryRun = longTermMemory.createRun({
-					workspacePath: workspace.path,
-					conversationId: task.request.conversationId,
-					taskId: task.id,
-				});
-				ctx.memory = memoryRun;
-			}
 			ctx.modelDestination = delivery?.route ?? route ?? queued?.message.destination;
+			if (memoryV2 && !child && !side && !sideSnapshot && !delivery
+				&& !ctx.subagentId && !ctx.isolatedAgent && intent !== 'review' && !task.request.goalRound
+				&& !task.request.conversationSource && !task.request.subagentNotice && !task.request.selection && !task.request.automation) {
+				const entry = entryForRequest(task.request as never);
+				const dialogEntry = entry === 'dialog' || task.request.conversationKind === 'dialog';
+				const destination = ctx.modelDestination ?? queuedModelDestination(selection, models?.modelConnection);
+				const recipient = recipientFromDestination({ providerId: settings.providerId, model: settings.model }, destination);
+				const memoryContext: MemoryV2Context = {
+					actor: memoryV2Owner ?? '', entry, conversationId: task.request.conversationId,
+					...(dialogEntry ? { conversationKind: 'dialog' as const } : { workspace }),
+					...(task.id ? { taskId: task.id } : {}),
+					targetVersion: targetVersionOf(task.request),
+					...(recipient ? { recipient } : {}),
+				};
+				deepReleaseContext = memoryContext;
+				ctx.memoryV2 = { service: memoryV2, context: memoryContext };
+			}
+			const onTaskCancelledPreview = () => {
+				if (deepReleaseContext && runSignal.reason !== pauseRun) {
+					void memoryV2?.cancelTaskPendingWrites(deepReleaseContext, 'task-cancelled').catch(() => undefined);
+				}
+			};
+			runSignal.addEventListener('abort', onTaskCancelledPreview, { once: true });
+			const previewContext = ctx;
+			ctx.openMemoryWritePreview = observer.memoryWritePreview
+				? (preview) => {
+					if (runSignal.aborted && runSignal.reason !== pauseRun) return;
+					const memoryContext = previewContext.memoryV2?.context;
+					if (!memoryContext || !memoryV2) { observer.memoryWritePreview!(preview); return; }
+					observer.memoryWritePreview!(preview, {
+						confirm: async () => {
+							if (runSignal.aborted && runSignal.reason !== pauseRun) {
+								await memoryV2.cancelTaskPendingWrites(memoryContext, 'task-cancelled').catch(() => undefined);
+								return { status: 'cancelled', id: null, v: null, undo: null, reason: 'task-cancelled' };
+							}
+							return memoryV2.confirmWrite(memoryContext, preview.id);
+						},
+						cancel: () => memoryV2.cancelWrite(memoryContext, preview.id),
+					});
+				}
+				: undefined;
 			ctx.reasoningLevels = models?.thinkingOptions?.(selection).levels;
 			ctx.memoryGrantRequired = true;
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
@@ -467,7 +529,6 @@ async function runTask(
 			if (side) {
 				ctx.destinationCheck = side.confirmDestination;
 				ctx.sideReferenceCount = side.referenceCount;
-				ctx.recordFileChange = side.recordFileChange;
 				const folders = [...new Set(modelHistory.runs.flatMap(({ request }) => request.skillScope ?? skills?.scope(request.refs, '') ?? []))];
 				const replay = async (content: string) => {
 					const receipt = parseSkillReadReceipt(content);
@@ -565,19 +626,28 @@ async function runTask(
 			const deliveredRuns = [...runsAfterManualCompaction(modelHistory), ...(restored ? [loaded.runs.at(-1)!] : [])];
 			ctx.savedToolWindows = deliveredRuns.flatMap((run) => run.toolWindows ?? []);
 			ctx.recordToolWindow = (window) => conversations.append(conversationId, [{ type: 'tool-window', taskId: task.id, window }]);
-			if (sharedChat) {
+			// 计划及普通对话仅保存 V2 投递记录，其他跨轮材料保持关闭。
+			const memoryOnly=ctx.memoryV2?.context.entry==='dialog'||ctx.memoryV2?.context.entry==='plan';
+			if (sharedChat || memoryOnly) {
+				const keep=(item:{kind:string})=>sharedChat || item.kind.startsWith('memory-v2');
 				// 续做时沿用被续做那一轮自己的记录：内容不变就不重复写。
-				const own = restored ? loaded.runs.at(-1)?.deliveries : undefined;
+				const own = restored ? loaded.runs.at(-1)?.deliveries?.filter(keep) : undefined;
+				const ownV2 = committedMemoryV2State(own);
 				const seeded = (kind: 'tasks' | 'materials' | 'skills' | 'mcp' | 'recall' | 'directory-rules' | 'images' | 'knowledge' | 'memory-receipts' | 'receipt-fold') => {
 					const latest = latestDelivery(own, kind); return latest && contextDeliveryKey(latest);
 				};
 				ctx.delivered = {
-					saved: new Map(deliveredRuns.flatMap((run) => run.deliveries?.length ? [[run.state.taskId, run.deliveries] as const] : [])),
-					record: (deliveries) => conversations.append(conversationId,
-						deliveries.map((delivery) => ({ type: 'context-delivery', taskId: task.id, delivery }))),
+					saved: new Map(deliveredRuns.flatMap((run) => run.deliveries?.length ? [[run.state.taskId, run.deliveries.filter(keep)] as const] : [])),
+					record: async deliveries => {
+						const visible=deliveries.filter(keep);
+						if (visible.length) await conversations.append(conversationId,
+							visible.map(delivery => ({type:'context-delivery',taskId:task.id,delivery})));
+					},
 					...(own?.length && { committed: { tasks: seeded('tasks'), materials: seeded('materials'), skills: seeded('skills'), mcp: seeded('mcp'),
 						recall: seeded('recall'), 'directory-rules': seeded('directory-rules'), images: seeded('images'), knowledge: seeded('knowledge'),
-						'memory-receipts': seeded('memory-receipts'), 'receipt-fold': seeded('receipt-fold') } }),
+						'memory-receipts': seeded('memory-receipts'), 'receipt-fold': seeded('receipt-fold'),
+						...(ownV2.signature ? { 'memory-v2': ownV2.signature } : {}) } }),
+					...(ownV2.attemptKeys.length && { committedAttempts: new Set(ownV2.attemptKeys) }),
 				};
 			}
 			// 主会话前缀稳定性诊断与缓存保温状态记录：子代理、侧聊与笔记审查隔离，不共享基准。
@@ -634,13 +704,18 @@ async function runTask(
 					: conversations.append(task.request.conversationId, [{ type: 'rollback', taskId: task.id, rollback }]));
 			};
 			// 主聊天与子助手也要留下文件变更；侧聊沿用原有的旁记录入口。
-			if (!side) ctx.recordFileChange = async (receipt) => {
+			ctx.recordFileChange = async (receipt) => {
+				const event = { type: 'file-change' as const, taskId: task.id, receipt };
+				if (side) {
+					await side.recordFileChange(receipt);
+					observer.onEvent?.(event);
+					return;
+				}
 				fileTally.add(receipt);
-				const entries: Extract<import('../types').MainConversationEntry, { type: 'file-change' | 'file-summary' }>[] = [
-					{ type: 'file-change', taskId: task.id, receipt },
-				];
+				const entries: Extract<import('../types').MainConversationEntry, { type: 'file-change' | 'file-summary' }>[] = [event];
 				if (transcriptFinished) entries.push({ type: 'file-summary', taskId: task.id, summary: fileTally.summary() });
 				await (child ? child.append(entries) : conversations.append(conversationId, entries));
+				observer.onEvent?.(event);
 			};
 			const existingCheck = ctx.destinationCheck;
 			if (steering) ctx.destinationCheck = async (request, address, fingerprint) => {
@@ -854,8 +929,6 @@ async function runTask(
 			rejectSteering(steering, steering.pending.keys());
 		}
 		// 每个任务结束释放自己的存储订阅，临时引用表保留在服务层供后续任务按会话重建。
-		memoryRun?.dispose();
-		memoryRun = undefined;
 	}
 	if (restored && review && !review.committed) {
 		if (started) await transcript.end(runSignal.aborted ? 'interrupted' : 'failed', state.error);
@@ -881,12 +954,24 @@ async function runTask(
 			}
 			state = await transcript.finish(state);
 			transcriptFinished = true;
+			if (deepReleaseContext && (state.status === 'cancelled' || (runSignal.aborted && runSignal.reason !== pauseRun))) {
+				await memoryV2?.cancelTaskPendingWrites(deepReleaseContext, 'task-cancelled').catch(() => undefined);
+			}
+			if (state.status !== 'running' && state.status !== 'idle' && state.status !== 'awaiting-approval') {
+				if (deepReleaseContext) memoryV2?.releaseDeepTask(deepReleaseContext);
+			}
 			if (side && state.status !== 'running' && state.status !== 'idle' && state.status !== 'awaiting-approval') {
 				side.observe({ type: 'finish', taskId: task.id, status: state.status, turn: state.turn });
 			}
 		} catch {
+			if (deepReleaseContext && runSignal.aborted && runSignal.reason !== pauseRun) {
+				await memoryV2?.cancelTaskPendingWrites(deepReleaseContext, 'task-cancelled').catch(() => undefined);
+			}
+			if (deepReleaseContext) memoryV2?.releaseDeepTask(deepReleaseContext);
 			state = { ...state, status: 'failed', error: '无法保存最后的操作进度，请检查本地对话记录。' };
 		}
+	} else if (deepReleaseContext && (state.status === 'cancelled' || (runSignal.aborted && runSignal.reason !== pauseRun))) {
+		await memoryV2?.cancelTaskPendingWrites(deepReleaseContext, 'task-cancelled').catch(() => undefined);
 	}
 	state = transcript.withDetails(state);
 	transcript.observed.onEvent?.({ type: 'state', state });
@@ -921,53 +1006,159 @@ export function createSessionController(
 	models?: RunModels,
 	shellJobs?: ShellJobs,
 	skills?: SkillRegistry,
-	onConversationDeleted?: (id: string) => Promise<void>,
+	onConversationDeleted?: (id: string, memoryUpdateFailed?: boolean) => Promise<void>,
 	localState?: LocalState,
 	mediaVideos?: Pick<import('./mediaVideoJobs').MediaVideoJobs, 'forget' | 'restore' | 'dispose' | 'markTemporary'>,
 	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
 	annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>,
 	getUiLanguage?: () => UiLanguage,
-	longTermMemory?: LongTermMemoryService,
+	_retiredMemory?: LongTermMemoryService,
 	knowledge?: KnowledgeHost,
 	/** 主聊天打开旧会话时提前准备已授权 MCP 连接（不阻塞打开、不调用工具）。 */
 	mcp?: Pick<import('../tools/external/mcp').McpManager, 'prepareSaved'>,
+	memoryV2?: MemoryV2Service,
+	memoryRuntime?: Pick<MemoryRuntimeLifecycle, 'active'>,
 ): SessionController {
+	let disposed = false;
+	const loadedMode = selectedMemoryPipeline(settings);
+	const runtimeActive = (mode: 'legacy' | 'v2') => !disposed && loadedMode === mode
+		&& selectedMemoryPipeline(settings) === mode && (memoryRuntime?.active(mode) ?? true);
+	const memoryV2Active = () => Boolean(memoryV2) && runtimeActive('v2');
 	if (models && thinkingOptions && !models.thinkingOptions) models = { ...models, thinkingOptions };
-	let fallbackLongTermMemory: LongTermMemoryService | undefined;
-	const memoryService = () => longTermMemory ?? (fallbackLongTermMemory ??= createLongTermMemoryService({
-		vaultRoot: (app.vault.adapter as FileSystemAdapter).getBasePath(),
-		enabled: () => settings.memory?.enabled === true,
-		conversationStore: conversations,
-		memoryRoot: () => settings.memory?.root ?? 'Scribe 记忆',
-		authorizeSource: (ref, snapshot) => {
-			const retrieval = conversations.retrieval;
-			return retrieval && typeof retrieval.authorizeMemorySource === 'function'
-				? retrieval.authorizeMemorySource(ref, snapshot)
-				: { allowed: true };
-		},
+	// 主装配已提供动态授权。独立会话构造时同样只允许实时收窄。
+	if (!memoryRuntime && memoryV2Active()) memoryV2?.setAuthorizationProvider?.(() => ({
+		originalTextAuthorized: memoryV2Active() && settings.memoryV2?.originalTextAuthorized === true,
+		deepOriginalAuthorized: memoryV2Active() && settings.memoryV2?.deep?.originalTextAuthorized === true,
 	}));
-	const memoryForRun = () => longTermMemory ?? (settings.memory?.enabled === true ? memoryService() : fallbackLongTermMemory);
-	const clearMemoryTemporary = () => {
-		longTermMemory?.clearTemporary();
-		fallbackLongTermMemory?.clearTemporary();
-	};
+	const memoryOwnerContext = () => localState?.memoryScope ?? '';
+	const memoryV2RunOptions = () => ({ memoryV2: memoryV2Active() ? memoryV2 : undefined, memoryV2Owner: memoryOwnerContext() });
+	function markUnavailable(request:TaskRequest) {
+		request.memoryV2Disabled=true;
+		delete request.memoryV2Grant;
+	}
+	function retainDenial(target:TaskRequest, original:TaskRequest) {
+		if (memoryGrantWasDenied(original) || original.memoryGrant?.allowed===false || original.memoryV2Disabled ||
+			!memoryV2Active()) target.memoryV2Disabled=true;
+	}
+	async function captureV2ForRequest(request: TaskRequest, capturedBy: 'submit' | 'queue' | 'steer', destination?: QueuedModelDestination, options: {
+		taskId?: string; parentGrant?: TaskRequest['memoryV2Grant']; narrowGrantIds?: string[]; roundText?: string;
+		workspace?: Workspace; replace?: boolean; queueGrantMissing?: boolean;
+	} = {}) {
+		if (!memoryV2Active()) return undefined;
+		if (request.memoryV2Grant !== undefined && !options.replace) return request.memoryV2Grant;
+		const workspace = options.workspace ?? request.workspace;
+		const deepRecipient = memoryV2!.deepReceiver();
+		const backgroundReceivers = memoryV2!.backgroundReceivers();
+		const grant = await captureTaskGrant(memoryV2!, {
+			ownerContext: memoryOwnerContext(), request, capturedBy,
+			recipient: recipientFromDestination({ providerId: settings.providerId, model: settings.model }, destination),
+			...(deepRecipient ? { deepRecipient } : {}),
+			...(backgroundReceivers.extract ? { extractRecipient: backgroundReceivers.extract } : {}),
+			...(backgroundReceivers.consolidate ? { consolidateRecipient: backgroundReceivers.consolidate } : {}),
+			...(settings.memoryV2?.originalTextAuthorized === true ? { originalTextAuthorized: true } : {}),
+			...(settings.memoryV2?.deep?.originalTextAuthorized === true ? { deepOriginalAuthorized: true } : {}),
+			...(workspace ? { workspace } : {}),
+			...(options.taskId ? { taskId: options.taskId } : {}),
+			...(options.parentGrant ? { parentGrant: options.parentGrant, parentGrantId: options.parentGrant.id } : {}),
+			...(options.narrowGrantIds?.length ? { narrowGrantIds: options.narrowGrantIds } : {}),
+			...(options.roundText !== undefined ? { roundText: options.roundText } : {}),
+			...(options.queueGrantMissing ? { queueGrantMissing: true } : {}),
+		});
+		if (!memoryV2Active()) { markUnavailable(request); return undefined; }
+		if (grant) request.memoryV2Grant = grant;
+		else markUnavailable(request);
+		return request.memoryV2Grant;
+	}
+	async function revalidateV2Request(request: TaskRequest, taskId: string, selection: RunContext['model'], workspace?: Workspace, entry?: ReturnType<typeof entryForRequest>) {
+		if (!memoryV2Active() || !request.memoryV2Grant) return;
+		const destination = models?.modelConnection ? queuedModelDestination(selection, models.modelConnection) : undefined;
+		const evaluation = await revalidateRunGrant(memoryV2!, {
+			ownerContext: memoryOwnerContext(), request, taskId,
+			...(workspace ?? request.workspace ? { workspace: workspace ?? request.workspace } : {}),
+			...(destination ? { recipient: recipientFromDestination({ providerId: settings.providerId, model: settings.model }, destination) } : {}),
+			...(memoryV2!.deepReceiver() ? { deepRecipient: memoryV2!.deepReceiver()! } : {}),
+			...(memoryV2!.backgroundReceivers().extract ? { extractRecipient: memoryV2!.backgroundReceivers().extract! } : {}),
+			...(memoryV2!.backgroundReceivers().consolidate ? { consolidateRecipient: memoryV2!.backgroundReceivers().consolidate! } : {}),
+			...(entry ? { entry } : {}),
+		});
+		const latest = await memoryV2!.getGrant(request.memoryV2Grant.id).catch(() => undefined);
+		if (!latest) markUnavailable(request);
+		else request.memoryV2Grant = latest;
+		return evaluation;
+	}
+	async function bindExistingV2Grant(request: TaskRequest, taskId: string, location?: Workspace) {
+		const existing = request.memoryV2Grant;
+		if (!existing || !memoryV2 || !memoryV2Active()) return undefined;
+		const actor = { actor: memoryOwnerContext() };
+		let latest = await memoryV2.getGrant(existing.id).catch(() => undefined);
+		if (!latest) {
+			markUnavailable(request);
+			return undefined;
+		}
+		if (latest.taskId && latest.taskId !== taskId) throw new Error('该输入的授权已绑定到另一个任务，请重新发送。');
+		if (!latest.taskId) latest = await memoryV2.bindGrantTask(actor, latest.id, taskId);
+		if (request.conversationKind !== 'dialog' && !latest.workspaceKey && location) {
+			try {
+				const binding = await memoryV2.resolveWorkspace(location);
+				latest = await memoryV2.bindGrantWorkspace(actor, latest.id, binding.key);
+			} catch { /* 绑定失败时保留原拒绝与状态，由复核阶段处理 */ }
+		}
+		request.memoryV2Grant = latest;
+		return latest;
+	}
+	async function notifyMemoryV2Conversation(id: string, deleted: boolean, failed?: () => void): Promise<void> {
+		if (!memoryV2 || !memoryV2Active()) return;
+		try {
+			if (deleted) await memoryV2.handleConversationDeleted(id);
+			else await memoryV2.handleConversationChanged(id);
+		} catch {
+			if (memoryV2Active()) {
+				failed?.();
+				console.error('Scribe Ai 记忆 V2 会话来源复核失败。');
+			}
+		}
+	}
+	let restoreEnqueue: (() => void) | undefined;
 	if (conversations && typeof conversations.enqueue === 'function' && !memoryGrantWrappedStores.has(conversations)) {
 		memoryGrantWrappedStores.add(conversations);
-		const originalEnqueue = conversations.enqueue.bind(conversations);
-		conversations.enqueue = async (id, message) => {
-			if (message.request.memoryGrant !== undefined) return originalEnqueue(id, message);
+		// 保存原方法的身份以便卸载时还原。下方两次转发均显式绑定原存储对象。
+		// eslint-disable-next-line @typescript-eslint/unbound-method -- 仅保留方法身份，调用处显式传入原存储对象。
+		const originalEnqueue = conversations.enqueue;
+		const enqueue: ConversationStore['enqueue'] = async (id, message) => {
+			if (disposed) return originalEnqueue.call(conversations, id, message);
+			retainDenial(message.request,message.request);
+			const legacySnapshot = message.request.memoryGrant !== undefined || memoryGrantWasDenied(message.request);
 			const destination = message.destination
 				?? queuedModelDestination({ providerId: settings.providerId, model: settings.model }, models?.modelConnection);
-			const grant = freezeMemoryGrant(settings, message.request, {
-				providerId: destination?.providerId, model: destination?.model, destination,
-			});
-			if (grant.allowed) message.request.memoryGrant = grant;
-			else {
-				// 队列需要把“入队时关闭”的拒绝一起保存，避免之后打开开关或插话时追授。
-				message.request.memoryGrant = grant;
-				clearMemoryTemporary();
+			delete message.request.memoryGrant;
+			if (memoryV2Active()) {
+				let workspace: Workspace | undefined;
+				try { workspace = await projectLocation(id); } catch { workspace = message.request.workspace; }
+				if (message.request.memoryV2Grant) {
+					// 输入入口已捕获的授权只补齐工作区绑定，不替换既有拒绝或撤销状态。
+					const existing = message.request.memoryV2Grant;
+					let latest = await memoryV2!.getGrant(existing.id).catch(() => undefined);
+					if (!latest) {
+						markUnavailable(message.request);
+					} else {
+						if (message.request.conversationKind !== 'dialog' && !latest.workspaceKey && workspace) {
+							try {
+								const binding = await memoryV2!.resolveWorkspace(workspace);
+								latest = await memoryV2!.bindGrantWorkspace({ actor: memoryOwnerContext() }, latest.id, binding.key);
+							} catch { /* 留给队列启动复核 */ }
+						}
+						message.request.memoryV2Grant = latest;
+					}
+				} else if (!legacySnapshot) {
+					await captureV2ForRequest(message.request, 'queue', destination, { workspace, replace: true });
+				} else markUnavailable(message.request);
 			}
-			return originalEnqueue(id, message);
+			return originalEnqueue.call(conversations, id, message);
+		};
+		conversations.enqueue = enqueue;
+		restoreEnqueue = () => {
+			if (conversations.enqueue === enqueue) conversations.enqueue = originalEnqueue;
+			memoryGrantWrappedStores.delete(conversations);
 		};
 	}
 	const activity = createConversationActivity();
@@ -978,7 +1169,6 @@ export function createSessionController(
 	const closeSideChats = new Set<() => Promise<void>>();
 	const runningSideChats = new Map<AbortController, string>();
 	const turnEndListeners = new Set<(turn: HookTurn) => void>();
-	let disposed = false;
 	function observeInteractiveTurn(submitted: { taskId: string; result: Promise<RunState> }, request: TaskRequest,
 		title: string | undefined, accepted: () => boolean = () => true) {
 		if (title === undefined || request.conversationKind || request.goalRound) return submitted;
@@ -1078,7 +1268,7 @@ export function createSessionController(
 	const subagents = createSubagentController(settings, conversations,
 		(task, model, signal, observer, executionMode, child) => logScope.run(task.request.conversationId.toLowerCase(),
 				() => runTask(task, app, settings, runtime, conversations, model, signal, observer, {
-					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(),
+					executionMode: savedMode(task.request.conversationId) ?? executionMode, child, models, subagents, skills, management, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(),
 					restored: child.restored && { run: child.restored, conversation: child.snapshot },
 				})), (model, restored) => restored ? restoredModel(modelChoice(model)) : selectedModel(model), models,
 		shellJobs && ((id, agents) => shellJobs.stopSubagents(id, agents)),
@@ -1105,7 +1295,7 @@ export function createSessionController(
 			try {
 				const run = launch(request.conversationId, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime,
 					conversations, selection, signal, activityObserver(bridge.observer, request.conversationId),
-					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), canWarmConversation }));
+					{ steering, managed, management, executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(), canWarmConversation }));
 				void run.result.then((state) => bridge.finish(state), () => bridge.finish());
 				return 'started';
 			} catch {
@@ -1169,7 +1359,9 @@ export function createSessionController(
 		subagents.forget(id);
 		shellJobs?.forgetConversation(id);
 		models?.resetPrefixSession?.(id);
-		await onConversationDeleted?.(id);
+		let memoryUpdateFailed = false;
+		await notifyMemoryV2Conversation(id, true, () => { memoryUpdateFailed = true; });
+		await onConversationDeleted?.(id, memoryUpdateFailed);
 	}
 	async function removeConversation(id: string, expected?: ConversationSummary) {
 		if (disposed) throw new Error('插件已关闭。');
@@ -1232,6 +1424,8 @@ export function createSessionController(
 			commit?.check();
 			const branch = await conversations.fork(id, taskId, commit?.check, workspace.mode === 'directory' ? inherited : undefined);
 			commit?.record({ kind: 'conversation', id: branch.id, forked: true, pending: 'workspace' });
+			// 分叉同样触发原会话来源与依赖复核，不能沿用未经重新核验的旧来源资格。
+			await notifyMemoryV2Conversation(id, false);
 			try {
 				if (localState && conversations.saveWorkspace) {
 					const confirm = () => {
@@ -1308,7 +1502,7 @@ export function createSessionController(
 			try {
 				const run = launch(target, task.id, (signal, steering, managed) => runTask(task, app, settings, runtime, conversations, model,
 					signal, activityObserver(eventBridge.observer, target), { steering, managed, management, delivery, rememberConversation: false,
-						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun() }));
+						executionMode: mode, models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions() }));
 				commit?.record({ kind: 'delivery', id: target, status: 'started' });
 				void run.result.then(
 					(state) => eventBridge.finish(state),
@@ -1322,12 +1516,13 @@ export function createSessionController(
 			}
 		},
 	});
-	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], memoryGrant?: TaskMemoryGrant) {
+	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], memoryGrant?: TaskMemoryGrant, requestOverride?: TaskRequest) {
 		return new Promise<void>((resolve, reject) => {
+			const sourceRequest = requestOverride ?? message.request;
 			const baseRequest = steering.workspace?.mode === 'directory'
-				? { ...message.request, workspace: steering.workspace, imageSourcePath: undefined, skillNotePaths: [] }
-				: forwarded || message.request.skillNotePaths || !skills ? message.request
-					: { ...message.request, skillNotePaths: skills.notePaths(message.request.refs, '') };
+				? { ...sourceRequest, workspace: steering.workspace, imageSourcePath: undefined, skillNotePaths: [] }
+				: forwarded || sourceRequest.skillNotePaths || !skills ? sourceRequest
+					: { ...sourceRequest, skillNotePaths: skills.notePaths(sourceRequest.refs, '') };
 			const request = memoryGrant ? { ...baseRequest, memoryGrant } : baseRequest;
 			steering.pending.set(message.id, { message, request, resolve, reject, forwarded, evidence, targetDestination });
 			const changed = steering.changed;
@@ -1680,7 +1875,7 @@ export function createSessionController(
 						};
 						return runTask(task, app, settings, runtime, conversations, model, controller.signal,
 							observer,
-							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(),
+							{ sideSnapshot, side, skills, models, localState, annotations, executionMode: mode, management, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(),
 								async saveApprovalMode(id, taskId, next) {
 									await saveApprovalMode(id, taskId, next);
 									mode = next;
@@ -1758,30 +1953,39 @@ export function createSessionController(
 		},
 		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation, interactiveTitle } = {}) {
 			const selection = initialSelection(model);
-			const memoryDeniedAtCapture = memoryGrantWasDenied(request);
+			const memoryDeniedAtCapture = memoryGrantWasDenied(request) || request.memoryGrant?.allowed===false || request.memoryV2Disabled;
+			const hasLegacySnapshot = request.memoryGrant !== undefined;
 			const task = mainTask(request, replaceFromTaskId !== undefined);
+			retainDenial(task.request,request);
 			// Queued/UI turns carry the exact snapshot captured at submission. Never widen a background task.
 			if (rememberConversation !== false && !task.request.reading && conversations.retrieval && !request.goalRound && !request.conversationSource
 				&& !request.subagentNotice && !request.selection && request.intent !== 'review' && !goal) {
 				task.request.reading = conversations.retrieval.capture(modelRoute(selection), workspaceKey(request.workspace));
 			}
-			if (task.request.memoryGrant === undefined) {
-				const grant = freezeMemoryGrant(settings, task.request, {
-					providerId: selection.providerId, model: selection.model, destination: modelRoute(selection),
-				});
-				if (grant.allowed && !memoryDeniedAtCapture) task.request.memoryGrant = grant;
-				else clearMemoryTemporary();
-			}
+			delete task.request.memoryGrant;
 			if (replaceFromTaskId && subagents.busy(request.conversationId)) throw new Error('请先停止这段对话的子任务。');
 			if (replaceFromTaskId !== undefined) models?.cancelCacheWarming?.('session-switched', request.conversationId);
 			const submitted = launch(request.conversationId, task.id, async (signal, steering, managed) => {
 				if (requireExistingConversation && !(await conversations.list(request.conversationId)).some(row =>
 					row.id === request.conversationId && !row.archived && !row.kind)) throw new MissingConversationError('目标对话已删除、归档或不可用。');
-				await checkWorkspace(await projectLocation(request.conversationId), localState?.memoryScope);
+				const location = await projectLocation(request.conversationId);
+				await checkWorkspace(location, localState?.memoryScope);
+				if (memoryV2Active()) {
+					if (task.request.memoryV2Grant) {
+						// 真实输入入口已建立唯一权威授权：先补齐任务/工作区绑定，再按实际入口、目标、接收方与当前权限复核。
+						await bindExistingV2Grant(task.request, task.id, location);
+					} else if (!hasLegacySnapshot && !memoryDeniedAtCapture) {
+						// 旧版快照与拒绝均不能变成新的 V2 授权。只有新输入可以在此首次捕获。
+						await captureV2ForRequest(task.request, 'submit', modelRoute(selection), { taskId: task.id, workspace: location, replace: true });
+					} else markUnavailable(task.request);
+					await revalidateV2Request(task.request, task.id, selection, location, entryForRequest(task.request as never));
+				}
+				steering.memoryV2Grant = task.request.memoryV2Grant;
 				const resolved = models?.prepareModel ? await prepareSelection(selection, signal) : selection;
 				return runTask(task, app, settings, runtime, conversations, resolved, signal, activityObserver(observer, task.request.conversationId), {
 					replaceFromTaskId, steering, managed, management, rememberConversation, executionMode: executionMode ?? savedMode(task.request.conversationId),
-					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), knowledge, canWarmConversation,
+					models, subagents, skills, goal, localState, annotations, saveApprovalMode, interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(), knowledge, canWarmConversation,
+					onReplaceFrom: async id => notifyMemoryV2Conversation(id, false),
 				});
 			}, replaceFromTaskId !== undefined);
 			return observeInteractiveTurn(submitted, request, interactiveTitle);
@@ -1789,6 +1993,7 @@ export function createSessionController(
 		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination, interactiveTitle } = {}) {
 			const initial = initialSelection(model);
 			const task = mainTask(message.request, true);
+			retainDenial(task.request,message.request);
 			let accepted = false;
 			const submitted = launch(message.request.conversationId, task.id, async (signal, steering, managed) => {
 				const current = await projectLocation(message.request.conversationId);
@@ -1814,6 +2019,34 @@ export function createSessionController(
 					}
 					address = destination.baseUrl;
 				}
+				if (memoryV2Active()) {
+					if (message.request.memoryV2Grant) {
+						let bound = await memoryV2!.getGrant(message.request.memoryV2Grant.id).catch(() => undefined);
+						if (!bound) {
+							markUnavailable(task.request);
+							steering.memoryV2Grant = undefined;
+						} else {
+							if (bound.taskId && bound.taskId !== task.id) {
+								throw new Error('排队消息的授权已绑定到另一个任务，请重新发送。');
+							}
+							let workspaceKey: string | undefined;
+							if (message.request.conversationKind !== 'dialog' && current) {
+								workspaceKey = await memoryV2!.resolveWorkspace(current).then(item => item.key).catch(() => undefined);
+							}
+							bound = await memoryV2!.bindGrantTask({ actor: memoryOwnerContext() }, bound.id, task.id, workspaceKey ? { workspaceKey } : {});
+							// 不修改队列中的原始消息对象，避免触碰队列一致性校验；任务快照保存绑定结果。
+							task.request.memoryV2Grant = bound;
+							await revalidateV2Request(task.request, task.id, selection, current);
+							steering.memoryV2Grant = task.request.memoryV2Grant;
+						}
+					} else {
+						// 旧排队消息没有快照时不补授权；V2 选择下按无权限处理。
+						markUnavailable(task.request);
+						steering.memoryV2Grant = undefined;
+					}
+				} else {
+					steering.memoryV2Grant = undefined;
+				}
 				const pdfPaths = pdfSources(task.request);
 				const pdfAvailable = Boolean(models && settings.pdfModel && isPdfAnalysisModelAvailable(settings, settings.pdfModel, models));
 				const imageFallback = Boolean(imageAttachmentSources(task.request).length
@@ -1832,7 +2065,7 @@ export function createSessionController(
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
 					managed, management, queued: { message, address, onStarted() { accepted = true; onStarted(); } }, steering, rememberConversation,
 					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode,
-					interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), knowledge, canWarmConversation,
+					interactive: interactiveTitle !== undefined, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(), knowledge, canWarmConversation,
 				});
 			});
 			return observeInteractiveTurn(submitted, message.request, interactiveTitle, () => accepted);
@@ -1870,16 +2103,23 @@ export function createSessionController(
 					throw new Error('通用工作区的资料需要完整路径，请重新添加。');
 				}
 				running.steering.workspace = workspace;
-				let memoryGrant: TaskMemoryGrant | undefined;
-				if (message.request.memoryGrant === undefined) {
-					const destination = running.steering.destination ?? message.destination;
-					const grant = freezeMemoryGrant(settings, message.request, {
-						providerId: destination?.providerId, model: destination?.model, destination,
+				const destination = running.steering.destination ?? message.destination;
+				// 不修改队列中原始消息对象，避免消费校验发现请求快照变化；插话请求使用独立副本。
+				const steeringRequest: TaskRequest = { ...message.request };
+				retainDenial(steeringRequest,message.request);
+				delete steeringRequest.memoryGrant;
+				if (memoryV2Active()) {
+					const existingQueued = message.request.memoryV2Grant;
+					const narrowGrantIds = existingQueued ? [existingQueued.id] : [];
+					await captureV2ForRequest(steeringRequest, 'steer', destination, {
+						taskId, parentGrant: running.steering.memoryV2Grant, roundText: message.request.instruction,
+						workspace: running.steering.workspace ?? workspace, narrowGrantIds, replace: true,
+						...(existingQueued ? {} : { queueGrantMissing: true }),
 					});
-					if (grant.allowed) memoryGrant = grant;
-					else clearMemoryTemporary();
+					// 实时收窄立即生效并作为后续插话的父约束。
+					running.steering.memoryV2Grant = steeringRequest.memoryV2Grant;
 				}
-				await acceptSteering(running.steering, message, undefined, undefined, undefined, memoryGrant);
+				await acceptSteering(running.steering, message, undefined, undefined, undefined, undefined, steeringRequest);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
 				try { await conversations.rejectQueued(conversationId, message.id, reason); }
@@ -1905,9 +2145,13 @@ export function createSessionController(
 				}
 				const refs = run.request.refs.filter(wasSharedRef);
 				const task = { ...createTask({ ...run.request, refs }), id: taskId };
+				const location = await projectLocation(conversationId);
+				steering.memoryV2Grant = task.request.memoryV2Grant;
+				await revalidateV2Request(task.request, task.id, restoredModel(run.model), location);
+				steering.memoryV2Grant = task.request.memoryV2Grant;
 				return runTask(task, app, settings, runtime, conversations, restoredModel(run.model), signal, activityObserver(observer, task.request.conversationId), {
 					managed, restored: { run, conversation }, steering, rememberConversation,
-					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), longTermMemory: memoryForRun(), knowledge, canWarmConversation,
+					executionMode: executionMode ?? savedMode(task.request.conversationId), models, subagents, skills, localState, annotations, saveApprovalMode, uiLanguage: getUiLanguage?.(), ...memoryV2RunOptions(), knowledge, canWarmConversation,
 				});
 			});
 		},
@@ -1921,6 +2165,7 @@ export function createSessionController(
 		},
 		dispose() {
 			disposed = true;
+			restoreEnqueue?.();
 			models?.cancelCacheWarming?.('unload');
 			turnEndListeners.clear();
 			for (const { controller } of active.values()) controller.abort(pauseRun);

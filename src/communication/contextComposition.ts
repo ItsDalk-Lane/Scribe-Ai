@@ -61,6 +61,9 @@ export function contextComposition(request: ModelRequest, outgoing: Context, wit
 		}
 		if (tag === 'skill-instructions' || tag === 'available-skills') return add('skills', weight);
 		if (tag === 'mcp-context') return add('mcpInstructions', weight);
+		if (tag === 'resident_memory' || tag === 'recalled_memory') {
+			return items('memoryFiles', [{ name: tag, weight }]);
+		}
 		return systemSections.has(tag) ? add('systemPrompt', weight) : 0;
 	}
 	add('systemPrompt', outgoing.systemPrompt ? estimateTextTokens(outgoing.systemPrompt) : 0);

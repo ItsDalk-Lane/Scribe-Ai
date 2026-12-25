@@ -2,15 +2,18 @@ import { syntaxTree } from '@codemirror/language';
 import type { SyntaxNode } from '@lezer/common';
 import { Prec, RangeSetBuilder, type ChangeDesc, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { editorInfoField, Notice, type TFile } from 'obsidian';
+import { Notice, type TFile } from 'obsidian';
 import type ScribeAiPlugin from '../../main';
 import { annotationReceiver, streamAnnotation } from '../../orchestration/annotations/generate';
-import { contextOf, locateAll, markdownPlain, overlaps, repeatedQuote, trimRange, type Placement, type TextRange } from '../../orchestration/annotations/locate';
+import { contextOf, locateAll, annotationPlain, overlaps, repeatedQuote, trimRange, type Placement, type TextRange } from '../../orchestration/annotations/locate';
 import type { Annotation, AnnotationKind } from '../../orchestration/annotations/model';
 import { annotationSettings } from '../../orchestration/annotations/settings';
 import { mapQuickRange } from '../../orchestration/quickAction';
 import { applyAnnotationTones, createAnnotationIcon } from '../../ui/annotationMark';
 import { tr } from '../locales/translate';
+import { editorFile } from '../nativeEditor';
+import { confirmEditorSend } from '../editorSend';
+import { markdownText } from '../../textFormat';
 import { isPublicVaultItem } from '../vaultSuggestions';
 import { holdQuickToolbar, holdSelectionHighlight, selectionTarget, verifyNote, verifySelection, type QuickTarget } from '../quickActions/selection';
 import { AnnotationOverlayHost, annotationErrorText, type AnnotationAnchor, type EditSession } from './overlays';
@@ -132,7 +135,7 @@ class AnnotationEditor {
 		this.offStore = this.service.subscribe(path => {
 			if (path !== this.file?.path) return;
 			this.overlays.closeIfRemoved(this.service.recordsOf(path));
-			this.reconcile();
+			this.refreshFromStore();
 		});
 		this.offSettings = plugin.subscribeSettings(this.paintTones);
 		this.reconcile();
@@ -140,7 +143,7 @@ class AnnotationEditor {
 
 	private get service() { return this.plugin.services.annotations; }
 	private get currentFile() {
-		return this.view.dom.closest('.markdown-source-view') ? this.view.state.field(editorInfoField, false)?.file ?? null : null;
+		return editorFile(this.view, this.plugin.app);
 	}
 
 	update(update: ViewUpdate) {
@@ -151,8 +154,11 @@ class AnnotationEditor {
 			else session.target.changed = true;
 		}
 		const file = this.currentFile;
-		if (file !== this.file) { this.file = file; this.leave(); }
-		if (update.docChanged || file !== update.startState.field(editorInfoField, false)?.file) this.reconcile(update.docChanged ? update.changes : undefined);
+		if (file !== this.file) {
+			this.leave();
+			this.file = file;
+			this.reconcile();
+		} else if (update.docChanged) this.reconcile(update.changes);
 		const moved = update.selectionSet && !update.startState.selection.eq(update.state.selection);
 		if (moved) this.watchSelection();
 		// 新建批注的生成期间选区变化或原文被改：停止生成并提示。编辑已有批注时不跟随选区。
@@ -166,15 +172,24 @@ class AnnotationEditor {
 		applyAnnotationTones(this.view.dom.ownerDocument.body, settings.commentColor, settings.remarkColor);
 	};
 
+	/** 存储通知发生在编辑事务之外，需主动刷新装饰，不能等用户下一次输入。 */
+	private refreshFromStore() {
+		const previous = this.set;
+		this.reconcile();
+		if (this.set !== previous) queueMicrotask(() => {
+			if (!this.destroyed) this.view.dispatch({});
+		});
+	}
+
 	private reconcile = (changes?: ChangeDesc) => {
 		const file = this.destroyed ? null : this.currentFile;
 		const service = this.service;
-		if (!file || file.extension !== 'md' || !isPublicVaultItem(this.plugin.app.vault, file)) { this.paint([]); return; }
+		if (!file) { this.paint([]); return; }
 		const records = service.recordsOf(file.path);
 		if (!records.length) {
 			this.paint([]);
 			// 启动时不读取批注文件：第一次遇到时才载入，载入后再定位一次。
-			if (!service.store.settled) void service.load().then(() => { if (!this.destroyed && this.currentFile === file) this.reconcile(); });
+			if (!service.store.settled) void service.load().then(() => { if (!this.destroyed && this.currentFile === file) this.refreshFromStore(); });
 			return;
 		}
 		if (changes) service.edited(file.path);
@@ -269,8 +284,8 @@ class AnnotationEditor {
 	}
 
 	/** AI 快捷操作的结果弹窗里的「保存为评论」「保存为备注」：保存后正文里随即出现标记，工具栏不重新出现。 */
-	async saveAs(kind: AnnotationKind, body: string) {
-		const target = this.snapped();
+	async saveAs(kind: AnnotationKind, body: string, original?: QuickTarget) {
+		const target = this.snapped(original);
 		if (!target) return false;
 		const { outcome, cause } = await this.create(kind, target, body);
 		const name = annotationLabel(kind);
@@ -281,9 +296,10 @@ class AnnotationEditor {
 	}
 
 	/** 当前主选区：去掉首尾空白，落在标记内部的边界吸附到完整标记。 */
-	private snapped(): QuickTarget | undefined {
-		const target = selectionTarget(this.plugin, this.view);
+	private snapped(original?: QuickTarget): QuickTarget | undefined {
+		const target = original ?? selectionTarget(this.plugin, this.view);
 		if (!target) return undefined;
+		if (!markdownText(target.path)) return target;
 		const text = this.view.state.sliceDoc(target.from, target.to);
 		const trimmed = trimRange(text, 0, text.length);
 		if (trimmed.from === trimmed.to) return undefined;
@@ -311,7 +327,7 @@ class AnnotationEditor {
 		if (placed.some(item => !item.lost && item.record.kind === kind && overlaps(item, target))) return { outcome: 'overlap' };
 		try {
 			const { from, to, text, path } = target;
-			this.service.create({ kind, path, original: text, quote: text, plain: markdownPlain(text), body, from, to, repeatCount: repeatedQuote(doc, text), ...contextOf(doc, from, to) });
+			this.service.create({ kind, path, original: text, quote: text, plain: annotationPlain(path, text), body, from, to, repeatCount: repeatedQuote(doc, text), ...contextOf(doc, from, to) });
 		} catch (cause) { return { outcome: 'error', cause }; }
 		this.reconcile();
 		return { outcome: 'saved' };
@@ -359,11 +375,16 @@ class AnnotationEditor {
 
 	private async generate(kind: AnnotationKind, selection: TextRange & { text: string }, input: string, signal: AbortSignal, onText: (text: string) => void,
 		verify: () => Promise<boolean>) {
+		const file = this.currentFile;
+		if (!file) throw new Error(tr('the-original-selection-is-unavailable'));
+		const path = file.path;
+		await confirmEditorSend(this.plugin.app, path, signal);
+		if (file !== this.currentFile || file.path !== path) throw new Error(tr('the-original-selection-is-unavailable'));
 		const { settings, communication: { models } } = this.plugin.services;
 		const receiver = annotationReceiver(settings, models);
 		const { text, from, to } = selection;
 		await streamAnnotation({ kind, input, selection: text, note: this.view.state.doc.toString(), from, to, receiver, settings, models, signal,
-			verifySelection: verify, onText });
+			verifySelection: async () => this.currentFile === file && file.path === path && await verify(), onText });
 	}
 
 	private rangeAnchor(rect: () => DOMRect): AnnotationAnchor {
@@ -460,6 +481,6 @@ export function annotationEditor(plugin: ScribeAiPlugin): Extension {
 
 export function annotateSelection(view: EditorView, kind: AnnotationKind) { void icons.get(view)?.annotate(kind); }
 
-export async function saveSelectionAs(view: EditorView, kind: AnnotationKind, body: string): Promise<boolean> {
-	return icons.get(view)?.saveAs(kind, body) ?? false;
+export async function saveSelectionAs(view: EditorView, kind: AnnotationKind, body: string, original?: QuickTarget): Promise<boolean> {
+	return icons.get(view)?.saveAs(kind, body, original) ?? false;
 }

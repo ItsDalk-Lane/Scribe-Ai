@@ -62,6 +62,7 @@ const kindEffects: Record<NonNullable<ToolApproval['kind']>, ToolEffect[]> = {
 	'web-image': ['network'],
 	browser: ['network'],
 	media: ['network'],
+	'memory-deep': ['network'],
 };
 
 export function approvalEffects(approval: ToolApproval): ToolEffect[] | undefined {

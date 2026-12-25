@@ -15,7 +15,7 @@ import { messageOf, type MemoryHost, type WorkspaceEntry } from './memoryCommon'
 
 type Group = { id: string; title: string; rows: MemoryRow[] };
 type Action = Parameters<MemoryHost['services']['retrieval']['manage']>[1];
-const states = ['ready', 'excluded', 'pending', 'failed'] as const;
+const states = ['ready', 'excluded'] as const;
 
 export function MemoryHistoryTab({ host, workspacePath, workspacePaths, readOnly = false, workspaces, workspacesSlot }: {
 	host: MemoryHost;
@@ -56,7 +56,7 @@ export function MemoryHistoryTab({ host, workspacePath, workspacePaths, readOnly
 		setRows(24);
 	}, [workspacePath, scopeKey]);
 	useEffect(() => {
-		// Re-read the visible page when a restore, exclusion or new message finishes indexing.
+		// Refresh the visible page after message or permission changes.
 		let timer: number | undefined;
 		const off = retrieval.subscribe(() => {
 			window.clearTimeout(timer);
@@ -107,13 +107,8 @@ export function MemoryHistoryTab({ host, workspacePath, workspacePaths, readOnly
 		if (scopedReadOnly || row.workspacePath !== workspacePath) return;
 		setBusy(true);
 		try {
-			if (action === 'delete' && !await confirmMemoryAction(host, tr('memory-delete'),
-				tr('memory-delete-confirm'), tr('memory-delete'))) return;
-			// 恢复会扩大资料范围。接收方变化后尚未确认时，要到服务页点“确认授权”，这里不代为同意。
-			if (action.startsWith('restore') && memory.config.enabled && !memory.target?.local && !memory.authorized) {
-				new Notice(tr('source-authorization'));
-				return;
-			}
+			if (action === 'delete' && !await confirmMemoryAction(host, tr('memory-permanent-exclude'),
+				tr('memory-delete-confirm'), tr('memory-permanent-exclude'))) return;
 			await retrieval.manage(row, action);
 			setOriginal(undefined);
 			setGroups([]);
@@ -136,7 +131,7 @@ export function MemoryHistoryTab({ host, workspacePath, workspacePaths, readOnly
 			<b>{tr(`local-search-${row.role}`)}</b>
 			<time>{new Date(row.time).toLocaleString()}</time>
 			<Badge tone={row.status === 'ready' ? 'done' : row.status === 'failed' ? 'error' : 'neutral'}>
-				{tr(`memory-${row.status}`)} · {row.vectors} / {row.count}
+				{tr(`memory-${row.status}`)}
 			</Badge>
 			{row.archived && <Badge>{tr('memory-archived')}</Badge>}
 			{row.recalled && <span>{tr('memory-recalled', { date: new Date(row.recalled).toLocaleString() })}</span>}
@@ -157,7 +152,7 @@ export function MemoryHistoryTab({ host, workspacePath, workspacePaths, readOnly
 					{row.excluded ? tr('restore') : tr('memory-exclude')}
 				</Button>
 				<Button size="sm" variant="danger" disabled={busy} onClick={() => void change(row, 'delete')}>
-					{tr('memory-delete')}
+					{tr('memory-permanent-exclude')}
 				</Button>
 			</>}
 		</div>
@@ -210,7 +205,7 @@ export function MemoryHistoryTab({ host, workspacePath, workspacePaths, readOnly
 					{expanded && group.rows.length > rows && <Button size="sm" onClick={() => setRows(rows + 24)}>{tr('source-more')}</Button>}
 				</section>;
 			})}
-			{loading ? <p role="status"><Spinner /> {tr('source-indexing')}</p> : !groups.length && <EmptyState>{tr('memory-none')}</EmptyState>}
+			{loading ? <p role="status"><Spinner /> {tr('loading')}</p> : !groups.length && <EmptyState>{tr('memory-none')}</EmptyState>}
 			{more && !loading && <Button onClick={() => setLimit(limit + 12)}>{tr('source-more')}</Button>}
 		</DialogBody>
 	</>;

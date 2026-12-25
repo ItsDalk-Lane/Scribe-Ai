@@ -1,0 +1,158 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/interaction/tests/memoryV2Transfer.test.tsx src/orchestration/memoryV2/tests/s6Review.test.ts
+✔ M21 导出前重核当前范围、版本和来源，文件内容按纯文本展示，跳过已停用的记录 (30.724291ms)
+✖ S6-FIX2 导出两次核对失效来源、依赖、当前时间和并发屏蔽 (24.810541ms)
+✔ S6 M01 个人对话与只读管理视图均不能控制其他工作区的任务 (19.743875ms)
+✔ S6 M06 常驻预览确认之后并发变更 body (16.45575ms)
+✔ S6 M06 常驻预览确认之后并发变更 order (10.786334ms)
+✔ S6 M06 常驻预览确认之后并发变更 settings (10.190917ms)
+✔ S6 M07 事件日期参与预算并且不会用有效期冒充日期 (16.052125ms)
+✔ S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同 (15.395458ms)
+✔ S6 M07 一次失败后重发成功与取消、未确认严格分开，重开后无错误原文 (20.000666ms)
+✔ S6 M01 保存重开保持旧值边界 {"budgetTokens":500} (6.493167ms)
+✔ S6 M01 保存重开保持旧值边界 {"budgetTokens":-5,"experienceBudgetTokens":55,"limit":7} (1.492833ms)
+✔ S6 M01 保存重开保持旧值边界 {} (0.139292ms)
+✔ S6 M06 仅带条目版本的常驻确认也不能覆盖后续编辑 (10.299917ms)
+✖ S6-FIX2 常驻有效期两侧及端点 新建 -1 (6.829292ms)
+✔ S6-FIX2 常驻有效期两侧及端点 新建 0 (11.1285ms)
+✔ S6-FIX2 常驻有效期两侧及端点 新建 1 (10.045375ms)
+✖ S6-FIX2 常驻有效期两侧及端点 新建 2 (5.760334ms)
+✖ S6-FIX2 常驻有效期两侧及端点 编辑 -1 (6.979208ms)
+✔ S6-FIX2 常驻有效期两侧及端点 编辑 0 (11.143417ms)
+✔ S6-FIX2 常驻有效期两侧及端点 编辑 1 (10.522333ms)
+✖ S6-FIX2 常驻有效期两侧及端点 编辑 2 (6.655792ms)
+✖ S6-FIX2 已确认后另一个常驻改变 text (10.805958ms)
+✖ S6-FIX2 已确认后另一个常驻改变 source (10.945125ms)
+✖ S6-FIX2 已确认后另一个常驻改变 expiry (9.356125ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 16
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 309.002291
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/interaction/tests/memoryV2Transfer.test.cjs:119294:36
+✖ S6-FIX2 导出两次核对失效来源、依赖、当前时间和并发屏蔽 (24.810541ms)
+  Error [MemoryV2Error]
+      at checkedSnapshot (<tmp>/scribe-memv2-s3-tests-iLcsPO/interaction/tests/memoryV2Transfer.test.cjs:27135:72)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/interaction/tests/memoryV2Transfer.test.cjs:119312:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'conflict',
+    details: undefined
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70713:37
+✖ S6-FIX2 常驻有效期两侧及端点 新建 -1 (6.829292ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70725:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70713:37
+✖ S6-FIX2 常驻有效期两侧及端点 新建 2 (5.760334ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70725:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70713:37
+✖ S6-FIX2 常驻有效期两侧及端点 编辑 -1 (6.979208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70725:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70713:37
+✖ S6-FIX2 常驻有效期两侧及端点 编辑 2 (6.655792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70725:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70744:86
+✖ S6-FIX2 已确认后另一个常驻改变 text (10.805958ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70758:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'conflict' },
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70744:86
+✖ S6-FIX2 已确认后另一个常驻改变 source (10.945125ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70758:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'conflict' },
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70744:86
+✖ S6-FIX2 已确认后另一个常驻改变 expiry (9.356125ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-iLcsPO/orchestration/memoryV2/tests/s6Review.test.cjs:70758:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: { code: 'conflict' },
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+exit 1

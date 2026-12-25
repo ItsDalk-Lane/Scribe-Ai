@@ -1,0 +1,2 @@
+{"topic":"blue-note","summary":"虚构旧主题摘要：蓝色便签","updatedAt":"2026-01-02T03:04:05.000Z","workspace":"/虚构库/工作区/Alpha"}
+虚构旧主题正文：蓝色便签按日期归档。

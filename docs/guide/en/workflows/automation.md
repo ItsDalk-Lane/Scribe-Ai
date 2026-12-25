@@ -4,7 +4,7 @@
 
 Open **Automation** from the Scribe Ai ribbon menu. Tasks are scheduled while the local Obsidian app and plugin are active. Consider sleep, app closure, and plugin disablement when choosing a schedule.
 
-> These steps are written for the 1.2.4 guide. If Automation is missing from the ribbon menu, check your installed version under **Settings → Scribe Ai → Advanced**.
+> If Automation is missing from the ribbon menu, check your installed version under **Settings → Scribe Ai → Advanced**.
 
 ## Choose a trigger
 
@@ -72,7 +72,13 @@ For file events, rewrite and Agent task prompts can use `{{filePath}}`, `{{fileN
 
 **Agent turn ended** accepts command and Agent task actions for interactive Agent chats. An Agent task can use the turn outcome, number of merged turns, tool call count, session title, user message, and trigger. The editor lists the available variables.
 
+### Check the original and draft
+
+Before replacing a note, Scribe saves the original and reads it back to verify the copy. A failed check stops the write. Scribe saves a draft for review when the new body is shorter than 60% of the original after excluding properties and whitespace, or when the original properties disappear or become unreadable. Open the folder from the run history to find the original path in `source.json`, the original in `original.md` and any draft in `draft.md`. Save the current note before copying the original back to its recorded path.
+
 ### Limit how often a hook runs
+
+File-triggered Agent tasks default to 12 starts per hour. Existing explicit limits still apply. Use 0 to remove the hourly limit. A rule skips output files marked with its own ID. Other matching rules can still process them.
 
 By default, a hook waits for five seconds of quiet and applies a 30-second cooldown from each start on the same file. In advanced options, adjust these timings and set an hourly limit. A hook pauses after three consecutive failures or when triggered again after five starts in one minute. Check the history and the scope, then use **Reset and enable** to resume. Existing summary rules retain their folder, model, instructions, enabled state, and triggers for files created, modified, or moved into the folder.
 

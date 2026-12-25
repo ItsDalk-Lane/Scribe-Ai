@@ -68,11 +68,15 @@ const searchActions = new Map<ConversationToolName, RegExp>([
 ]);
 
 export function conversationSearch(query: string): ReadonlySet<string> | undefined {
+	const hasConversationWord = /对话|会话|聊天|\b(?:conversation|session|chat|thread)s?\b/u.test(query);
+	const backgroundTask = /后台(?:任务|对话|聊天|会话)|(?:创建|新建|启动).{0,10}(?:后台(?:任务|对话|聊天|会话)|可审核目标)/u.test(query);
+	if (!hasConversationWord && !backgroundTask) return undefined;
 	const actions = query.replace(/对话|会话|聊天|\b(?:conversation|session|chat|thread)s?\b/gu, ' ').trim();
-	if (actions === query) return undefined;
+	if (backgroundTask && /(?:创建|新建|启动|开启|create|start)/iu.test(query)) return conversationToolNames;
 	if (!actions || /^(?:管理|management)$/u.test(actions)) return conversationToolNames;
 	const matching = new Set([...searchActions].filter(([, pattern]) => pattern.test(actions)).map(([name]) => name));
-	return matching.size ? matching : undefined;
+	if (matching.size) return matching;
+	return hasConversationWord ? conversationToolNames : undefined;
 }
 
 // 老会话中保存的单条删除有自己的回执格式，不能在准备前改写成批量删除。

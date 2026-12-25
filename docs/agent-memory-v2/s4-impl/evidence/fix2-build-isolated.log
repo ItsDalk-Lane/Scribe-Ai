@@ -1,0 +1,4 @@
+命令: node scripts/memory-v2-s4/build-isolated.mjs
+退出码: 0
+
+isolated-build-ok bytes=10996839 outputs=1

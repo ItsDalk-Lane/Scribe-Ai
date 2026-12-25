@@ -335,6 +335,9 @@ export function programmaticReadTools(find: ToolRegistry['find'], executor: () =
 						&& !(name === obsidianSearchToolName && ctx.task.request.workspace?.mode === 'directory'));
 				};
 				const available: string[] = scopedProgramTools.filter(permitted);
+				// run_code 是已声明的复合只读入口；其沙箱仅暴露经当前权限与可见性过滤的本地读取能力，
+				// 不沿用外层模型的工具声明窗口，否则内置批量计算会因只声明 run_code 而失败。
+				local.toolAllowList = new Set([...scopedProgramTools, 'ListConversations', 'TaskList'].filter(permitted));
 				const scan: SearchBatch = {};
 				if (available.includes('Glob') && available.includes('Read') && ctx.callOrigin !== 'internal') available.push('TextFiles', 'ReadData');
 				if (permitted('ListConversations')) available.push('ConversationPages');

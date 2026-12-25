@@ -88,7 +88,7 @@ async function prepareRead(args: ReadInput, ctx: ToolContext, localReadOnly = fa
 	if (!Number.isSafeInteger(offset)) throw new Error(fileFieldError('offset'));
 	if (limit !== undefined && !Number.isSafeInteger(limit)) throw new Error(fileFieldError('limit'));
 	if (args.annotations_only) {
-		if (!ctx.readNoteAnnotations || !/\.md$/iu.test(file)) throw new Error('No readable note annotations for this task.');
+		if (!ctx.readNoteAnnotations) throw new Error('No readable note annotations for this task.');
 		const target = await resolveToolPath(ctx, file, 'read');
 		return { async run() {
 			const current = await recheckToolPath(ctx, target, 'read');

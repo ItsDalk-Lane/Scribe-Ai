@@ -1,0 +1,990 @@
+✖ S5-FIX4-B 手工规则和跨会话召回 无对象相同 (83.752708ms)
+✖ S5-FIX4-B 手工规则和跨会话召回 无对象相反 (60.452417ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 周报相同 (47.687583ms)
+✔ S5-FIX4-B 手工规则和跨会话召回 周报相反 (64.928417ms)
+✔ S5-FIX4-B 无关手写规则不阻止独立偏好 (58.274791ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 今天 (48.942125ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 版次 (40.96425ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 仅限一次 (26.990208ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 询问 (37.525ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 假设 (58.013083ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 翻译 (78.998792ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 第三方 (68.032584ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 摘录 (78.645958ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 无依据行动 (76.56725ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 无依据条件 (32.353625ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 无依据对象 (32.995916ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 条件截短 (28.40375ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 经历复用结果 (38.6425ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经历无结果 (26.972958ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 长期偏好 (34.773417ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 用户自述 (39.58025ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 实际工具 (29.152042ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 工具经验 (34.000958ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验正确条件 (33.249875ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 经验等回执错误条件 (31.956834ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 事实遗漏否定 (31.861333ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 自述变更动作 (28.894417ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 推测长期 (22.768542ms)
+✖ S5-FIX4-C 真实提交及另一会话授权召回 未说明长期 (36.525042ms)
+✔ S5-FIX4-C 真实提交及另一会话授权召回 经验虚构条件 (20.748417ms)
+✖ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 summary (33.497875ms)
+✖ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 topic (32.9735ms)
+✖ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 duplicate (32.158792ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 method (105.264584ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 pattern (66.455291ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 condition (75.818916ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 wrong-result (73.111084ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 unrelated (71.361584ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 different (66.808458ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 outside (80.745291ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 skill (113.541959ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid (100.6895ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid-pattern (93.637166ms)
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 duplicate (53.304667ms)
+✖ S5-FIX4-D 递增时钟下同一版本集只生成一份有效建议 (132.963125ms)
+✖ S5-FIX4-D 基础集合新增成员 dream dispatch (55.370792ms)
+✖ S5-FIX4-D 基础集合新增成员 dream commit (60.865875ms)
+✖ S5-FIX4-D 基础集合新增成员 wiki dispatch (56.357459ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki commit (48.886416ms)
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 auto (39.536084ms)
+ℹ {"first":"stale","error":"source-unreadable","sent":0}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 history (24.197166ms)
+ℹ {"first":"stale","error":"source-unreadable","sent":0}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 confirm-again (23.32625ms)
+ℹ {"first":"stale","error":"source-unreadable","sent":0}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 pre-dispatch (31.632333ms)
+ℹ {"first":"failed","error":"denied","sent":0}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 received (28.6745ms)
+ℹ {"first":"stale","error":"source-changed","sent":1}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 restart (27.479125ms)
+ℹ {"first":"stale","error":"source-changed","sent":1}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 replaced (40.533375ms)
+ℹ {"first":"stale","error":"source-changed","sent":1}
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 denied (33.287166ms)
+ℹ {"first":"stale","error":"source-changed","sent":1}
+✔ S5-FIX4-A 正式提取、短暂不可读与恢复 deleted (38.096167ms)
+ℹ {"first":"stale","error":"source-changed","sent":0}
+✔ S5-FIX4-A 正式提取、短暂不可读与恢复 normal (49.435042ms)
+ℹ {"first":"success","sent":1}
+✖ S5-FIX4-A 裁决已返回后读失败，重核相同版本不重发裁决 (97.518459ms)
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 continuous (1877.317375ms)
+ℹ {"mode":"continuous","idle":300,"idleTimers":3,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✖ S5-FIX4-D 真实协议、自动调度和生产计量 staggered (1712.580584ms)
+ℹ {"mode":"staggered","idle":300,"idleTimers":4,"stages":["dream","dream","extract","extract","reconcile","wiki","wiki"],"bytes":[2226,2217,2335,2603,1876,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":7,"month":7},"records":2}
+✖ S5-FIX4-D 真实协议、自动调度和生产计量 default-staggered (8526.188167ms)
+ℹ {"mode":"default-staggered","idle":2000,"idleTimers":0,"stages":["dream","dream","extract","extract","reconcile","wiki","wiki"],"bytes":[2226,2217,2335,2603,1876,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":7,"month":7},"records":2}
+ℹ tests 63
+ℹ suites 0
+ℹ pass 20
+ℹ fail 43
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12361.199083
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47831:37
+✖ S5-FIX4-B 手工规则和跨会话召回 无对象相同 (83.752708ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        'active',
+  +     'active'
+      ],
+      [
+        [
+  +       false,
+  +       1
+  +     ],
+  +     [
+          true,
+          1
+        ]
+      ]
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47846:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 'active', 'active' ], [ [Array], [Array] ] ],
+    expected: [ [ 'active' ], [ [Array] ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47831:37
+✖ S5-FIX4-B 手工规则和跨会话召回 无对象相反 (60.452417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        'active',
+  +     'active'
+  -     'conflict'
+      ],
+      [
+        [
+  +       false,
+  +       1
+  +     ],
+  +     [
+          true,
+          1
+        ]
+      ]
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47846:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 'active', 'active' ], [ [Array], [Array] ] ],
+    expected: [ [ 'active', 'conflict' ], [ [Array] ] ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 今天 (48.942125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 版次 (40.96425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 仅限一次 (26.990208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47897:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 询问 (37.525ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 假设 (58.013083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 翻译 (78.998792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 第三方 (68.032584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 摘录 (78.645958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 无依据行动 (76.56725ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 无依据条件 (32.353625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+      0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 0 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 无依据对象 (32.995916ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 经历复用结果 (38.6425ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 工具经验 (34.000958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0
+  -   1,
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0 ],
+    expected: [ 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 经验等回执错误条件 (31.956834ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+      0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 0 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 自述变更动作 (28.894417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47889:96
+✖ S5-FIX4-C 真实提交及另一会话授权召回 未说明长期 (36.525042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47900:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47903:90
+✖ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 summary (33.497875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   false,
+      true
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47908:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ false, true ],
+    expected: [ true ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47903:90
+✖ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 topic (32.9735ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   false,
+      true
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47908:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ false, true ],
+    expected: [ true ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47903:90
+✖ S5-FIX4-B 保护仅有正文、主题或无条件的手写规则 duplicate (32.158792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   false,
+      true
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Admission.test.cjs:47908:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ false, true ],
+    expected: [ true ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 method (105.264584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 pattern (66.455291ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 condition (75.818916ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 wrong-result (73.111084ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 unrelated (71.361584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 different (66.808458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47840:37
+✖ S5-FIX4-E 独立任务调用、回执与整理建议 duplicate (53.304667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47866:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47873:35
+✖ S5-FIX4-D 递增时钟下同一版本集只生成一份有效建议 (132.963125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   2,
+  +   7,
+  +   2,
+  +   2
+  -   1,
+  -   5,
+  -   1,
+  -   1
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47886:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 2, 7, 2, 2 ],
+    expected: [ 1, 5, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47889:37
+✖ S5-FIX4-D 基础集合新增成员 dream dispatch (55.370792ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1
+  -   0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47914:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47889:37
+✖ S5-FIX4-D 基础集合新增成员 dream commit (60.865875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      1,
+  +   1
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47914:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1 ],
+    expected: [ 1, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47889:37
+✖ S5-FIX4-D 基础集合新增成员 wiki dispatch (56.357459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+      0,
+  -   0
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Maintenance.test.cjs:47914:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 0 ],
+    expected: [ 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 auto (39.536084ms)
+  AssertionError [ERR_ASSERTION]: 应保留重新核验机会
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47906:34)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 history (24.197166ms)
+  AssertionError [ERR_ASSERTION]: 应保留重新核验机会
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47906:34)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 confirm-again (23.32625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47905:59)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 pre-dispatch (31.632333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'denied'
+  - 'source-unreadable'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47907:29)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'denied',
+    expected: 'source-unreadable',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 received (28.6745ms)
+  AssertionError [ERR_ASSERTION]: 应保留重新核验机会
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47906:34)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 restart (27.479125ms)
+  AssertionError [ERR_ASSERTION]: 应保留重新核验机会
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47906:34)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 replaced (40.533375ms)
+  AssertionError [ERR_ASSERTION]: 应保留重新核验机会
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47906:34)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47850:37
+✖ S5-FIX4-A 正式提取、短暂不可读与恢复 denied (33.287166ms)
+  AssertionError [ERR_ASSERTION]: 应保留重新核验机会
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47906:34)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47925:35
+✖ S5-FIX4-A 裁决已返回后读失败，重核相同版本不重发裁决 (97.518459ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      1,
+      3,
+  +   1
+  -   2
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Recovery.test.cjs:47939:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 3, 1 ],
+    expected: [ 1, 3, 2 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Wiring.test.cjs:363313:106
+✖ S5-FIX4-D 真实协议、自动调度和生产计量 staggered (1712.580584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   7,
+      5,
+  +   7,
+  +   7,
+  +   7,
+  -   5,
+  -   5,
+  -   5,
+  -   5,
+      2
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Wiring.test.cjs:363362:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 7, 5, 7, 7, 7, 2 ],
+    expected: [ 5, 5, 5, 5, 5, 2 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Wiring.test.cjs:363313:106
+✖ S5-FIX4-D 真实协议、自动调度和生产计量 default-staggered (8526.188167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   7,
+      5,
+  +   7,
+  +   7,
+  +   7,
+  -   5,
+  -   5,
+  -   5,
+  -   5,
+      2
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-ZEqCbd/orchestration/memoryV2/tests/s5Fix4Wiring.test.cjs:363362:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 7, 5, 7, 7, 7, 2 ],
+    expected: [ 5, 5, 5, 5, 5, 2 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

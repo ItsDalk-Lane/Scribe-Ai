@@ -15,11 +15,18 @@ export function UsageMetrics({ summary, metric, onMetric }: { summary: UsageSumm
 	const hover = useUsageHover();
 	const peakAt = summary.peakDay ? localTime(summary.peakDay, '00:00') : undefined;
 	const hasNonConversation = summary.bySource.completion > 0 || summary.bySource.quickAction > 0 || summary.bySource.knowledge > 0
-		|| summary.bySource.memoryRetro > 0;
+		|| summary.bySource.memoryRetro > 0 || summary.bySource.memoryDeep > 0 || summary.bySource.memoryExtract > 0
+		|| summary.bySource.memoryReconcile > 0 || summary.bySource.memoryConsolidate > 0 || summary.bySource.memoryWiki > 0 || (summary.bySource.cacheWarming ?? 0) > 0;
 	const sourceRows = hasNonConversation ? [
 		...(summary.bySource.conversation > 0 ? [{ label: text.sourceConversation, value: exactNumber(summary.bySource.conversation) }] : []),
 		...(summary.bySource.knowledge > 0 ? [{ label: text.sourceKnowledge, value: exactNumber(summary.bySource.knowledge) }] : []),
 		...(summary.bySource.memoryRetro > 0 ? [{ label: text.sourceMemoryRetro, value: exactNumber(summary.bySource.memoryRetro) }] : []),
+		...(summary.bySource.memoryDeep > 0 ? [{ label: text.sourceMemoryDeep, value: exactNumber(summary.bySource.memoryDeep) }] : []),
+		...(summary.bySource.memoryExtract > 0 ? [{ label: text.sourceMemoryExtract, value: exactNumber(summary.bySource.memoryExtract) }] : []),
+		...(summary.bySource.memoryReconcile > 0 ? [{ label: text.sourceMemoryReconcile, value: exactNumber(summary.bySource.memoryReconcile) }] : []),
+		...(summary.bySource.memoryConsolidate > 0 ? [{ label: text.sourceMemoryConsolidate, value: exactNumber(summary.bySource.memoryConsolidate) }] : []),
+		...(summary.bySource.cacheWarming ? [{ label: text.sourceCacheWarming, value: exactNumber(summary.bySource.cacheWarming) }] : []),
+		...(summary.bySource.memoryWiki > 0 ? [{ label: text.sourceMemoryWiki, value: exactNumber(summary.bySource.memoryWiki) }] : []),
 		...(summary.bySource.quickAction > 0 ? [{ label: text.sourceQuickAction, value: exactNumber(summary.bySource.quickAction) }] : []),
 		...(summary.bySource.completion > 0 ? [{ label: text.sourceCompletion, value: exactNumber(summary.bySource.completion) }] : []),
 	] : [];

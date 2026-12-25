@@ -1,0 +1,59 @@
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 未经授权不得转发附件 (578.320417ms)
+ℹ {"case":"未经授权不得转发附件","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"周报可以外发，未经授权不得转发附件。"},"detail":{"status":"ok","text":"周报可以外发，未经授权不得转发附件。"},"approved":1,"sent":"周报可以外发，未经授权不得转发附件。","evidenceCount":0,"deep":{"status":"ok","text":"周报可以外发，未经授权不得转发附件。","fact":"周报可以外发，未经授权不得转发附件。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 内部草稿不得外发 (528.025792ms)
+ℹ {"case":"内部草稿不得外发","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"周报可以外发。例外是内部草稿不得外发。"},"detail":{"status":"ok","text":"周报可以外发。例外是内部草稿不得外发。"},"approved":1,"sent":"周报可以外发。例外是内部草稿不得外发。","evidenceCount":0,"deep":{"status":"ok","text":"周报可以外发。例外是内部草稿不得外发。","fact":"周报可以外发。例外是内部草稿不得外发。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 同义否定对照 (534.251458ms)
+ℹ {"case":"同义否定对照","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"周报可以外发，未经授权不转发附件。"},"detail":{"status":"ok","text":"周报可以外发，未经授权不转发附件。"},"approved":1,"sent":"周报可以外发，未经授权不转发附件。","evidenceCount":0,"deep":{"status":"ok","text":"周报可以外发，未经授权不转发附件。","fact":"周报可以外发，未经授权不转发附件。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 普通规则对照 (524.475042ms)
+ℹ {"case":"普通规则对照","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"周报先列风险，再列进展。"},"detail":{"status":"ok","text":"周报先列风险，再列进展。"},"approved":1,"sent":"周报先列风险，再列进展。","evidenceCount":0,"deep":{"status":"ok","text":"周报先列风险，再列进展。","fact":"周报先列风险，再列进展。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件后置宾语 (557.5205ms)
+ℹ {"case":"条件后置宾语","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"合同可以流转，未签字前禁止转交报价清单。"},"detail":{"status":"ok","text":"合同可以流转，未签字前禁止转交报价清单。"},"approved":1,"sent":"合同可以流转，未签字前禁止转交报价清单。","evidenceCount":0,"deep":{"status":"ok","text":"合同可以流转，未签字前禁止转交报价清单。","fact":"合同可以流转，未签字前禁止转交报价清单。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 例外前置宾语 (559.369667ms)
+ℹ {"case":"例外前置宾语","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"简报允许公开。例外是未定稿的预算表禁止上传。"},"detail":{"status":"ok","text":"简报允许公开。例外是未定稿的预算表禁止上传。"},"approved":1,"sent":"简报允许公开。例外是未定稿的预算表禁止上传。","evidenceCount":0,"deep":{"status":"ok","text":"简报允许公开。例外是未定稿的预算表禁止上传。","fact":"简报允许公开。例外是未定稿的预算表禁止上传。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 前置对象对照 (523.216959ms)
+ℹ {"case":"前置对象对照","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"纪要允许发布，未签署的委托书禁止转交。"},"detail":{"status":"ok","text":"纪要允许发布，未签署的委托书禁止转交。"},"approved":1,"sent":"纪要允许发布，未签署的委托书禁止转交。","evidenceCount":0,"deep":{"status":"ok","text":"纪要允许发布，未签署的委托书禁止转交。","fact":"纪要允许发布，未签署的委托书禁止转交。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件包含处置式 (530.3345ms)
+ℹ {"case":"条件包含处置式","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"核验规范要求审批，未获同意不得将客户清单转交供应商。"},"detail":{"status":"ok","text":"核验规范要求审批，未获同意不得将客户清单转交供应商。"},"approved":1,"sent":"核验规范要求审批，未获同意不得将客户清单转交供应商。","evidenceCount":0,"deep":{"status":"ok","text":"核验规范要求审批，未获同意不得将客户清单转交供应商。","fact":"核验规范要求审批，未获同意不得将客户清单转交供应商。"}}
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 两个业务对象 (544.57325ms)
+ℹ {"case":"两个业务对象","write":"applied","version":1,"state":"active","fast":{"status":"ok","text":"通报允许公开，未经复核不得发送明细表，内部评语不得转发。"},"detail":{"status":"ok","text":"通报允许公开，未经复核不得发送明细表，内部评语不得转发。"},"approved":1,"sent":"通报允许公开，未经复核不得发送明细表，内部评语不得转发。","evidenceCount":0,"deep":{"status":"ok","text":"通报允许公开，未经复核不得发送明细表，内部评语不得转发。","fact":"通报允许公开，未经复核不得发送明细表，内部评语不得转发。"}}
+✔ S4-FIX6-B：保密对象仍被排除 · 当前材料 (371.579291ms)
+ℹ {"case":"当前材料","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 否定词内的允许不能自动赋权 (381.759834ms)
+ℹ {"case":"否定词内的允许不能自动赋权","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 明确标注本份文稿 (384.829ms)
+ℹ {"case":"明确标注本份文稿","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 含另一许可的未指名记录 (378.08475ms)
+ℹ {"case":"含另一许可的未指名记录","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 其他用途许可不放宽前面的要求 (388.84075ms)
+ℹ {"case":"其他用途许可不放宽前面的要求","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 对象省略 (381.512083ms)
+ℹ {"case":"对象省略","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 条件下的当前对象 (354.760917ms)
+ℹ {"case":"条件下的当前对象","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 附件上的指示词 (371.361875ms)
+ℹ {"case":"附件上的指示词","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 业务限制在前 (376.572834ms)
+ℹ {"case":"业务限制在前","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 业务限制在后 (384.949542ms)
+ℹ {"case":"业务限制在后","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 不明确的接收方 (382.730125ms)
+ℹ {"case":"不明确的接收方","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 宾语是当前材料 (375.687125ms)
+ℹ {"case":"宾语是当前材料","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 转交限制没有业务对象 (373.339708ms)
+ℹ {"case":"转交限制没有业务对象","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 同句存在其他限制 (380.143625ms)
+ℹ {"case":"同句存在其他限制","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 另一字段的要求 (393.069125ms)
+ℹ {"case":"另一字段的要求","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-B：保密对象仍被排除 · 并列范围 (391.5755ms)
+ℹ {"case":"并列范围","fast":"empty","detail":"unavailable","deep":"empty","sent":0}
+✔ S4-FIX6-C：深度请求原话与问题中的保密指令优先于获准的业务规则 (594.152ms)
+ℹ tests 26
+ℹ suites 0
+ℹ pass 26
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 11705.239958

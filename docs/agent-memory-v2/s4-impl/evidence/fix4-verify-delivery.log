@@ -1,0 +1,8 @@
+mapping: 24 acceptance rows, 8 fix groups, 5 columns, no duplicate keys
+full test comparison: identical 2692 named test occurrences including skips and cancellation
+retest5 22 unique S4-FIX4 tests passed
+merged-final 22 unique S4-FIX4 tests passed
+npm-test 22 unique S4-FIX4 tests passed
+full-c3 22 unique S4-FIX4 tests passed
+evidence: each previous run has a log, an exit code and an indexed command
+test-only predeclaration path absent

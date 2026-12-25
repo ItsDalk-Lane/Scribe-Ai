@@ -16,6 +16,7 @@ import { assistantMessageId } from '../../runtime/runState';
 import { isThinkingLevel } from '../settings/thinking';
 import { createSubagentRecordIndex } from './subagentRecords';
 import { validNoteChange } from '../../tools/support/noteChange';
+import { changesForMessages, validFileDiff } from '../../fileDiff';
 import { validCommandScope } from '../../tools/support/commandApproval';
 import { toolCompletionIssues, toolImpacts } from '../../types';
 import { validWorkspace } from '../workspace';
@@ -212,7 +213,8 @@ function message(value: unknown): boolean {
 		&& (value.progressUpdate === undefined || (value.role === 'assistant' && value.progressUpdate === true && !value.local && !value.incomplete))
 		&& (value.segmentSummary === undefined || (value.role === 'assistant' && text(value.segmentSummary) && Boolean(value.segmentSummary.trim())
 			&& Array.from(value.segmentSummary).length <= 20 && !/[<>]/u.test(value.segmentSummary) && !value.local && !value.incomplete))
-		&& (value.rawAssistant === undefined || (value.role === 'assistant' && rawAssistant(value.rawAssistant)));
+		&& (value.rawAssistant === undefined || (value.role === 'assistant' && rawAssistant(value.rawAssistant)))
+		&& (value.signedMemoryBatch === undefined || (value.role === 'assistant' && value.signedMemoryBatch === true));
 }
 
 function validConversationSource(value: unknown): boolean {
@@ -256,6 +258,7 @@ function request(value: unknown): value is TaskRequest {
 			&& value.inheritedSkills.every((skill: unknown) => record(skill) && text(skill.name) && text(skill.id))))
 		&& value.refs.every((ref: unknown) => record(ref) && text(ref.path)
 			&& (ref.kind === undefined || ref.kind === 'file' || ref.kind === 'folder')
+			&& (ref.editorText === undefined || ref.editorText === true)
 			&& (ref.addedExternal === undefined || ref.addedExternal === true)
 			&& (ref.pastedImage === undefined || (ref.pastedImage === true && isCachedImagePath(ref.path)))
 			&& (ref.lines === undefined || (Array.isArray(ref.lines) && ref.lines.length === 2 && ref.lines.every(count))))
@@ -478,6 +481,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (value.workspace === undefined || validWorkspace(value.workspace))
 				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
 				&& (receipt.change === undefined || validNoteChange(receipt.change))
+				&& (receipt.diff === undefined || validFileDiff(receipt.diff))
 				&& (receipt.backup === undefined || (text(receipt.backup) && isFileBackupPath(receipt.backup)));
 		}
 		case 'side-usage':
@@ -510,6 +514,9 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 				&& (receipt.callId === undefined || identifier(receipt.callId))
 				&& (receipt.operation === 'created' || receipt.operation === 'modified' || receipt.operation === 'deleted')
 				&& (receipt.change === undefined || validNoteChange(receipt.change))
+				&& (receipt.diff === undefined || validFileDiff(receipt.diff))
+				&& (receipt.absolutePath === undefined || text(receipt.absolutePath))
+				&& (receipt.messageId === undefined || identifier(receipt.messageId))
 				&& (receipt.omittedReason === undefined || text(receipt.omittedReason))
 				&& (receipt.tool === undefined || text(receipt.tool))
 				&& (receipt.bytes === undefined || (record(receipt.bytes)
@@ -689,6 +696,7 @@ export function isMainEntry(value: unknown): value is MainConversationEntry {
 			return terminalStates.has(value.status) && count(value.turn)
 				&& (value.finishedAt === undefined || count(value.finishedAt))
 				&& (value.resumed === undefined || typeof value.resumed === 'boolean')
+				&& (value.deliveryUnconfirmed === undefined || value.deliveryUnconfirmed === true)
 				&& (value.error === undefined || text(value.error)) && (value.partial === undefined || text(value.partial));
 		default:
 			return false;
@@ -952,6 +960,7 @@ function cutRunMessages(run: SavedRun, messageId: string) {
 	const at = state.messages.findIndex(({ id }) => id === messageId);
 	if (at < 0) throw new ConversationRecordError('找不到要改写的消息。');
 	state.messages.length = at;
+	if (run.fileChanges) run.fileChanges = changesForMessages(run.fileChanges, state.messages);
 	// 未完成的工具请求以截断后最后一条完整回复为准。
 	let last: Message | undefined;
 	for (const message of state.messages) if (message.role === 'assistant' && !message.incomplete && !message.local) last = message;
@@ -1113,7 +1122,14 @@ export function createConversationReplay(id: string) {
 		if (isQueueEntry(item) || item.type === 'chat-tasks' || item.type === 'delivery') return;
 		if (item.type === 'approval' && item.sideChatId) return;
 		if (item.type === 'request' && item.snapshot.media) return;
-		if ((item.type === 'request' || item.type === 'file-change' || item.type === 'file-summary' || item.type === 'rollback')
+		if (item.type === 'file-change') {
+			// 后台命令可以在本轮结束之后提交变更。只归入原任务，不改变其运行状态。
+			const owner = runs.get(item.taskId);
+			if (!owner) throw new Error('对话中的任务记录顺序无效。');
+			(owner.fileChanges ??= []).push(item.receipt);
+			return;
+		}
+		if ((item.type === 'request' || item.type === 'file-summary' || item.type === 'rollback')
 			&& finished.has(item.taskId)) return;
 		if (item.type === 'start') {
 			const { task, model } = item;
@@ -1188,7 +1204,6 @@ export function createConversationReplay(id: string) {
 			case 'failure':
 			case 'stream':
 			case 'boundary':
-			case 'file-change':
 			case 'file-summary':
 			case 'rollback':
 				// 请求快照与失败事实只作审计，不改变恢复出来的对话状态。
@@ -1278,6 +1293,7 @@ export function createConversationReplay(id: string) {
 				state.error = item.error;
 				if (item.finishedAt !== undefined) state.finishedAt = item.finishedAt;
 				if (item.resumed) state.resumed = true;
+				if (item.deliveryUnconfirmed) state.deliveryUnconfirmed = true;
 				run.partial = item.partial;
 				run.finalized = true;
 				finished.add(item.taskId);

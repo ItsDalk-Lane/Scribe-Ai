@@ -1,0 +1,36 @@
+✖ S5-FIX4-C 分清经历、意向和条件范围 verified (57.9365ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 user (32.101542ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 deferred (24.646708ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 suggested (21.882375ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 unproven-time (25.359ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 quoted-action (22.145041ms)
+✔ S5-FIX4-C 分清经历、意向和条件范围 separate-instruction (22.127166ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 273.116958
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-hhKbao/orchestration/memoryV2/tests/s5Fix4Evidence.test.cjs:48109:37
+✖ S5-FIX4-C 分清经历、意向和条件范围 verified (57.9365ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'unverified'
+  - 'verified'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-hhKbao/orchestration/memoryV2/tests/s5Fix4Evidence.test.cjs:48135:41)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'unverified',
+    expected: 'verified',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,312 @@
+✖ S5-FIX5-C 自述边界 明确日期与谓语分开 (52.340167ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 引文替换日期 (24.887625ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-C 自述边界 否定与完成不是同一事项 (22.748083ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 同一动作出现两次相互矛盾 (24.107083ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 条件中的完成 (23.091458ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-C 自述边界 真实申请 (23.448542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-C 自述边界 需求是对象 (21.115958ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-C 自述边界 未来时间和真日期分开 (32.146834ms)
+ℹ {"active":1,"recall":1,"verified":"unverified","date":"2024-02-29","status":"success"}
+✔ S5-FIX5-C 自述边界 命令有明确日期 (23.597708ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-E 工具边界 完整调用与数字结果 (25.034ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 数字仅共享后缀 (21.18275ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-E 工具边界 一个回执中有执行通过和未开始 (21.061583ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 检查完成和业务待办不共享状态 (22.573542ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-E 工具边界 未完成在前的另一件事 (21.789875ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-E 工具边界 未完成及真实检查 (21.9345ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-E 工具边界 真实检查后附未完成 (21.528083ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 状态有否定后缀 (22.126042ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执引用另一个命令 (21.0055ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执有未执行步骤 (24.293084ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✔ S5-FIX5-E 工具边界 回执文本里的步骤不等于本次操作 (20.743583ms)
+ℹ {"active":0,"recall":0,"date":null,"status":"failed"}
+✖ S5-FIX5-E 工具边界 仅通用条件与不相干动作相同 (28.591375ms)
+ℹ {"active":1,"recall":1,"verified":"verified","date":"2026-06-03","status":"success"}
+ℹ tests 21
+ℹ suites 0
+ℹ pass 11
+ℹ fail 10
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 589.4165
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48428:111
+✖ S5-FIX5-C 自述边界 明确日期与谓语分开 (52.340167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48430:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48428:111
+✖ S5-FIX5-C 自述边界 否定与完成不是同一事项 (22.748083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48430:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48428:111
+✖ S5-FIX5-C 自述边界 真实申请 (23.448542ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48430:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48428:111
+✖ S5-FIX5-C 自述边界 需求是对象 (21.115958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48430:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48464:107
+✖ S5-FIX5-E 工具边界 完整调用与数字结果 (25.034ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48465:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48464:107
+✖ S5-FIX5-E 工具边界 一个回执中有执行通过和未开始 (21.061583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48465:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48464:107
+✖ S5-FIX5-E 工具边界 未完成在前的另一件事 (21.789875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48465:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48464:107
+✖ S5-FIX5-E 工具边界 未完成及真实检查 (21.9345ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48465:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48464:107
+✖ S5-FIX5-E 工具边界 真实检查后附未完成 (21.528083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   0,
+  +   0,
+  +   0
+  -   1,
+  -   1,
+  -   1
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48465:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 0, 0, 0 ],
+    expected: [ 1, 1, 1 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48464:107
+✖ S5-FIX5-E 工具边界 仅通用条件与不相干动作相同 (28.591375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   1,
+  +   1,
+  +   1
+  -   0,
+  -   0,
+  -   0
+    ]
+  
+      at checkRecall (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48403:25)
+      at async TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-FsvVHf/orchestration/memoryV2/tests/s5Fix5GroundEdges.test.cjs:48465:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 1, 1, 1 ],
+    expected: [ 0, 0, 0 ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

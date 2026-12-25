@@ -18,8 +18,8 @@ export function userImageReferences({ refs, instruction, imageSourcePath, imageL
 	if (subagentCallerTaskId) return [];
 	const images = new Map<string, ImageReference>();
 	const add = (reference: ImageReference) => images.set(reference.path, images.get(reference.path) ?? reference);
-	for (const { path, kind, lines, pastedImage } of refs) {
-		if (kind !== 'folder' && !lines && isImageFile(path)) add({ kind: pastedImage ? 'pasted' : 'file', path });
+	for (const { path, kind, lines, pastedImage, editorText } of refs) {
+		if (!editorText && kind !== 'folder' && !lines && isImageFile(path)) add({ kind: pastedImage ? 'pasted' : 'file', path });
 	}
 	const links: { offset: number; path: string; explicitImage?: boolean }[] = [];
 	const addLink = (value: string, explicitImage = false) => {

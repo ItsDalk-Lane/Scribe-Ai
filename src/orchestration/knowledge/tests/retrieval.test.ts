@@ -361,15 +361,13 @@ void test('未收到文件事件时五类文档的真实文件变化、缺失或
 void test('深度重排排队等待期间文件无事件变化时，不把旧候选发给重排也不返回旧命中', async (t) => {
 	let now = 1_800_000_000_000;
 	let armed = false;
-	let waits = 0;
 	let mutated = false;
 	const sleep = async (ms: number, signal?: AbortSignal) => {
 		signal?.throwIfAborted();
 		now += ms;
 		if (!armed) return;
-		waits++;
-		// 深度模式查询向量与实体抽取已占用同一限速桶，第 2 次等待对应重排请求发送前。
-		if (waits === 2) {
+		// 建库也使用同一个限速队列。直接定位实体提取完成后的重排等待期。
+		if (!mutated && gateway.completeCalls.some(call => call.purpose === 'query-entities')) {
 			mutated = true;
 			await writeFile(join(root, 'notes/alpha.md'), '# 变更\n\n排队期间已无事件改写。');
 		}
@@ -497,14 +495,12 @@ void test('旧记录缺少 ctime 与设备号时仍能校验回执，等长改�
 void test('深度重排排队等待期间等长改写并恢复 mtime 时，不把旧候选发给重排也不返回旧命中', async (t) => {
 	let now = 1_800_000_000_000;
 	let armed = false;
-	let waits = 0;
 	let mutated = false;
 	const sleep = async (ms: number, signal?: AbortSignal) => {
 		signal?.throwIfAborted();
 		now += ms;
 		if (!armed) return;
-		waits++;
-		if (waits === 2) {
+		if (!mutated && gateway.completeCalls.some(call => call.purpose === 'query-entities')) {
 			mutated = true;
 			const absolute = join(root, 'notes/alpha.md');
 			const before = await stat(absolute);

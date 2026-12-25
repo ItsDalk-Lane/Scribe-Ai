@@ -1,0 +1,68 @@
+$ python3 -c 'from collections import Counter
+from pathlib import Path
+import re
+root=Path('\''docs/agent-memory-v2/s5-impl/evidence'\'')
+def cases(file):
+ text=(root/(file+'\''.log'\'')).read_text().split('\''✖ failing tests:'\'')[0]
+ c=Counter(re.findall(r'\''^\s*[✔✖﹣] (.+?) \([\d.]+ms\)'\'',text,re.M))
+ print(file, c.total())
+ return c
+def same(a,b):
+ print("removed", (a-b).total(), "added", (b-a).total())
+ assert a==b
+def this(stem):return cases('\''fix5/'\''+stem)
+prev=cases('\''fix4/verify-low'\'')
+mem=cases('\''fix4/verify-memory'\'')
+root5=this('\''root-green'\'')
+proof=this('\''proof-green'\'')
+assert root5.total()==47 and proof.total()==131
+check=Counter()
+for name in ['\''mixed-red'\'','\''manual-red'\'','\''rebuild-red'\'','\''extra-red'\'','\''empty-red'\'','\''queued-red'\'']:
+ check |= this(name)
+same(check,root5)
+fix=this('\''all-five'\'')
+same(fix,root5+proof)
+assert fix.total()==178
+for earlier in ['\''root-regression'\'','\''root-regression-recheck'\'']:
+ same(this(earlier),this('\''root-final'\''))
+current=this('\''memory'\'')
+same(mem+fix,current)
+assert current.total()==818 and this('\''root-final'\'')<=current
+assert this('\''proof-combined'\'')<=current
+alltests=this('\''full-three'\'')
+same(prev+fix,alltests)
+assert alltests.total()==3290
+assert current<=alltests and this('\''compat'\'')<=alltests
+same(this('\''full-default'\''),alltests)
+print('\''coverage match OK'\'')'
+fix4/verify-low 3112
+fix4/verify-memory 640
+fix5/root-green 47
+fix5/proof-green 131
+fix5/mixed-red 16
+fix5/manual-red 16
+fix5/rebuild-red 8
+fix5/extra-red 27
+fix5/empty-red 11
+fix5/queued-red 31
+removed 0 added 0
+fix5/all-five 178
+removed 0 added 0
+fix5/root-regression 150
+fix5/root-final 150
+removed 0 added 0
+fix5/root-regression-recheck 150
+fix5/root-final 150
+removed 0 added 0
+fix5/memory 818
+removed 0 added 0
+fix5/root-final 150
+fix5/proof-combined 300
+fix5/full-three 3290
+removed 0 added 0
+fix5/compat 192
+fix5/full-default 3290
+removed 0 added 0
+coverage match OK
+
+exit 0

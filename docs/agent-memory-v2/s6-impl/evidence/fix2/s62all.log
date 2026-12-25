@@ -1,0 +1,75 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/interaction/tests/memoryV2*.test.tsx src/orchestration/memoryV2/tests/s6Review.test.ts
+✖ 记忆 V2 最小管理表单：无模型新建常驻、预览确认、调序、编辑冲突、停用恢复、忘记撤销、二次确认清除与跨区只读 (1892.900334ms)
+✔ 修复9（重建）：预览后改内容或作用域必须重新预览；编辑完整保存常驻/期限/分类；遗忘后可清除且重启仍可撤销 (999.610375ms)
+✔ 修复9/10（重建）：普通对话上下文绑定、路径校验与 V2 不可用时不回退旧管理器 (5.382708ms)
+✔ S2-FIX2 修复2：真实表单扩大共享只生成确认短摘要，新增常驻/扩大范围必须预览并显式确认，改字段后重确认 (551.463875ms)
+✔ S2-FIX2 修复3：真实宿主入口保留签名工作区；活动会话缺失有效绑定时拒绝而非补库根 (3.899417ms)
+✔ S2-FIX3 修复4：真实表单给已验证经验勾选常驻可保存；修改结论自动取消常驻并提示真实原因；手工认知经历可保存 (1020.749125ms)
+✔ S2-FIX5 表单2a：依赖前提失效的经验编辑勾选常驻不能显示可生效预览或保存新常驻 (350.969041ms)
+✔ S2-FIX5 表单2b：依赖前提有效时编辑勾选常驻可预览确认并保存 (259.355125ms)
+✔ S2-FIX5 表单2c：依赖失效后的常驻仍可在表单取消，普通合法编辑仍可保存 (438.67225ms)
+✔ S2-FIX6 表单1：实际表单创建手工条目并屏蔽来源后，编辑勾选常驻被拒、复核及重启不复活，可独立新建 (783.549417ms)
+✔ S2-FIX6 表单2：已验证经验屏蔽唯一回执后在表单仅改标题，不换手工来源且复核与重启后不进入召回或主题 (299.701375ms)
+✔ S2-FIX6 表单3：真实表单预览后保存前屏蔽原回执保存失败；受限常驻仍可在表单合法取消 (471.384084ms)
+✔ 记忆 V2 写入预览在确认前明确未保存，确认与取消只提交一次 (25.711125ms)
+✔ 记忆 V2 写入预览取消后不保存，不把预览显示为已保存 (5.587958ms)
+✔ S4-FIX2-UI1：旧格式写入反馈只读，V2 写入反馈保留撤销 (19.733583ms)
+✔ S4-FIX2-UI2：预览回执确认后按本地操作记录刷新反馈，撤销后旧凭据失效 (62.714792ms)
+✔ S4-FIX2-UI3：原任务面板调用深度结果接口显示状态与最小事实，并订阅深度变更 (9.898416ms)
+✔ S4-FIX3-6a：真实并行深度结果在有效任务面板中可见，任务释放后失效 (135.057ms)
+✔ S4-FIX3-6b：真实任务面板在深度授权撤销后失效 (75.609458ms)
+✔ S4-FIX4-6a：同一已挂载 DeepMemoryPanel 在遗忘条目、关闭总开关、关闭深度授权、屏蔽来源、中途收窄授权及切换范围后实时清除已显示事实与卡片 (726.655459ms)
+✔ S4-FIX4-6b：DeepMemoryPanel 防止早先较慢的异步刷新覆盖后到的失效状态 (104.158125ms)
+✔ S4-FIX4-6c：撤权通知先清除已显示的材料，即使后续读取尚未返回 (76.508875ms)
+✔ S4-FIX1-UI1：写入预览展示范围、容量与超额，明确勾选共享和常驻，关闭弹窗即取消待办 (23.507375ms)
+✔ S4-FIX1-UI2：聊天反馈解析新写入回执字段，仅 applied 显示，撤销绑定本地凭据；旧格式反馈只读 (10.45075ms)
+✔ M21 导出前重核当前范围、版本和来源，文件内容按纯文本展示，跳过已停用的记录 (51.77225ms)
+✔ S6-FIX2 导出两次核对失效来源、依赖、当前时间和并发屏蔽 (52.268667ms)
+✔ S6 M01 个人对话与只读管理视图均不能控制其他工作区的任务 (34.269708ms)
+✔ S6 M06 常驻预览确认之后并发变更 body (26.751167ms)
+✔ S6 M06 常驻预览确认之后并发变更 order (33.0735ms)
+✔ S6 M06 常驻预览确认之后并发变更 settings (14.545959ms)
+✔ S6 M07 事件日期参与预算并且不会用有效期冒充日期 (22.324542ms)
+✔ S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同 (23.786042ms)
+✔ S6 M07 一次失败后重发成功与取消、未确认严格分开，重开后无错误原文 (20.889166ms)
+✔ S6 M01 保存重开保持旧值边界 {"budgetTokens":500} (6.9865ms)
+✔ S6 M01 保存重开保持旧值边界 {"budgetTokens":-5,"experienceBudgetTokens":55,"limit":7} (1.923209ms)
+✔ S6 M01 保存重开保持旧值边界 {} (0.191875ms)
+✔ S6 M06 仅带条目版本的常驻确认也不能覆盖后续编辑 (24.552833ms)
+✔ S6-FIX2 常驻有效期两侧及端点 新建 -1 (14.909209ms)
+✔ S6-FIX2 常驻有效期两侧及端点 新建 0 (15.846916ms)
+✔ S6-FIX2 常驻有效期两侧及端点 新建 1 (13.062083ms)
+✔ S6-FIX2 常驻有效期两侧及端点 新建 2 (12.435875ms)
+✔ S6-FIX2 常驻有效期两侧及端点 编辑 -1 (20.058958ms)
+✔ S6-FIX2 常驻有效期两侧及端点 编辑 0 (14.622917ms)
+✔ S6-FIX2 常驻有效期两侧及端点 编辑 1 (15.159833ms)
+✔ S6-FIX2 常驻有效期两侧及端点 编辑 2 (15.897666ms)
+✔ S6-FIX2 已确认后另一个常驻改变 text (19.825916ms)
+✔ S6-FIX2 已确认后另一个常驻改变 source (14.511208ms)
+✔ S6-FIX2 已确认后另一个常驻改变 expiry (11.997458ms)
+ℹ tests 48
+ℹ suites 0
+ℹ pass 47
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2050.69475
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:189406:36
+✖ 记忆 V2 最小管理表单：无模型新建常驻、预览确认、调序、编辑冲突、停用恢复、忘记撤销、二次确认清除与跨区只读 (1892.900334ms)
+  Error: Unable to find a label with the text of: Items per task · inherited
+      at Object.getElementError (<tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:189376:62)
+      at getAllByLabelText (<tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:29953:42)
+      at <tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:29712:21
+      at <tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:29749:24
+      at <tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:189536:68
+      at runWithExpensiveErrorDiagnosticsDisabled (<tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:20857:16)
+      at checkCallback (<tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:29617:82)
+      at Timeout.checkRealTimersCallback (<tmp>/scribe-memv2-s3-tests-ZYRsqg/interaction/tests/memoryV2Center.test.cjs:29611:20)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+exit 1

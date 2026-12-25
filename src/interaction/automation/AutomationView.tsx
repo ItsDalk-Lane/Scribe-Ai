@@ -4,6 +4,7 @@ import type ScribeAiPlugin from '../../main';
 import { localDay, newRule, type AutomationRule } from '../../orchestration/automation/rules';
 import { automationRunning, type AutomationRun, type AutomationTask } from '../../orchestration/automation/service';
 import { hookUsesPrompt, newHook } from '../../orchestration/automation/hookRules';
+import { rewriteDirectory } from '../../orchestration/automation/rewriteHistory';
 import type { ConversationSummary } from '../../types';
 import { Button } from '../../ui/Button';
 import { DisclosureSummary } from '../../ui/Disclosure';
@@ -20,6 +21,7 @@ import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
 import { confirmAction } from '../ConfirmModal';
 import { chatStatusBarSpace } from '../components/chatStatusBarSpace';
 import { tr } from '../locales/translate';
+import { openSystemDirectory } from '../openSystemDirectory';
 import { uiLanguage } from '../uiLanguage';
 import { uiText } from '../uiText';
 import { openAutomationEditor } from './AutomationEditor';
@@ -85,7 +87,9 @@ function FilterMenu({ type, status, sort, onType, onStatus, onSort }: {
 	</Menu>;
 }
 
-function Records({ task, now, onOpen, onOpenNote }: { task: AutomationTask; now: number; onOpen: (id: string) => void; onOpenNote: (path: string) => void }) {
+function Records({ task, now, onOpen, onOpenNote, onOpenRewrite }: {
+	task: AutomationTask; now: number; onOpen: (id: string) => void; onOpenNote: (path: string) => void; onOpenRewrite: (id: string) => void;
+}) {
 	const [limit, setLimit] = useState(pageSize);
 	let day = '';
 	if (!task.runs.length) return <EmptyState role="status">{tr('automation-run-empty')}</EmptyState>;
@@ -116,10 +120,12 @@ function Records({ task, now, onOpen, onOpenNote }: { task: AutomationTask; now:
 						<Icon name={run.incomplete ? 'circle-alert' : run.ok ? 'circle-check' : 'circle-x'} />
 						<div>
 							<p className="scribe-automation-record-title">
-								<b>{tr(run.incomplete ? 'automation-hook-incomplete' : run.ok ? 'automation-run-success' : 'automation-run-failure')}</b>
+								<b>{tr(run.draft ? 'automation-hook-draft' : run.incomplete ? 'automation-hook-incomplete' : run.ok ? 'automation-run-success' : 'automation-run-failure')}</b>
 								<time dateTime={new Date(run.startedAt).toISOString()}>{timeOfDay(run.startedAt)}</time>
 							</p>
 							<p className="scribe-automation-record-meta">{recordDetails(run)}</p>
+							{run.rewriteId && <Button variant="ghost" size="sm" className="scribe-automation-record-link"
+								onClick={() => onOpenRewrite(run.rewriteId!)}>{tr(run.draft ? 'automation-open-draft' : 'automation-open-original')}<Icon name="arrow-up-right" /></Button>}
 							{run.conversationId && <Button variant="ghost" size="sm" className="scribe-automation-record-link"
 								onClick={() => onOpen(run.conversationId!)}>{tr('automation-run-open')}<Icon name="arrow-up-right" /></Button>}
 							{run.outputPath && (run.outputPath.startsWith('.scribe-ai/') ? <p className="scribe-automation-record-meta">{run.outputPath}</p>
@@ -202,11 +208,12 @@ function RuleSummary({ task, now, queue, conversations, pending, onEdit }: {
 	</div>;
 }
 
-function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBack, onChange, onRun, onEdit, onDuplicate, onDelete, onOpenConversation, onOpenNote }: {
+function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBack, onChange, onRun, onEdit, onDuplicate, onDelete, onOpenConversation, onOpenNote, onOpenRewrite }: {
 	task: AutomationTask; now: number; queue: AutomationTask[]; conversations: ConversationSummary[]; pending: boolean;
 	tab: DetailsTab; onTab: (tab: DetailsTab) => void; onBack: () => void;
 	onChange: (action: TaskChange) => void; onRun: () => void; onEdit: () => void;
 	onDuplicate: () => void; onDelete: () => void; onOpenConversation: (id: string) => void; onOpenNote: (path: string) => void;
+	onOpenRewrite: (id: string) => void;
 }) {
 	const running = !!task.running;
 	return <section className="scribe-automation-detail" aria-label={tr('automation-detail-title')}>
@@ -249,7 +256,7 @@ function TaskDetail({ task, now, queue, conversations, pending, tab, onTab, onBa
 				<RuleSummary task={task} now={now} queue={queue} conversations={conversations} pending={pending} onEdit={onEdit} />
 			</TabPanel>
 			<TabPanel value="records" className="scribe-automation-detail-body">
-				<Records key={task.id} task={task} now={now} onOpen={onOpenConversation} onOpenNote={onOpenNote} />
+				<Records key={task.id} task={task} now={now} onOpen={onOpenConversation} onOpenNote={onOpenNote} onOpenRewrite={onOpenRewrite} />
 			</TabPanel>
 		</Tabs>
 	</section>;
@@ -464,6 +471,8 @@ export function AutomationPanel({ plugin, onNavigate }: { plugin: ScribeAiPlugin
 		onChange={action => changeTask(selected, action)} onRun={() => runTask(selected)} onEdit={() => editTask(selected)}
 		onDuplicate={() => duplicateTask(selected)} onDelete={() => removeTask(selected)}
 		onOpenConversation={id => { onNavigate?.(); void plugin.openLinkedConversation({ conversationId: id }); }}
+		onOpenRewrite={id => { void rewriteDirectory(plugin.services.paths.data, id).then(openSystemDirectory)
+			.catch(() => new Notice(tr('the-data-directory-is-unavailable-check-the-vault'))); }}
 		onOpenNote={path => { onNavigate?.(); void plugin.app.workspace.openLinkText(path, '', false); }} />;
 	return <div ref={onNavigate ? undefined : chatStatusBarSpace} className="scribe-automation-stage">
 		<div className="scribe-automation" data-pane={detail ? 'detail' : 'list'}>

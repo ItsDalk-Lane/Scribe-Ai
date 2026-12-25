@@ -180,6 +180,7 @@ export interface MemoryConsolidationService {
 	status(options?: { workspacePath?: string }): Promise<ConsolidationStatus>;
 	skillTargets(): Promise<MemorySkillTargetSummary[]>;
 	dispose(): void;
+	whenStopped?(): Promise<void>;
 }
 
 function sha256(value: string): string {
@@ -311,6 +312,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 	private state?: MemoryConsolidationState;
 	private stateRoot?: string;
 	private queue: Promise<void> = Promise.resolve();
+	private saving: Promise<void> = Promise.resolve();
 	private readonly now: () => number;
 	private readonly ttl: number;
 	private readonly stateStore: MemoryConsolidationStateStore;
@@ -333,6 +335,15 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 		} catch { return false; }
 	}
 
+	whenStopped(): Promise<void> { return this.saving; }
+
+	private saveState(snapshot: MemoryConsolidationState, root: string): Promise<void> {
+		if (this.disposed) return Promise.resolve();
+		const write = this.stateStore.save(snapshot, root);
+		this.saving = write.catch(() => undefined);
+		return write;
+	}
+
 	dispose(): void {
 		this.disposed = true;
 	}
@@ -348,7 +359,7 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 		if (this.stateRoot === root && this.state) return;
 		if (this.state && this.stateRoot) {
 			const previous = structuredClone(pruneConsolidationState(this.state));
-			await this.stateStore.save(previous, this.stateRoot).catch(() => undefined);
+			await this.saveState(previous, this.stateRoot).catch(() => undefined);
 		}
 		this.stateRoot = root;
 		let loaded: MemoryConsolidationState | undefined;
@@ -362,10 +373,10 @@ class MemoryConsolidationServiceImpl implements MemoryConsolidationService {
 	}
 
 	private async persist(): Promise<void> {
-		if (!this.state || !this.stateRoot) return;
+		if (this.disposed || !this.state || !this.stateRoot) return;
 		if (this.rootChanged()) throw new MemoryError('conflict', '记忆根目录已切换，当前整理操作已失效。');
 		const snapshot = structuredClone(pruneConsolidationState(this.state));
-		await this.stateStore.save(snapshot, this.stateRoot);
+		await this.saveState(snapshot, this.stateRoot);
 	}
 
 	private workspacePathOf(input?: string): string {

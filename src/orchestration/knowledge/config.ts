@@ -17,7 +17,7 @@ export interface KnowledgeBuildLimits {
 	concurrency: number;
 	/** 每分钟外部模型/嵌入请求上限。 */
 	requestsPerMinute: number;
-	/** 每月全部知识库任务（建库与深度检索）的 Token 上限。 */
+	/** 初建、增量、快速和深度检索共享每月 Token 上限。 */
 	monthlyTokens: number;
 }
 

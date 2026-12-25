@@ -92,28 +92,35 @@ void test('用户拒绝时记下说明，中断时记为中断而不是拒绝', 
 	await createToolExecutor(registry).execute({ id: 'call', name: 'Bash', input: {} }, { ...ctx, signal: controller.signal });
 	assert.equal(aborted.find((record) => record.phase === 'decision')?.outcome, 'aborted');
 });
-void test('批准决定写入失败时工具不会开始执行', async () => {
-	const journal: ApprovalRecord[] = [];
-	let executed = false;
-	const testTool = { ...tool, async prepare() {
-		return { approval: { title: 'Bash', target: '/vault', kind: 'shell' as const },
-			run: () => { executed = true; return '完成'; } };
-	} };
-	const executor = createToolExecutor({ all: () => [testTool], find: () => testTool });
-	const result = await executor.execute({ id: 'call', name: 'Bash', input: {} }, {
-		...context({ executionMode: 'ask' }, journal, async () => true),
-		recordApproval: async (record) => {
-			if (record.phase === 'decision') throw new Error('写盘失败');
-			journal.push(record);
-		},
+for (const phase of ['request', 'decision'] as const) {
+	void test(`审批记录写入失败时不开始执行（${phase}）`, async () => {
+		const journal: ApprovalRecord[] = [];
+		let approved = 0, started = 0;
+		let executed = false;
+		const testTool = { ...tool, async prepare() {
+			return { approval: { title: 'Bash', target: '/vault', kind: 'shell' as const },
+				run: () => { executed = true; return '完成'; } };
+		} };
+		const executor = createToolExecutor({ all: () => [testTool], find: () => testTool });
+		const result = await executor.execute({ id: 'call', name: 'Bash', input: {} }, {
+			...context({ executionMode: 'ask' }, journal, async () => { approved++; return true; }),
+			recordApproval: async (record) => {
+				if (record.phase === phase) throw new Error('写盘失败');
+				journal.push(record);
+			},
+			recordAudit: async row => { if (row.kind === 'tool' && row.phase === 'start') started++; },
+		});
+		assert.equal(result.isError, true);
+		assert.equal(executed, false);
+		assert.equal(started, 0);
+		assert.equal(approved, phase === 'request' ? 0 : 1);
+		assert.ok(result.approvalId);
+		if (phase === 'decision') assert.equal(result.approvalId, journal[0]?.approvalId);
+		assert.match(result.content, /Could not save approval record.*not executed/u);
+		assert.doesNotMatch(result.content, /写盘失败/u);
+		assert.deepEqual(journal.map(row => row.phase), phase === 'request' ? [] : ['request']);
 	});
-	assert.equal(result.isError, true);
-	assert.equal(executed, false);
-	assert.equal(result.approvalId, journal[0]?.approvalId);
-	assert.match(result.content, /Could not save approval record.*not executed/u);
-	assert.doesNotMatch(result.content, /写盘失败/u);
-	assert.deepEqual(journal.map(({ phase }) => phase), ['request']);
-});
+}
 
 void test('人工重试绑定原自动拒绝号与快照，只允许一次，重新核对预览、工作区和权限', async () => {
 	for (const scenario of ['allow', 'changed-preview', 'changed-identity', 'changed-version', 'revoked', 'aborted', 'journal-failure'] as const) {

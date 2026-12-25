@@ -1,0 +1,3 @@
+{"type":"start","task":{"id":"task-legacy-flat","request":{"conversationId":"legacy-conv-flat","instruction":"虚构无编号旧会话：核对旧格式。","refs":[]},"status":"pending","createdAt":1767225600000,"updatedAt":1767225600000},"model":{"providerId":"fixture-provider","model":"fixture-model"}}
+{"type":"messages","taskId":"task-legacy-flat","messages":[{"role":"user","content":"虚构无编号旧会话：核对旧格式。"},{"role":"assistant","content":"虚构旧回复：旧格式可读。"}]}
+{"type":"finish","taskId":"task-legacy-flat","status":"done","turn":1}

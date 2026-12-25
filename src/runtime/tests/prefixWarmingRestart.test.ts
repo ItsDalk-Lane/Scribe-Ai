@@ -17,7 +17,8 @@ import { meteredService } from '../../orchestration/meteredService';
 import { createSessionController } from '../../orchestration/sessionController';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { createConversationStore } from '../../orchestration/storage/conversationStore';
-import { createLongTermMemoryService, type LongTermMemoryService } from '../../orchestration/memory/runtime';
+import { makeService } from '../../orchestration/memoryV2/tests/fixtures';
+import type { MemoryV2Service } from '../../orchestration/memoryV2/service';
 import { isMainEntry, isSkippableType } from '../../orchestration/storage/taskStore';
 import { createToolRegistry } from '../../tools';
 import { createToolExecutor } from '../../tools/executor';
@@ -156,7 +157,7 @@ interface HarnessOptions {
 	isModelRouteUsable?: () => boolean;
 	failDiagnosticWrite?: () => boolean;
 	buildId?: string;
-	memory?: LongTermMemoryService;
+	memory?: MemoryV2Service;
 	onContext?: (ctx: RunContext) => void;
 }
 
@@ -210,7 +211,7 @@ function bootHost(app: import('obsidian').App, transcriptDir: string, opts: Harn
 	};
 	const store = createConversationStore(transcriptDir, undefined, undefined, undefined, true);
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, opts.memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, opts.memory);
 	return { settings, models, store, sessions };
 }
 
@@ -1112,9 +1113,11 @@ void test('Claude 常驻记忆请求：断点落在常驻块前稳定历史与�
 		providerModels: { 'fixture-anthropic': ['claude-fixture'] },
 		memory: { enabled: true },
 	});
-	const memory = createLongTermMemoryService({ vaultRoot: cwd, enabled: () => true, memoryRoot: () => 'Scribe 记忆' });
-	const memoryStore = await memory.storeFor(cwd);
-	await memoryStore.save({ category: 'preference', title: '常驻偏好', summary: 'RESIDENT_9' });
+	const memory = makeService(t, cwd, { ownerContext: '', deviceBinding: '' });
+	await memory.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
+	await memory.createRecord({ actor: '', workspace: { mode: 'vault', path: cwd } }, {
+		scopeType: 'workspace', summary: 'RESIDENT_9', pinned: true, confirmations: { pin: true },
+	});
 	const bodies: Array<Record<string, unknown>> = [];
 	let turns = 0;
 	const fetchMock: typeof fetch = async (_input, init) => {

@@ -1,0 +1,3 @@
+$ node_modules/.bin/eslint src/orchestration/memoryV2/{legacyImportV2,tests/s5{LegacyImport,Fix1Legacy,Fix2Legacy,Fix2Import,Fix3Import}.test,tests/s5Fix3ImportFixture,tests/s5Fix3Harness,tests/s5Fix3Events.test}.ts
+
+exit 0

@@ -1,0 +1,303 @@
+命令: TMPDIR=<tmp> node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s4Fix3.test.ts src/orchestration/memoryV2/tests/s4Fix3Wiring.test.ts src/interaction/tests/memoryV2S4Fix3Ui.test.tsx
+退出码: 1
+实际计数: tests 16 / pass 0 / fail 16 / cancelled 0 / skipped 0
+说明: 以下为修复生产代码前新增 S4-FIX3 反例测试的原始失败输出，已去除本机临时目录绝对路径与用户名。
+
+✖ S4-FIX3-6a：真实并行深度结果在有效任务面板中可见，任务释放后失效 (1271.717333ms)
+✖ S4-FIX3-6b：真实任务面板在深度授权撤销后失效 (1275.535375ms)
+✖ S4-FIX3-1a：参考资料、示例与跨分句否定不得触发写入或遗忘 (18.697458ms)
+✖ S4-FIX3-1b：引用编号跨段、不可见同名与普通对话个人共享均不得绕过授权边界 (10.84625ms)
+✖ S4-FIX3-2a：启动遗忘/停用后取消以及预览确认与取消竞态均不得落库 (7.078416ms)
+✖ S4-FIX3-2b：待办终态与变更原子提交，中断恢复在撤权后不再发放撤销凭据 (9.78825ms)
+✖ S4-FIX3-4：原文外发授权必须取提交授权与当前许可的交集并约束来源摘录和深度证据 (33.411167ms)
+✖ S4-FIX3-5a：发送前新增同等级冲突后深度模型不得收到请求 (33.208333ms)
+✖ S4-FIX3-5b：并行发送两条只选一条后遗忘未选材料，面板与待交付接口同时失效 (28.289584ms)
+✖ S4-FIX3-5c：分析完成后新增冲突、任务释放后结果与待交付接口均失效 (23.49575ms)
+✖ S4-FIX3-7：发送前明确拒绝归还额度，无法确认是否发送的取消仍保留占用 (19.9375ms)
+✖ S4-FIX3-8：非对象、嵌套和旧式敏感参数在任何记录与历史中只保留验证过的结构化元数据 (0.324167ms)
+✖ S4-FIX3-3a：中性输入下未声明的共享待办工具不得执行，合法发现后仍可创建 (206.932916ms)
+✖ S4-FIX3-3b：35 个工具只搜索 Extra1 后，未声明的 ListConversations 不得经 call_tool 执行 (226.954917ms)
+✖ S4-FIX3-8b：真实会话中非对象与嵌套敏感记忆参数不进入会话文件与关闭记忆后的历史 (217.620792ms)
+✖ S4-FIX3-4b：真实服务装配在关闭当前原文许可后不得放行来源摘录 (90.628958ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 0
+ℹ fail 16
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2682.4565
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/interaction/tests/memoryV2S4Fix3Ui.test.cjs:142453:36
+✖ S4-FIX3-6a：真实并行深度结果在有效任务面板中可见，任务释放后失效 (1271.717333ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /真实面板非空事实-FIX3-PANEL-11AA/u. Input:
+  
+  'Deep recall status: doneResult expired or no longer authorized'
+  
+      at <tmp>:142475:48
+      at eventually (<tmp>:142444:7)
+      at async TestContext.<anonymous> (<tmp>:142475:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Deep recall status: doneResult expired or no longer authorized',
+    expected: /真实面板非空事实-FIX3-PANEL-11AA/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/interaction/tests/memoryV2S4Fix3Ui.test.cjs:142481:36
+✖ S4-FIX3-6b：真实任务面板在深度授权撤销后失效 (1275.535375ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /真实面板撤权事实-FIX3-PANEL-22BB/u. Input:
+  
+  'Deep recall status: doneResult expired or no longer authorized'
+  
+      at <tmp>:142500:48
+      at eventually (<tmp>:142444:7)
+      at async TestContext.<anonymous> (<tmp>:142500:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Deep recall status: doneResult expired or no longer authorized',
+    expected: /真实面板撤权事实-FIX3-PANEL-22BB/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:33793:35
+✖ S4-FIX3-1a：参考资料、示例与跨分句否定不得触发写入或遗忘 (18.697458ms)
+  AssertionError [ERR_ASSERTION]: {"status":"applied","id":"M-5996aa85abd730d9","v":1,"undo":"u_3647ab9264074aa8894b11c2","reason":""}
+      at TestContext.<anonymous> (<tmp>:33802:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'applied',
+    expected: 'applied',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:33824:35
+✖ S4-FIX3-1b：引用编号跨段、不可见同名与普通对话个人共享均不得绕过授权边界 (10.84625ms)
+  AssertionError [ERR_ASSERTION]: {"status":"applied","id":"M-1f676059f47d185c","v":2,"undo":"u_e7474f8499df45d58d6aeec8","reason":""}
+      at TestContext.<anonymous> (<tmp>:33834:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:33875:35
+✖ S4-FIX3-2a：启动遗忘/停用后取消以及预览确认与取消竞态均不得落库 (7.078416ms)
+  AssertionError [ERR_ASSERTION]: forget: {"status":"applied","id":"M-be4ddb024a937112","v":2,"undo":"u_123f73a08a554861bad7f86b","reason":""}
+      at TestContext.<anonymous> (<tmp>:33889:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:33924:35
+✖ S4-FIX3-2b：待办终态与变更原子提交，中断恢复在撤权后不再发放撤销凭据 (9.78825ms)
+  AssertionError [ERR_ASSERTION]: 失败反馈不得伴随已写入记录
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>:33941:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:33976:35
+✖ S4-FIX3-4：原文外发授权必须取提交授权与当前许可的交集并约束来源摘录和深度证据 (33.411167ms)
+  AssertionError [ERR_ASSERTION]: {"status":"ok","items":[{"id":"M-3baa2c30ea7564db","v":1,"scope":"workspace","text":"外发周报规则：原文摘录许可验证。","when":"","at":"2026-06-08","refs":["src_a0da0280882d21df73b3929c"]}],"analysis":null,"excerpt":{"ref":"src_a0da0280882d21df73b3929c","text":"9 tests passed"},"job":null,"gaps":[],"truncated":false,"detail":null}
+      at TestContext.<anonymous> (<tmp>:34003:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'ok',
+    expected: 'ok',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:34068:35
+✖ S4-FIX3-5a：发送前新增同等级冲突后深度模型不得收到请求 (33.208333ms)
+  AssertionError [ERR_ASSERTION]: 发送前新增冲突后不得进入深度模型传输
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<tmp>:34104:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:34108:35
+✖ S4-FIX3-5b：并行发送两条只选一条后遗忘未选材料，面板与待交付接口同时失效 (28.289584ms)
+  AssertionError [ERR_ASSERTION]: 未选中但已发送材料失效后待交付接口不得继续返回
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>:34147:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:34149:35
+✖ S4-FIX3-5c：分析完成后新增冲突、任务释放后结果与待交付接口均失效 (23.49575ms)
+  AssertionError [ERR_ASSERTION]: 分析完成后新增冲突必须使面板失效
+  
+  'ok' !== 'stale'
+  
+      at TestContext.<anonymous> (<tmp>:34182:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'ok',
+    expected: 'stale',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:34218:35
+✖ S4-FIX3-7：发送前明确拒绝归还额度，无法确认是否发送的取消仍保留占用 (19.9375ms)
+  AssertionError [ERR_ASSERTION]: {"status":"budget","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":[],"truncated":false,"detail":null}
+      at TestContext.<anonymous> (<tmp>:34242:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'budget',
+    expected: 'budget',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3.test.cjs:34278:35
+✖ S4-FIX3-8：非对象、嵌套和旧式敏感参数在任何记录与历史中只保留验证过的结构化元数据 (0.324167ms)
+  AssertionError [ERR_ASSERTION]: 查询数组不得原样保留
+  
+  true !== false
+  
+      at TestContext.<anonymous> (<tmp>:34285:25)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: true,
+    expected: false,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:358383:36
+✖ S4-FIX3-3a：中性输入下未声明的共享待办工具不得执行，合法发现后仍可创建 (206.932916ms)
+  AssertionError [ERR_ASSERTION]: 未声明 TaskCreate 必须被拒绝
+  
+  false !== true
+  
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<tmp>:358407:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:358438:36
+✖ S4-FIX3-3b：35 个工具只搜索 Extra1 后，未声明的 ListConversations 不得经 call_tool 执行 (226.954917ms)
+  AssertionError [ERR_ASSERTION]: 未发现集合查询工具必须拒绝：{"referenceOnly":true,"conversations":[{"id":"8a471609-1515-4034-a8f2-166fe67be1ea","title":"只搜索 Extra1 并检查能力。","updatedAt":1798066745648.7214,"status":"running"}],"total":1,"excludedCurrent":1,"selection":"d8caa3fe-8946-48e8-ba5e-b93e95db6ce5"}
+  
+  false !== true
+  
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<tmp>:358472:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:358474:36
+✖ S4-FIX3-8b：真实会话中非对象与嵌套敏感记忆参数不进入会话文件与关闭记忆后的历史 (217.620792ms)
+  AssertionError [ERR_ASSERTION]: 隔离会话文件不得残留 虚构敏感查询数组-FIX3-SESSION-11AA
+  + actual - expected
+  
+  + [
+  +   '/4da30579-40b8-4176-95cc-a784b73f61a1.jsonl'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (<tmp>:358494:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: [ '/4da30579-40b8-4176-95cc-a784b73f61a1.jsonl' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-memv2-s3-tests-VhS6NE/orchestration/memoryV2/tests/s4Fix3Wiring.test.cjs:358513:36
+✖ S4-FIX3-4b：真实服务装配在关闭当前原文许可后不得放行来源摘录 (90.628958ms)
+  AssertionError [ERR_ASSERTION]: {"status":"ok","items":[{"id":"M-7c5b3659bf5e34ce","v":1,"scope":"workspace","text":"周报来源规则：依据原文摘录。","when":"","at":null,"refs":["src_baffd045c7f0998aa0cd6205"]}],"analysis":null,"excerpt":{"ref":"src_baffd045c7f0998aa0cd6205","text":"虚构原文唯一摘录-FIX3-SRV-7Q"},"job":null,"gaps":[],"truncated":false,"detail":null}
+      at TestContext.<anonymous> (<tmp>:358603:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'ok',
+    expected: 'ok',
+    operator: 'notStrictEqual',
+    diff: 'simple'
+  }

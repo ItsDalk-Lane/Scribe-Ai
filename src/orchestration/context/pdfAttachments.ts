@@ -4,8 +4,8 @@ import { MAX_PDF_BYTES } from '../../communication/modelPdf';
 import { openToolFile, resolveToolPath } from '../../tools/support/pathUtils';
 import type { NoteRef, RunContext, TaskRequest } from '../../types';
 
-export function pdfAttachmentPath({ path, kind, lines, addedExternal }: NoteRef): boolean {
-	return kind !== 'folder' && lines === undefined && (!isAbsolute(path) || addedExternal === true) && /\.pdf$/iu.test(path);
+export function pdfAttachmentPath({ path, kind, lines, addedExternal, editorText }: NoteRef): boolean {
+	return !editorText && kind !== 'folder' && lines === undefined && (!isAbsolute(path) || addedExternal === true) && /\.pdf$/iu.test(path);
 }
 
 export function pdfSources({ refs }: Pick<TaskRequest, 'refs'>): string[] {

@@ -1,3 +1,4 @@
+import { markdownText } from '../../textFormat';
 import { createHash } from 'node:crypto';
 import type { ChangeDesc } from '@codemirror/state';
 import type { Annotation } from './model';
@@ -242,12 +243,16 @@ export function followsEdit(record: Annotation, doc: string, changes: ChangeDesc
 	changes.iterChangedRanges((start, end) => { if (start < known.to && end > known.from) touched = true; });
 	if (text !== quote && (!touched || !text.trim() || similarity(quote, text) < followAt)) return false;
 	if (record.fuzzy) record.fuzzy = { from, to, quote: text };
-	else Object.assign(record, { quote: text, plain: markdownPlain(text), from, to, repeatCount: repeatedQuote(doc, text), ...contextOf(doc, from, to) });
+	else Object.assign(record, { quote: text, plain: annotationPlain(record.path, text), from, to, repeatCount: repeatedQuote(doc, text), ...contextOf(doc, from, to) });
 	record.lost = undefined;
 	return true;
 }
 
 /** 去掉加粗、链接等标记后的文字，供阅读视图按纯文本查找。 */
+export function annotationPlain(path: string, source: string): string {
+	return markdownText(path) ? markdownPlain(source) : source;
+}
+
 export function markdownPlain(source: string): string {
 	return source
 		.replace(/!?\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/gu, (_match, target: string, alias?: string) => alias ?? target.split('/').pop()!)
@@ -279,10 +284,10 @@ function lineNumber(offsets: number[], position: number): number {
 	return low + 1;
 }
 
-export function annotationLocation(doc: string, item: TextRange, offsets = lineOffsets(doc), includeHeading = true) {
+export function annotationLocation(doc: string, item: TextRange & { record?: Annotation }, offsets = lineOffsets(doc), includeHeading = true) {
 	const start = lineNumber(offsets, item.from), end = lineNumber(offsets, Math.max(item.from, item.to - 1));
 	const headings: { depth: number; text: string }[] = [];
-	if (includeHeading) {
+	if (includeHeading && (!item.record || markdownText(item.record.path))) {
 		let fence: string | undefined;
 		for (const line of doc.slice(0, offsets[start - 1]).split(/\r\n|[\r\n]/u)) {
 			const marker = /^ {0,3}(`{3,}|~{3,})/u.exec(line)?.[1];

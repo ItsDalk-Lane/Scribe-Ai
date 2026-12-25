@@ -19,8 +19,8 @@ import { subagentActionWhileAnswering, subagentRequestTool } from '../../tools/s
 import { nextResponseSchema } from '../../tools/structuredOutputTool';
 import { chatTaskReadTools } from '../../tools/chatTaskTools';
 import { boundedTaskList, fullTaskList, placeTaskList } from './taskListContext';
-import { boundedReadableReports, commitDeliveries, contextDeliveryKey, latestDelivery, memoryAnchorKey, savedTaskChain, savedTaskState,
-	type SavedContextDelivery, type SavedDirectoryRulesDelivery, type SavedImageCredential, type SavedImagesDelivery, type SavedKnowledgeDelivery, type SavedMaterial, type SavedMaterialsDelivery, type SavedMcpDelivery, type SavedMemoryAnchor, type SavedMemoryReceiptsDelivery, type SavedRecallDelivery, type SavedRecallLine, type SavedReceiptFoldDelivery, type SavedSkillsDelivery, type TaskDelivery } from './contextDelivery';
+import { boundedReadableReports, commitDeliveries, contextDeliveryKey, latestDelivery, recordDeliveryAttempt, savedTaskChain, savedTaskState,
+	type SavedContextDelivery, type SavedDirectoryRulesDelivery, type SavedImageCredential, type SavedImagesDelivery, type SavedKnowledgeDelivery, type SavedMaterial, type SavedMaterialsDelivery, type SavedMcpDelivery, type SavedRecallDelivery, type SavedRecallLine, type SavedReceiptFoldDelivery, type SavedSkillsDelivery, type TaskDelivery } from './contextDelivery';
 import { attachmentVersion, materialReplayPreserved, replayableMaterials, restoreReadableReports, type MaterialReplay } from './deliveredMaterials';
 import { mcpAnchor, mcpEntryValid, mcpItems as currentMcp, mcpKey, mcpSaved, mcpSection, mcpUpdate, replayMcp, type McpItem, type OwnedMcpDelivery } from './deliveredMcp';
 import { dialogAttachmentLabel, dialogAttachmentList } from './dialogAttachments';
@@ -29,11 +29,21 @@ import { activeMode, buildSystemPrompt, type SystemPromptKind } from './systemPr
 import { withToolIntent } from '../../tools/support/toolInput';
 import { canReplayActiveNote, checkpointAnchor, contextDate, contextProgress, environmentSnapshot, isPromptCheckpoint, isPromptVisible, localCalendar, omitProgressUpdate } from './promptContext';
 import { promptExpansion, promptMessage, promptText } from './promptXml';
-import { memoryRef, type MemoryEntryRef, type MemoryTrace, type ResidentMemoryResult } from '../memory/render';
+import { estimateTokens, recallPayload, recallSectionText, residentPayload, residentSectionText } from '../memoryV2/budget';
+import { recipientFromDestination } from '../memoryV2/capture';
+import { appendMainRule, mainRuleFor, memoryQueryGuide } from '../memoryV2/prompt';
+import { isRoundMemoryDisabled, normalizeBaseUrl } from '../memoryV2/grants';
+import { describeDispatch } from '../memoryV2/dispatchAudit';
+import { collectMemoryV2Selection, serializeMemoryV2DeliveryParts, type SavedMemoryV2Attempt } from '../memoryV2/quickDelivery';
+import { allMemoryV2ReceiptsAt, parseMemoryV2ReceiptMarker, serializeMemoryV2ReceiptParts, type SavedMemoryV2Receipt } from '../memoryV2/toolReceipts';
+import { searchResult } from '../memoryV2/searchOps';
+import type { MemoryV2SearchResult, MemoryV2WriteResult } from '../memoryV2/toolTypes';
+import { automaticMemorySection, memoryReceiptPairs, withoutAutomaticMemory } from './memoryHistory';
+import { sanitizeMessageMemoryArgs } from '../memoryV2/sanitize';
+import { validateSearchResultShape, validateWriteResultShape } from '../memoryV2/toolContract';
+import type { MemoryV2QuickCache, MemoryV2QuickCard, MemoryV2QuickResult, MemoryV2QuickSelection, MemoryV2QuickValidateResult } from '../memoryV2/quickTypes';
+import type { MemoryV2Context } from '../memoryV2/types';
 import { isKnowledgeLookupContent, knowledgeLookupToolName } from '../knowledge/chatRun';
-import { memoryWorkspacePath, type MaterializedMemoryAnchor } from '../memory/runtime';
-import { memoryRecipientBinding } from '../memory/grant';
-import type { ScoredMemory } from '../memory/search';
 import type { PromptCheckpoint } from './promptContext';
 import { skillCatalogBatches, type SkillPage } from './skillRun';
 import { resolveToolPath, toolAbsolutePath } from '../../tools/support/pathUtils';
@@ -60,23 +70,53 @@ import { browserRequest, browserTaskTools, defaultToolLimit, excludesProgram, fo
 import { conversationSearch } from '../../tools/conversationTools';
 import { browserAvailable } from '../../tools/external/browserHeadless';
 import { sceneTools } from '../../tools/toolVisibility';
+import { skillToolNames } from '../../tools/skillTools';
 import { webFetchToolName, webSearchToolName } from '../../tools/external/webTools';
 import { maxSelectedNoteBytes, selectedDataShapes, selectedFolder, selectedNotes, type SelectedNote } from './selectedNotes';
 import { analysisReportSections, attachmentReportRows, attachmentResults, type AnalysisReport } from './analysisReports';
-import type { CompactionSource, ContextBuilder, ContextCompaction, McpRestoreReason, McpToolMetadata, Message, ModelRequest, NoteRef, QueuedModelDestination, RunContext, RunSummary, TaskMemoryGrant, TaskRequest, ToolCall, ToolDefinition, ToolRegistry, ToolSpec } from '../../types';
+import type { CompactionSource, ContextBuilder, ContextCompaction, McpRestoreReason, McpToolMetadata, Message, ModelRequest, NoteRef, QueuedModelDestination, RunContext, RunSummary, TaskRequest, ToolCall, ToolDefinition, ToolRegistry, ToolSpec } from '../../types';
 import {
-	anchorBoundary, messageAnchorKeys, pendingMcpBinding, persistToolWindow, planToolWindow, replayToolSpecs, restoredToolWindow, reboundMcpBinding, toolWindowRoute,
+	anchorBoundary, messageAnchorKeys, pendingMcpBinding, persistToolWindow, planToolWindow, replayToolSpecs, restoredToolWindow, reboundMcpBinding, toolDeclarationHardLimit, toolWindowRoute,
 	visibleToolEvents, type ToolWindowCandidate, type ToolWindowDiscovery, type ToolWindowEvent, type ToolWindowState, type ToolTransport,
 } from '../../tools/toolWindow';
 
-function memoryAddressAllowed(address: string | undefined, destination: QueuedModelDestination | undefined): boolean {
-	if (!destination) return true;
-	if (!address) return false;
+/** 记忆 V2 最终传输核对与受控查询参数白名单由通信层按协议维护。 */
+import { memoryV2ProtocolFixedQuery, memoryV2ProtocolSupported } from '../../communication/memoryWire';
+
+/**
+ * V2 记忆发送前复核实际接收地址：必须与获授权快照的供应商、模型、协议、规范化地址及连接指纹一致，
+ * 只允许协议固定查询参数；传入的实际地址摘要只核对自身一致性，不能以实际地址自身摘要证明已授权。
+ */
+function memoryV2AddressAllowed(
+	address: string | undefined,
+	destination: QueuedModelDestination | undefined,
+	expectedRecipient: { providerId: string; model: string; protocol: string; baseUrl: string; fingerprint: string } | undefined,
+	proofs?: { destinationFingerprint?: string; routeFingerprint?: string; search?: string },
+): boolean {
+	if (!destination || !address || !expectedRecipient) return false;
+	if (destination.providerId !== expectedRecipient.providerId || destination.model !== expectedRecipient.model) return false;
+	if (String(destination.api ?? '').toLowerCase() !== String(expectedRecipient.protocol ?? '').toLowerCase()) return false;
+	if (normalizeBaseUrl(destination.baseUrl) !== normalizeBaseUrl(expectedRecipient.baseUrl)) return false;
+	if (!destination.fingerprint || destination.fingerprint !== expectedRecipient.fingerprint) return false;
 	const actual = URL.parse(address);
-	const base = URL.parse(destination.baseUrl);
-	if (!actual || !base) return false;
+	const base = URL.parse(normalizeBaseUrl(destination.baseUrl));
+	if (!actual || !base || actual.origin !== base.origin) return false;
 	const path = base.pathname.replace(/\/+$/u, '');
-	return actual.origin === base.origin && (!path || actual.pathname === path || actual.pathname.startsWith(path + '/'));
+	if (path && actual.pathname !== path && !actual.pathname.startsWith(path + '/')) return false;
+	const search = proofs?.search ?? '';
+	for (const [key, value] of new URLSearchParams(search)) {
+		if (!memoryV2ProtocolFixedQuery(destination.api, key, value)) return false;
+	}
+	// 调用方传入的地址摘要必须与真实地址一致；授权依据是与已授权快照的连接指纹对比，而非实际地址自身摘要。
+	if (proofs?.destinationFingerprint !== undefined) {
+		const actualFull = createHash('sha256').update(address + search).digest('hex');
+		if (proofs.destinationFingerprint !== actualFull) return false;
+	}
+	if (proofs?.routeFingerprint !== undefined) {
+		const actualRoute = createHash('sha256').update(address).digest('hex');
+		if (proofs.routeFingerprint !== actualRoute) return false;
+	}
+	return true;
 }
 
 const referencePrefix = '\n\nReferences for this task: ';
@@ -126,6 +166,8 @@ export function taskMessage(request: TaskRequest): Message {
 	return {
 		role: 'user',
 		...(request.memoryGrant && { memoryGrant: request.memoryGrant }),
+		...(request.memoryV2Disabled && { memoryV2Disabled: true as const }),
+		...(request.memoryV2Grant && { memoryV2Grant: request.memoryV2Grant }),
 		...(request.conversationSource && { conversationSource: request.conversationSource }),
 		...(imageRefs.length && { imageRefs }),
 		...(skillMentions?.length && { skillMentions }),
@@ -706,6 +748,54 @@ function savedTasks(ctx: RunContext): TaskDelivery | undefined {
 	return latest && { updates: [], latest };
 }
 
+interface MemoryV2TaskState {
+	cache: MemoryV2QuickCache;
+	selection?: MemoryV2QuickSelection;
+	steeringTexts?: string[];
+	targetVersion?: string;
+	/** 同任务已交付过的并行深度卡片文本：下一次普通往返不再重复注入。 */
+	deliveredParallelTexts?: string[];
+}
+
+function memoryV2SteeringTexts(current: readonly Message[]): string[] {
+	return current.filter(message => message.role === 'user' && message.id?.startsWith('steer:')
+		&& !message.subagentActivity && !message.conversationSource
+		&& !message.taskPrompt?.notice && !message.taskPrompt?.assignment
+		&& !message.promptSections?.length)
+		.map(message => message.content.trim()).filter(Boolean);
+}
+
+function memoryV2ResidentNote(cards: readonly MemoryV2QuickCard[]): Message | undefined {
+	return cards.length ? { ...promptMessage({ tag: 'resident_memory', text: residentSectionText(cards) }), residentMemory: true as const } : undefined;
+}
+
+function memoryV2RecallNote(cards: readonly MemoryV2QuickCard[]): Message | undefined {
+	return cards.length ? { ...promptMessage({ tag: 'recalled_memory', text: recallSectionText(cards) }), transient: true as const } : undefined;
+}
+
+function memoryV2SelectionWithCards(
+	selection: MemoryV2QuickSelection, residentCards: readonly MemoryV2QuickCard[], recallCards: readonly MemoryV2QuickCard[],
+): MemoryV2QuickSelection {
+	const itemsOf = (cards: readonly MemoryV2QuickCard[]) => cards.map((card, index) => ({
+		recordId: card.recordId, alias: card.id, version: card.version, scope: card.scope,
+		sourceFingerprints: [...card.sourceFingerprints], order: index,
+	}));
+	const residentItems = itemsOf(residentCards);
+	const recallItems = itemsOf(recallCards);
+	return {
+		...selection,
+		resident: {
+			...selection.resident, items: residentItems,
+			tokens: residentCards.length ? estimateTokens(residentPayload(residentCards)) : 0,
+		},
+		recall: {
+			...selection.recall, items: recallItems,
+			tokens: recallCards.length ? estimateTokens(recallPayload(recallCards)) : 0,
+		},
+		residentCount: residentItems.length, recallCount: recallItems.length,
+	};
+}
+
 export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowserEnabled?: () => boolean): ContextBuilder {
 	const imagesFor = createImageAttachments(app);
 	const taskDeliveries = new WeakMap<RunContext['task'], ReturnType<typeof placeTaskList>>();
@@ -722,20 +812,25 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 	const taskDirectoryRules = new WeakMap<RunContext['task'], SavedDirectoryRulesDelivery>();
 	/** 主聊天本轮真正发出的本地自动检索与 SearchLocal 回执引用：后续步骤与续做沿用，不为旧问题重新检索。 */
 	const taskRecall = new WeakMap<RunContext['task'], SavedRecallDelivery>();
-	/** 主聊天本轮实际展开并交付的 SearchMemory 回执引用；后续步骤与重启续做按身份、版本与预算恢复。 */
-	const taskMemoryReceipts = new WeakMap<RunContext['task'], SavedMemoryReceiptsDelivery>();
 	/** 本轮实际展开并交付的知识库回执范围：后续步骤与续做只在同一接收方/工作区内按原范围复核。 */
 	const taskKnowledge = new WeakMap<RunContext['task'], SavedKnowledgeDelivery>();
 	/** 本轮请求期间已确认的回执折叠组集合：同步内存状态，避免同一任务后续步骤重复写入。 */
 	const taskFoldGroups = new WeakMap<RunContext['task'], string[]>();
 	/** 主聊天本轮实际交付的本地图片引用与指纹：跨轮只按指纹复核本地图片，不保存字节、不重抓远程。 */
 	const taskImages = new WeakMap<RunContext['task'], SavedImagesDelivery>();
+	/** V2 双块快照与查询向量缓存：同任务工具往返、重试与局部刷新共用。 */
+	const taskMemoryV2 = new WeakMap<RunContext['task'], MemoryV2TaskState>();
 	return {
 		build: async (ctx, savedCurrent, maxBytes, reason = 'budget') => {
 			if (!ctx.permissions.canSendOutbound()) throw new Error('本次任务未授权使用模型服务。');
 			const resumed = ctx.resumeEvidence;
 			const versions = await resumed?.versions();
-			const current = resumed && versions ? savedCurrent.map((message) => resumed.project(message, versions)) : savedCurrent;
+			const rawCurrent = resumed && versions ? savedCurrent.map((message) => resumed.project(message, versions)) : savedCurrent;
+			// 助手调用记忆工具时带入的查询与原话不随历史/当前消息再次外发。
+			const current = rawCurrent.flatMap(message => {
+				const visible = withoutAutomaticMemory(message);
+				return visible ? [sanitizeMessageMemoryArgs(visible)] : [];
+			});
 			if (versions && ctx.runCompaction && [...versions.values()].includes(false)) ctx.runCompaction.summary = undefined;
 			const notes = ctx.inbox?.() ?? [];
 			const answering = notes.some(({ kind }) => kind === 'question');
@@ -751,31 +846,52 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const review = intent === 'review';
 			const generic = ctx.task.request.workspace?.mode === 'directory';
 			const dialog = ctx.task.request.conversationKind === 'dialog';
-			const memory = ctx.memory;
-			const memoryModelKey = JSON.stringify([ctx.model.providerId, ctx.model.model, ctx.model.reasoning ?? null]);
-			const memoryDestination = ctx.modelDestination;
-			const memoryRecipientKey = memory ? memoryRecipientBinding({
-				providerId: ctx.model.providerId, model: ctx.model.model, destination: memoryDestination,
-			}) : '';
-			const memoryLiveEnabled = Boolean(memory?.enabled());
-			const memoryGrantRequired = ctx.memoryGrantRequired === true;
-			const taskGrant = ctx.task.request.memoryGrant;
-			const memoryGrantAllowed = !memoryGrantRequired
-				? !taskGrant || (taskGrant.allowed === true && taskGrant.recipient === memoryRecipientKey)
-				: taskGrant?.allowed === true && taskGrant.recipient === memoryRecipientKey;
-			const latestSteering = [...current].reverse().find(message => message.role === 'user'
-				&& message.id?.startsWith('steer:') && !message.subagentActivity && !message.conversationSource
-				&& !message.taskPrompt?.notice && !message.taskPrompt?.assignment && !message.promptSections?.length);
-			const latestSteeringGrant = latestSteering?.memoryGrant;
-			const steeringGrantAllowed = !latestSteering || !latestSteeringGrant
-				|| (latestSteeringGrant.allowed === true && latestSteeringGrant.recipient === memoryRecipientKey);
-			const memoryMainEligible = memoryLiveEnabled && !review && !ctx.sideChat && !ctx.subagentId
-				&& !ctx.delegatedRun && !ctx.isolatedAgent && ctx.permissions.canSendOutbound()
-				&& !ctx.task.request.goalRound && !ctx.task.request.conversationSource
-				&& !ctx.task.request.subagentNotice && !ctx.task.request.selection && !ctx.task.request.automation;
-			ctx.memoryAuthorized = memoryMainEligible && memoryGrantAllowed && steeringGrantAllowed;
-			const memoryEligible = ctx.memoryAuthorized;
-			const memoryWorkspace = memory ? memoryWorkspacePath(ctx) : '';
+			// 双块与主模型规则绝不进入侧聊、子代理、隔离/委派、审查、选区、自动化、目标续轮或转发通知；
+			// 无法按真实协议结构复核最终载荷的聊天协议安全省略记忆，普通聊天照常继续。
+			const memoryV2Protocol = ctx.modelDestination?.api ?? ctx.memoryV2?.context.recipient?.protocol;
+			const memoryV2 = ctx.memoryV2 && !ctx.sideChat && !ctx.subagentId && !ctx.delegatedRun && !ctx.isolatedAgent
+				&& intent !== 'review' && !ctx.task.request.goalRound && !ctx.task.request.conversationSource
+				&& !ctx.task.request.subagentNotice && !ctx.task.request.selection && !ctx.task.request.automation
+				&& memoryV2ProtocolSupported(memoryV2Protocol)
+				? ctx.memoryV2 : undefined;
+			const memoryV2Steering = memoryV2SteeringTexts(current);
+			const memoryV2LiveContext = (): MemoryV2Context | undefined => {
+				const base = memoryV2?.context;
+				if (!base) return undefined;
+				if (!ctx.modelDestination) return base;
+				const live = recipientFromDestination({ providerId: ctx.model.providerId, model: ctx.model.model }, ctx.modelDestination);
+				return live ? { ...base, recipient: live } : base;
+			};
+			// 固定工具声明与执行许可：入口、授权、开关和本轮禁用实时取交集；不依赖命中、深度或网络结果。
+			let memoryV2Access: RunContext['memoryV2Access'];
+			let queryGuide: string | undefined;
+			if (memoryV2) {
+				const liveContext = memoryV2LiveContext() ?? memoryV2.context;
+				const deepReceiver = memoryV2.service.deepReceiver();
+				const evaluation = await memoryV2.service.evaluateTaskGrant(liveContext, {
+					grant: ctx.task.request.memoryV2Grant,
+					current: { recipient: liveContext.recipient, ...(deepReceiver ? { deepRecipient: deepReceiver } : {}) },
+				}).catch(() => undefined);
+				const settingsView = await memoryV2.service.getSettings(liveContext).catch(() => undefined);
+				const roundDisabled = ctx.task.request.memoryV2Disabled === true || isRoundMemoryDisabled(ctx.task.request.instruction) || memoryV2Steering.some(text => isRoundMemoryDisabled(text));
+				const initialText = ctx.task.request.instruction.trim();
+				const userTexts = [...new Set([...(initialText ? [initialText] : []), ...memoryV2Steering.map(text => text.trim()).filter(Boolean)])];
+				const entry = liveContext.entry ?? (liveContext.conversationKind === 'dialog' ? 'dialog' : 'agent');
+				const master = settingsView?.effective.masterEnabled === true;
+				memoryV2Access = {
+					query: !roundDisabled && master && evaluation?.tools.query === true,
+					write: !roundDisabled && master && evaluation?.tools.write === true,
+					deep: !roundDisabled && master && evaluation?.deep === true && Boolean(deepReceiver)
+						&& settingsView?.effective.deepEnabled === true && settingsView?.effective.deepAuthorized === true,
+					entry, userTexts, steeringTexts: memoryV2Steering,
+					resultBudgetTokens: Math.max(200, Math.min(8_000, Math.floor(maxBytes / 8))),
+				};
+				if (memoryV2Access.query) {
+					queryGuide = memoryQueryGuide(evaluation?.historyAvailable === true, memoryV2Access.deep, evaluation?.deepOriginal === true);
+				}
+			}
+			ctx.memoryV2Access = memoryV2Access;
+			ctx.memoryAuthorized = false;
 			const writingRules = ctx.writingRules && (!ctx.writingRulesCurrent || await ctx.writingRulesCurrent())
 				? ctx.writingRules : undefined;
 			const describe = (tool: Parameters<RunContext['permissions']['canCallTool']>[0]) =>
@@ -878,12 +994,24 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			// 只有显式禁用、只读等隔离模式使用独立窗口；任务聚焦只作为推荐，不重置或收缩已有会话窗口。
 			const toolMode: ToolTransport = ctx.toolTransport ?? 'flat';
 			const eventTransport = toolMode === 'native-changes' || toolMode === 'native-additions';
-			const surface = `${dialog ? 'dialog:' : ''}${noTools ? 'none' : ctx.goalCommand ? 'command' : responseSchema ? 'schema'
+			const baseSurface = `${dialog ? 'dialog:' : ''}${noTools ? 'none' : ctx.goalCommand ? 'command' : responseSchema ? 'schema'
 				: ctx.subagents?.inspecting ? 'inspect' : answering ? 'answering' : 'default'}`;
+			const memoryV2FixedAccess = ctx.memoryV2Access
+				? [...(ctx.memoryV2Access.query ? ['SearchMemory'] : []), ...(ctx.memoryV2Access.write ? ['WriteMemory'] : [])]
+				: [];
+			// 权限或契约变化使工具窗口重建；固定工具不因命中、窗口已满或重启被降级为待发现。
+			const memoryV2Surface = memoryV2FixedAccess.length
+				? ':mv2-' + createHash('sha256').update(JSON.stringify([...memoryV2FixedAccess].sort().map(name => {
+					const tool = registry.find(name);
+					return tool ? [name, tool.description, tool.inputSchema] : [name, null];
+				}))).digest('hex').slice(0, 12)
+				: '';
+			const mainSurface = baseSurface === 'default';
+			const surface = baseSurface + memoryV2Surface;
 			// 会话记录里的窗口只在主场景沿用；候选集要按旧窗口里的名称生成，还原定义要等候选集生成之后。
-			const restored = surface === 'default' ? ctx.toolWindow?.restored : undefined;
+			const restored = mainSurface ? ctx.toolWindow?.restored : undefined;
 			const readWindowState = (): ToolWindowState | undefined => {
-				if (ctx.toolWindow) return surface === 'default'
+				if (ctx.toolWindow) return mainSurface
 					? ctx.toolWindow.state ?? (restored && restoredToolWindow(restored)) : ctx.toolWindow.isolated?.[surface];
 				return localWindows.get(ctx)?.get(surface);
 			};
@@ -1015,8 +1143,23 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			}
 			const freshDiscoveredNames = discoveryBatches.flatMap((batch) => batch.names);
 			const scene = responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx);
+			// 同一批调用里进入计划模式后立即提交计划时，SubmitPlan 需随 EnterPlanMode 一并声明。
+			if (/(?:规划|计划|\bplan\b)/iu.test(text) && scene.some(tool => tool.name === 'EnterPlanMode') && !scene.some(tool => tool.name === 'SubmitPlan')) {
+				const submitPlan = registry.find('SubmitPlan');
+				if (submitPlan && describe(submitPlan) && ctx.permissions.canCallTool(submitPlan)) scene.push(submitPlan);
+			}
+			// 固定声明：允许入口的两项记忆工具从首轮就进入推荐、首配与保留集合，不受聚焦清单或延迟搜索影响。
+			const memoryV2FixedCandidates = new Set<string>(ctx.memoryV2Access
+				? [...(ctx.memoryV2Access.query ? ['SearchMemory'] : []), ...(ctx.memoryV2Access.write ? ['WriteMemory'] : [])]
+				: []);
+			const fixedVisibleNames = scene
+				.filter(tool => memoryV2FixedCandidates.has(tool.name)
+					&& (!answering || canUseToolWhileAnswering(tool.name))
+					&& (!ctx.subagents?.inspecting || answering || tool.name === 'read_subagent_result'))
+				.map(tool => tool.name);
+			const protectedToolNames = [...new Set([...controlToolNames, ...fixedVisibleNames])];
 			const visibleTools = scene
-				.filter(({ name }) => (!answering || canUseToolWhileAnswering(name)) && (!localTools || reuseWindow || localTools.includes(name))
+				.filter(({ name }) => (!answering || canUseToolWhileAnswering(name)) && (!localTools || reuseWindow || localTools.includes(name) || fixedVisibleNames.includes(name))
 					&& (!ctx.subagents?.inspecting || answering || name === 'read_subagent_result'));
 			const projectMcpSurface = !ctx.goalCommand && !noTools && !ctx.subagents?.inspecting && !responseSchema && !answering;
 			const projectMcp = projectMcpSurface && (!localTools || reuseWindow);
@@ -1026,16 +1169,37 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const taskList = ctx.chatTasks && listTool && ctx.permissions.canCallTool(listTool) ? await boundedTaskList(ctx.chatTasks) : undefined;
 			const conversations = conversationSearch(text.toLowerCase());
 			for (const name of discoveredDirectNames) suggested.add(name);
-			const selected = localTools ? new Set(names.filter((name) => localTools.includes(name)))
-				: answering ? new Set(names)
+			const selected = new Set<string>(localTools ? names.filter((name) => localTools.includes(name))
+				: answering ? names
 				: taskToolNames(names, {
 					text, analyzeData: aggregate, browser: Boolean(browser), discovered: suggested,
 					used,
 					searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
-					conversations: conversations && conversations.size < 5 ? conversations : undefined,
+					conversations: conversations && conversations.size ? conversations : undefined,
 					hasSkills: Boolean(skills?.guidance || original.skillMentions?.length), hasChildren: Boolean(ctx.subagents?.hasChildren?.()),
 					hasTasks: Boolean(taskList?.tasks.length || taskList?.remaining), sideChat: Boolean(ctx.sideChat), generic, hasMcp: ctx.mcpRun?.hasServers() ?? false,
-				});
+				}));
+			for (const name of fixedVisibleNames) selected.add(name);
+			for (const commandName of ['Bash', 'PowerShell']) {
+				if (!selected.has(commandName)) continue;
+				for (const companion of ['ShellJobOutput', 'ShellJobStop']) {
+					if (visibleTools.some(tool => tool.name === companion)) selected.add(companion);
+				}
+			}
+			const skillIntentText = Boolean(original.skillMentions?.length) || /技能|skill/iu.test(text);
+			for (const name of names) {
+				if (skillToolNames.has(name) && skillIntentText && !ctx.sideChat && !ctx.subagentId) selected.add(name);
+			}
+			if (ctx.conversationTools?.allows('SendConversationMessage') && /(?:发送|投递|转发|回复给|send|forward)/iu.test(text)
+				&& visibleTools.some(tool => tool.name === 'SendConversationMessage')) {
+				selected.add('SendConversationMessage');
+			}
+			// 目标验收轮需要本机命令回执时声明当前可见的命令工具。
+			if (ctx.task.request.goalRound && !ctx.sideChat && !ctx.subagentId) {
+				for (const name of names) {
+					if (registry.lookup?.(name)?.category === 'shell') selected.add(name);
+				}
+			}
 			// 工具声明窗口：按最终模型能力选择原生事件或扁平追加，跨轮复用并在真实压缩换窗时同步重整。
 			// 远端工具的身份与声明都取自本次组装已按权限过滤的场景：每次组装只建一次表，不按名称重建远端目录。
 			let remoteTools: Map<string, ToolDefinition & { mcp: McpToolMetadata }> | undefined;
@@ -1087,6 +1251,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const requiredNames = new Set<string>();
 			const recommendation = localTools ?? selected;
 			for (const name of recommendation) if (nativeByName.has(name) || mcpByName.has(name)) requiredNames.add(name);
+			for (const name of fixedVisibleNames) if (nativeByName.has(name) || mcpByName.has(name)) requiredNames.add(name);
 			// 原生延迟搜索：已有窗口只追加明确要求、流程必需或真实搜索到的工具；效率建议与任务推断只在本轮尾部提示去搜索，
 			// 不擅自改动常驻声明，也不伪造搜索回执。非原生通道保持只追加到压缩换窗。
 			const deferredToolHints = new Set<string>();
@@ -1096,9 +1261,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				const activeNames = new Set(previousActiveSpecs.map(({ name }) => name));
 				const hardRequired = (name: string) => controlToolNames.has(name)
 					|| name === deferredSearchName
-					|| (name === deferredInvokeName && (ctx.mcpRun?.hasServers() ?? false))
+					|| (name === deferredInvokeName && ((ctx.mcpRun?.hasServers() ?? false) || currentUsesChannel))
 					|| discoveredDirectNames.has(name) || freshDiscoveredNames.includes(name)
-					|| explicitTokens.has(name.toLowerCase());
+					|| fixedVisibleNames.includes(name) || explicitTokens.has(name.toLowerCase());
 				for (const name of [...requiredNames]) {
 					if (activeNames.has(name) || hardRequired(name)) continue;
 					requiredNames.delete(name);
@@ -1135,9 +1300,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			}
 			// 普通会话固定使用通用模板，计算/分析等任务专用指导只进本轮尾部提醒，避免跨任务切换模板破坏前缀。
 			const promptKind: SystemPromptKind = dialog ? 'dialog' : ctx.isolatedAgent || ctx.subagentId ? 'child' : 'chat';
-			const initialNames = [...selected, ...mcpTools.map(({ name }) => name)];
-			const keepNames = [...requiredNames, ...used,
-				...(sameLayout ? previousActiveSpecs.map(({ name }) => name) : [])];
+			const initialNames = [...new Set([...fixedVisibleNames, ...selected, ...mcpTools.map(({ name }) => name)])];
+			const keepNames = [...new Set([...fixedVisibleNames, ...requiredNames, ...used,
+				...(sameLayout ? previousActiveSpecs.map(({ name }) => name) : [])])];
 			// 残留的占位只在服务仍重连且身份有效、或当前候选已出现时保留；否则撤下，不借旧缓存恢复权限。
 			const pendingStillValid = (spec: ToolSpec): boolean => {
 				if (!spec.pending) return true;
@@ -1165,10 +1330,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			let toolPlan = planToolWindow({
 				previous: recovered, mode: toolMode, surface, reset: !sameLayout,
 				initialNames, keepNames, alwaysNames: [...requiredNames], requiredNames: [...requiredNames],
+				protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 				turnAnchor, discoveries: discoveryBatches, candidates, validAnchors,
 			});
 			let tools: ToolSpec[] = toolPlan.active;
 			let finalPlan = toolPlan;
+			let toolsUnavailable = toolPlan.unavailable === true;
+			const blockedToolNames = new Set<string>(toolPlan.trimmed ?? []);
 			const replayToolSearch = (message: Message): Message => {
 				if (message.role !== 'tool' || message.isError) return message;
 				let content = message.content;
@@ -1586,28 +1754,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				pending.push(delivery);
 				dispatchEffects.push(() => taskDirectoryRules.set(ctx.task, delivery));
 			}
-			// 长期记忆常驻索引不再写进开场或历史检查点：每次请求按当前授权重新读取，
-			// 作为独立一块放在全部保留历史（含摘要）之后、本轮第一条任务消息之前。
-			let memoryResident: ResidentMemoryResult | undefined;
 			let residentMemoryNote: Message | undefined;
-			if (memoryEligible && memory) {
-				memory.beginBuild?.();
-				try {
-					memoryResident = await memory.resident();
-				} catch { /* 长期记忆读取失败不阻断普通聊天。 */ }
-				if (memoryResident?.text) {
-					residentMemoryNote = { ...promptMessage({ tag: 'memory-index', text: memoryResident.text, source: {
-						kind: 'memory', path: '.scribe-ai/long-term-memory',
-						fingerprint: createHash('sha256').update(memoryResident.text).digest('hex'),
-					} }), residentMemory: true as const };
-				}
-			}
 			const updates = detached ? [] : journal.updates(values);
 			const latestCollaboration = new Map([...prior, ...saved, ...updates].filter(({ key }) => key.startsWith('collaboration:'))
 				.map(({ key, section }) => [key, section]));
 			const allowCheckpoint = (item: PromptCheckpoint): boolean => {
 				const { key, section } = item;
-				if (key === 'memory-index') return false;
+				if (key === 'memory-index' || automaticMemorySection(section)) return false;
 				if (hiddenDirectory(key)) return false;
 				if (section.scopePath && !activePaths.has(section.scopePath)) return false;
 				if (key.startsWith('collaboration:')) {
@@ -1851,6 +2004,77 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					sideSkills.set(message, recovered);
 					return { ...message, content: recovered };
 				}));
+			// 记忆 V2 工具回执：当前请求只发送紧凑 JSON，会话与交付记录只保留引用；失效时保留无正文的失效回执。
+			const paired = new Map([...memoryReceiptPairs(historyInput), ...memoryReceiptPairs(current), ...memoryReceiptPairs(outgoing)]);
+			const v2ReceiptProjections = new Map<string, { content: string; descriptor?: SavedMemoryV2Receipt; tool: 'SearchMemory' | 'WriteMemory'; saved?: SavedMemoryV2Receipt; callId?: string }>();
+			const newV2Receipts: SavedMemoryV2Receipt[] = [];
+			if (memoryV2) {
+				const liveContext = memoryV2LiveContext();
+				const savedReceipts = new Map<string, SavedMemoryV2Receipt>();
+				for (const records of ctx.delivered?.saved.values() ?? []) {
+					for (const [token, receipt] of allMemoryV2ReceiptsAt(records)) savedReceipts.set(token, receipt);
+				}
+				const tokens = new Map<string, { tool: 'SearchMemory' | 'WriteMemory'; inCurrent: boolean; callId?: string }>();
+				const collectToken = (message: Message, inCurrent: boolean) => {
+					if (message.role !== 'tool' || !paired.get(message)?.direct) return;
+					let info: { tool: 'SearchMemory' | 'WriteMemory'; token: string } | undefined = message.memoryV2Receipt;
+					if (!info) {
+						const parsed = parseMemoryV2ReceiptMarker(message.content);
+						if (parsed) info = { tool: parsed.tool, token: parsed.token };
+					}
+					if (!info || typeof info.token !== 'string' || (info.tool !== 'SearchMemory' && info.tool !== 'WriteMemory')) return;
+					// 调用工具名、令牌前缀与引用标记必须一致，混用其他工具令牌不参与恢复。
+					if (message.toolName && message.toolName !== info.tool) return;
+					if (info.tool === 'SearchMemory' && !info.token.startsWith('r_')) return;
+					if (info.tool === 'WriteMemory' && !info.token.startsWith('w_')) return;
+					const currentToken = tokens.get(info.token);
+					tokens.set(info.token, {
+						tool: info.tool, inCurrent: inCurrent || currentToken?.inCurrent === true,
+						...(message.toolCallId ?? currentToken?.callId ? { callId: message.toolCallId ?? currentToken?.callId } : {}),
+					});
+				};
+				for (const message of historyInput) collectToken(message, false);
+				for (const message of current) collectToken(message, true);
+				for (const message of outgoing) collectToken(message, true);
+				if (liveContext) {
+					const staleSearch = JSON.stringify({ status: 'stale', items: [], analysis: null, excerpt: null, job: null, gaps: ['结果已失效'], truncated: false, detail: null });
+					const staleWrite = JSON.stringify({ status: 'stale', id: null, v: null, undo: null, reason: 'stale' });
+					for (const [token, info] of tokens) {
+						const saved = savedReceipts.get(token);
+						let projected: { content: string; descriptor?: SavedMemoryV2Receipt; stale: boolean } | undefined;
+						try {
+							projected = await memoryV2.service.projectToolReceipt(liveContext, {
+								token, tool: info.tool, saved, grant: ctx.task.request.memoryV2Grant,
+								instruction: ctx.task.request.instruction, steeringTexts: memoryV2Steering,
+								...(info.callId ? { callId: info.callId } : {}),
+							});
+						} catch { projected = undefined; }
+						const content = projected?.content ?? (info.tool === 'SearchMemory' ? staleSearch : staleWrite);
+						const descriptor = projected?.descriptor ?? saved;
+						v2ReceiptProjections.set(token, { content, ...(descriptor ? { descriptor } : {}), tool: info.tool, ...(saved ? { saved } : {}), ...(info.callId ? { callId: info.callId } : {}) });
+						if (info.inCurrent && !saved && descriptor && !newV2Receipts.some(item => item.token === token)) {
+							newV2Receipts.push(descriptor);
+						}
+					}
+				}
+			}
+			const projectedV2Message = (message: Message): Message | undefined => {
+				const pair = paired.get(message);
+				if (!pair) return undefined;
+				const marker = parseMemoryV2ReceiptMarker(message.content);
+				const info = message.memoryV2Receipt ?? marker;
+				const projection = info && v2ReceiptProjections.get(info.token);
+				if (pair.direct && projection && info?.tool === pair.tool && projection.tool === pair.tool &&
+					(!marker || marker.token === info.token) && projection.callId === message.toolCallId &&
+					!ctx.task.request.memoryV2Disabled) return { ...message, content: projection.content };
+				const content = pair.tool === 'SearchMemory' ? JSON.stringify(searchResult('stale')) :
+					JSON.stringify({ status: 'stale', id: null, v: null, undo: null, reason: 'stale' });
+				return { role: 'tool', toolCallId: message.toolCallId, toolName: pair.name, content, isError: true };
+			};
+			for (let index = 0; index < outgoing.length; index++) {
+				const projected = projectedV2Message(outgoing[index]!);
+				if (projected) outgoing[index] = projected;
+			}
 			const historySources = new Map<Message, Message>();
 			const replacedPlan = ctx.task.request.approvedPlanTaskId ?? (priorDraft ? ctx.task.request.revisesPlanTaskId : undefined);
 			const replacedPlanCalls = new Map<string, boolean>();
@@ -1968,6 +2192,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 			});
 			const projectHistory = (rawMessage: Message, index: number): Message | undefined => {
+				// 记忆 V2 工具回执按当前引用、版本与授权投影；旧格式回执继续按安全省略处理。
+				const v2Projected = projectedV2Message(rawMessage);
+				if (v2Projected) return v2Projected;
 				// 已交付的点选技能正文与附带材料回到当轮首条用户消息或插话上：技能正文在前、材料在后，都排在共享待办的完整清单之前，与当初发送的顺序一致。
 				const withReplayed = (message: Message): Message => {
 					const original = historyOriginal[index]!;
@@ -2015,7 +2242,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 				if (index < (ctx.sideReferenceCount ?? 0)) {
 					const safeSections = message.promptSections?.filter((section) => !section.scopePath || activePaths.has(section.scopePath));
-					const calls = message.toolCalls?.map(({ name, id, input }) => !name.startsWith('Memory') && name !== 'WriteMemory'
+					const calls = message.toolCalls?.map(({ name, id, input }) => !name.startsWith('Memory') && name !== 'WriteMemory' && name !== 'SearchMemory'
 						? { name, id, input } : { name, id });
 					const data = JSON.stringify({ role: message.role, content: promptText(safeSections ? { ...message, promptSections: safeSections } : message),
 						...(calls?.length && { calls }),
@@ -2036,7 +2263,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (message.role === 'tool' && (['MemoryRead', 'MemorySearch', 'HistorySearch', 'SearchChatHistory', 'WriteMemory'].includes(message.toolName ?? '')
 					|| (!ctx.knowledge && (message.toolName === knowledgeLookupToolName || isKnowledgeLookupContent(message.content)))
 					|| (!ctx.recall && (message.toolName === 'SearchLocal' || message.content.startsWith('<!--scribe-recall:')))
-					|| (!(memoryEligible && memory) && (message.toolName === 'SearchMemory' || message.content.startsWith('<!--scribe-memory-recall:'))))) {
+					|| message.toolName === 'SearchMemory' || message.content.startsWith('<!--scribe-memory-recall:'))) {
 					return { ...message, content: 'Historical special tool receipt omitted: it cannot be verified under current authorization. Re-run the tool if the result is needed.' };
 				}
 				// 通过核对的 read_skill 回执恢复当初交付的技能正文，带 id 的 list_skills 回执恢复交付时的配套文件清单；
@@ -2092,14 +2319,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const replayHistory = modified ?? historyInput;
 			const attachedNotes: SelectedNote[] = [];
 			let checkHistoricalLine: (() => Promise<void>) | undefined;
-			let memoryValidation: {
-				refs: MemoryEntryRef[];
-				modelKey: string;
-				workspacePath: string;
-				recipientKey: string;
-				destination?: QueuedModelDestination;
+			let memoryV2Validation: {
+				selection: MemoryV2QuickSelection;
+				residentText?: string;
+				recallText?: string;
+				taskMessage?: Message;
 			} | undefined;
-			const verifyAccess = async (address?: string, _destinationFingerprint?: string) => {
+			const verifyAccess = async (address?: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => {
 				if (!ctx.permissions.canSendOutbound()) {
 					throw new SkillAccessChangedError('发送前外发授权已撤销。');
 				}
@@ -2117,6 +2343,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
 				if (tools.length) {
 					const liveTools = new Map(sceneTools(registry.all(), ctx).map((tool) => [tool.name, tool]));
+					if (/(?:规划|计划|\bplan\b)/iu.test(ctx.task.request.instruction) && liveTools.has('EnterPlanMode') && !liveTools.has('SubmitPlan')) {
+						const submitPlan = registry.find('SubmitPlan');
+						if (submitPlan && allowed(submitPlan)) liveTools.set('SubmitPlan', submitPlan);
+					}
 					for (const { name } of tools) {
 						const live = liveTools.get(name);
 						if (!live || !allowed(live) || (ctx.canDescribeTool && !ctx.canDescribeTool(live))) {
@@ -2147,26 +2377,85 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					throw new SkillAccessChangedError('发送前检索资料或授权已变化。');
 				}
 				if (knowledgeProjection?.hasEvidence && !knowledgeProjection.valid()) throw new SkillAccessChangedError('发送前知识库检索资料或授权已变化。');
-				if (memoryValidation) {
-					const modelKey = JSON.stringify([ctx.model.providerId, ctx.model.model, ctx.model.reasoning ?? null]);
-					const currentWorkspace = memoryWorkspacePath(ctx);
-					const currentRecipientKey = memoryRecipientBinding({
-						providerId: ctx.model.providerId, model: ctx.model.model, destination: ctx.modelDestination,
-					});
-					const currentGrant = !memoryGrantRequired || (
-						ctx.task.request.memoryGrant?.allowed === true && ctx.task.request.memoryGrant.recipient === currentRecipientKey
+				if (memoryV2Validation) {
+					// V2 绑定接收方供应商、模型、协议、规范化服务地址与连接指纹：必须按实际发送地址的路径前缀及传入连接指纹核对。
+					const expectedRecipient = memoryV2Validation.selection.binding.recipient;
+					const addressAllowed = memoryV2AddressAllowed(
+						address,
+						ctx.modelDestination,
+						expectedRecipient,
+						{ destinationFingerprint, routeFingerprint, search },
 					);
-					const addressAllowed = memoryAddressAllowed(address, memoryValidation.destination);
-					const allowed = memoryEligible && Boolean(ctx.memory?.enabled()) && ctx.permissions.canSendOutbound()
-						&& modelKey === memoryValidation.modelKey && currentWorkspace === memoryValidation.workspacePath
-						&& currentRecipientKey === memoryValidation.recipientKey && addressAllowed && currentGrant
-						&& !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && !ctx.isolatedAgent && ctx.task.request.intent !== 'review'
-						&& !ctx.task.request.automation
-						&& await ctx.memory!.validate(memoryValidation.refs, { workspacePath: currentWorkspace }).catch(() => false);
+					const liveCtx = memoryV2LiveContext();
+					const validated: MemoryV2QuickValidateResult = memoryV2 && liveCtx
+						? await memoryV2.service.quickValidate(liveCtx, {
+							selection: memoryV2Validation.selection,
+							instruction: ctx.task.request.instruction,
+							steeringTexts: memoryV2Steering,
+							grant: ctx.task.request.memoryV2Grant,
+						}).catch(() => ({ valid: false }))
+						: { valid: false };
+					// 复核组装后的实际消息内容、位置、引用与版本，不能只核对条目编号。
+					const verifyBlocks = (): boolean => {
+						const residentMessages = request.messages.flatMap((message, index) => (message.promptSections ?? [])
+							.filter(section => section.tag === 'resident_memory').map(section => ({ index, message, section })));
+						const recallMessages = request.messages.flatMap((message, index) => (message.promptSections ?? [])
+							.filter(section => section.tag === 'recalled_memory').map(section => ({ index, message, section })));
+						const expectResident = memoryV2Validation!.residentText !== undefined;
+						const expectRecall = memoryV2Validation!.recallText !== undefined;
+						if (residentMessages.length !== (expectResident ? 1 : 0) || recallMessages.length !== (expectRecall ? 1 : 0)) return false;
+						if (!expectResident && request.messages.some(message => message.residentMemory === true)) return false;
+						let taskIndex = memoryV2Validation!.taskMessage ? request.messages.indexOf(memoryV2Validation!.taskMessage) : -1;
+						if (taskIndex < 0) {
+							for (let index = request.messages.length - 1; index >= 0; index--) {
+								const message = request.messages[index]!;
+								if (message.role === 'user' && message.taskPrompt && !message.taskPrompt.notice && !message.taskPrompt.assignment) {
+									taskIndex = index;
+									break;
+								}
+							}
+						}
+						if (expectResident) {
+							const entry = residentMessages[0]!;
+							if (entry.message.role !== 'user' || entry.message.residentMemory !== true || (entry.message.promptSections?.length ?? 0) !== 1) return false;
+							if (entry.section.text !== memoryV2Validation!.residentText) return false;
+							const cards = validated.residentCards ?? [];
+							if (!cards.length || residentSectionText(cards) !== memoryV2Validation!.residentText) return false;
+							if (taskIndex >= 0 && entry.index >= taskIndex) return false;
+							if (recallMessages[0] && entry.index >= recallMessages[0].index) return false;
+						}
+						if (expectRecall) {
+							const entry = recallMessages[0]!;
+							if (entry.message.role !== 'user' || entry.message.transient !== true || (entry.message.promptSections?.length ?? 0) !== 1) return false;
+							if (entry.section.text !== memoryV2Validation!.recallText || entry.index !== request.messages.length - 1) return false;
+							const cards = validated.recallCards ?? [];
+							if (!cards.length || recallSectionText(cards) !== memoryV2Validation!.recallText) return false;
+						}
+						return true;
+					};
+					const contentAllowed = validated.valid && verifyBlocks();
+					const allowed = contentAllowed && addressAllowed && ctx.permissions.canSendOutbound()
+						&& !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && !ctx.isolatedAgent
+						&& ctx.task.request.intent !== 'review' && !ctx.task.request.automation
+						&& (!memoryV2 || memoryV2LiveContext() !== undefined);
 					if (!allowed) {
-						throw new SkillAccessChangedError(addressAllowed
-							? '发送前长期记忆的作用域、权限、模型或版本已变化。'
-							: '发送前模型接收地址与已授权接收方不一致。');
+						throw new SkillAccessChangedError(!addressAllowed
+							? '发送前模型接收地址与已授权接收方不一致。'
+							: '发送前长期记忆 V2 的内容、位置、引用、版本或权限已变化。');
+					}
+				}
+				if (memoryV2 && v2ReceiptProjections.size) {
+					const liveCtx = memoryV2LiveContext();
+					if (!liveCtx) throw new SkillAccessChangedError('发送前长期记忆工具回执的授权或上下文已变化。');
+					for (const [token, entry] of v2ReceiptProjections) {
+						const currentProjection = await memoryV2.service.projectToolReceipt(liveCtx, {
+							token, tool: entry.tool, saved: entry.saved ?? entry.descriptor, grant: ctx.task.request.memoryV2Grant,
+							instruction: ctx.task.request.instruction, steeringTexts: memoryV2Steering,
+							...(entry.callId ? { callId: entry.callId } : {}),
+						}).catch(() => undefined);
+						if (!currentProjection || currentProjection.content !== entry.content) {
+							throw new SkillAccessChangedError('发送前长期记忆工具回执的授权、版本或来源已变化。');
+						}
 					}
 				}
 				for (const { path, text } of changedDirectories) {
@@ -2201,22 +2490,132 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					throw new SkillAccessChangedError('发送前历史图片的来源、权限或接收方已变化。');
 				}
 			};
+			// V2 快速路径：在派发前再核验前完成双块选择、主模型固定规则与快照缓存；读取失败不阻断聊天。
+			let v2Prepared: { result: MemoryV2QuickResult; residentCards: MemoryV2QuickCard[]; recallCards: MemoryV2QuickCard[] } | undefined;
+			let v2ResidentCards: MemoryV2QuickCard[] = [];
+			let v2RecallCards: MemoryV2QuickCard[] = [];
+			const parallelCardKey = (card: MemoryV2QuickCard) => `${card.recordId}:${card.version}`;
+			const parallelCardKeys = new Set<string>();
+			const parallelJobs: { id: string; keys: string[] }[] = [];
+			let v2ResidentMessage: Message | undefined;
+			let v2RecallMessage: Message | undefined;
+			if (memoryV2) {
+				const state = taskMemoryV2.get(ctx.task) ?? { cache: {} };
+				taskMemoryV2.set(ctx.task, state);
+				const context = memoryV2LiveContext();
+				const instruction = ctx.task.request.instruction;
+				const presentTexts: string[] = [...(state.deliveredParallelTexts ?? [])];
+				for (const message of replayHistory ?? []) {
+					if (message.content) presentTexts.push(message.content);
+					for (const section of message.promptSections ?? []) if (section.text) presentTexts.push(section.text);
+				}
+				for (const message of current) if (message.role === 'tool' && message.content) {
+					let info: { token: string } | undefined = message.memoryV2Receipt;
+					if (!info) { const parsed = parseMemoryV2ReceiptMarker(message.content); if (parsed) info = parsed; }
+					const projected = info ? v2ReceiptProjections.get(info.token)?.content : undefined;
+					presentTexts.push(projected ?? message.content);
+				}
+				if (ctx.manualSummary) presentTexts.push(ctx.manualSummary);
+				const savedForTask = ctx.delivered?.saved.get(ctx.task.id);
+				// 同任务恢复即使找不到原交付记录，也不能改用重新检索的新证据。
+				const restoring = Boolean(ctx.promptResuming) && !state.selection;
+				const recentTexts = [...(replayHistory ?? []), ...current]
+					.filter(message => (message.role === 'user' || message.role === 'assistant') && message.content.trim()
+						&& !message.subagentActivity && !message.local && !message.incomplete
+						&& !(message.promptSections ?? []).some(section => section.tag === 'resident_memory' || section.tag === 'recalled_memory'))
+					.map(message => message.content.trim())
+					.filter((text, index, all) => all.lastIndexOf(text) === index)
+					.slice(-6);
+				const activeSubject = activeNote ? activeNote.split(/[\\/]/u).pop()?.replace(/\.[^.]+$/u, '') || undefined : undefined;
+				try {
+					if (context) {
+						let quick: MemoryV2QuickResult;
+						if (restoring) {
+							const collected = collectMemoryV2Selection(savedForTask ?? []);
+							quick = await memoryV2.service.quickRestore(context, {
+								selection: collected.found && collected.complete ? collected.selection : undefined,
+								instruction, steeringTexts: memoryV2Steering, recentTexts, activeSubject, presentTexts, grant: ctx.task.request.memoryV2Grant,
+							});
+						} else {
+							const previous = state.selection ? {
+								selection: state.selection,
+								deltaTexts: memoryV2Steering.filter(text => !state.steeringTexts?.includes(text)),
+								targetChanged: state.targetVersion !== undefined && state.targetVersion !== context.targetVersion,
+							} : null;
+							quick = await memoryV2.service.quickPrepare(context, {
+								instruction, steeringTexts: memoryV2Steering, recentTexts, activeSubject, presentTexts,
+								grant: ctx.task.request.memoryV2Grant, previous, cache: state.cache, signal: ctx.signal,
+							});
+						}
+						v2Prepared = { result: quick, residentCards: [...quick.residentCards], recallCards: [...quick.recallCards] };
+						v2ResidentCards = [...quick.residentCards];
+						v2RecallCards = [...quick.recallCards];
+						if (quick.selection) {
+							state.selection = quick.selection;
+							state.steeringTexts = [...memoryV2Steering];
+							state.targetVersion = context.targetVersion;
+						}
+					}
+				} catch { v2Prepared = undefined; }
+				if (v2Prepared?.result.allowed && context) {
+					// 并行深度结果只投影为下一已有请求的动态块卡片，共用动态条数与容量，不额外唤醒模型。
+					const collected = await memoryV2.service.collectDeepDelivery(context, { grant: ctx.task.request.memoryV2Grant }).catch(() => ({ jobs: [] }));
+					if (collected.jobs.length) {
+						const limit = v2Prepared.result.effective?.recallLimit ?? 3;
+						const budget = v2Prepared.result.effective?.recallBudgetTokens ?? 800;
+						const present = new Set(presentTexts);
+						for (const card of v2ResidentCards) present.add(card.text);
+						for (const card of v2RecallCards) present.add(card.text);
+						let cards = [...v2RecallCards];
+						for (const job of collected.jobs) {
+							const allKeys = job.cards.map(parallelCardKey);
+							const fresh = job.cards.filter(card => !present.has(card.text)
+								&& !cards.some(existing => existing.recordId === card.recordId && existing.version === card.version));
+							if (!fresh.length) {
+								// 卡片已在常驻/回执/现有选择中完整给出；不重复进入尾块，仅按最终实际发出确认。
+								if (job.cards.every(card => cards.some(existing => parallelCardKey(existing) === parallelCardKey(card))
+									|| present.has(card.text))) parallelJobs.push({ id: job.id, keys: [] });
+								continue;
+							}
+							if (cards.length + fresh.length > limit) continue;
+							const candidate = [...cards, ...fresh];
+							if (estimateTokens(recallPayload(candidate)) > budget) continue;
+							cards = candidate;
+							for (const card of fresh) present.add(card.text);
+							for (const key of allKeys) parallelCardKeys.add(key);
+							parallelJobs.push({ id: job.id, keys: fresh.map(parallelCardKey) });
+						}
+						if (cards.length > v2RecallCards.length) {
+							v2RecallCards = cards;
+							v2Prepared.recallCards = cards;
+							v2Prepared.result = { ...v2Prepared.result, recallCards: cards };
+						}
+					}
+				}
+				if (v2Prepared) {
+					v2ResidentMessage = memoryV2ResidentNote(v2Prepared.residentCards);
+					v2RecallMessage = memoryV2RecallNote(v2Prepared.recallCards);
+					residentMemoryNote = v2ResidentMessage;
+				}
+			}
 			const request: ModelRequest = {
 				...ctx.model,
 				...((noTools || localTools) && { focusedTools: true as const }),
 				...(calculationDelivery && { calculationDelivery: true as const }),
-				system: workspaceSystem ?? buildSystemPrompt(promptKind, statusLanguage),
+				system: appendMainRule(workspaceSystem ?? buildSystemPrompt(promptKind, statusLanguage),
+					mainRuleFor(memoryV2?.context.entry, v2Prepared?.result.allowed === true),
+					finalPlan.requestTools.some(tool => tool.name === 'SearchMemory') ? queryGuide : undefined),
 				messages: [],
 				tools: finalPlan.requestTools,
 				...(responseSchema && { responseSchema }),
 				signal: ctx.signal,
 				sessionId: review ? ctx.task.id : ctx.subagentId ?? ctx.task.request.conversationId,
-				async revalidateForWarming(address: string) {
-					await verifyAccess(address);
+				async revalidateForWarming(address: string, search?: string) {
+					await verifyAccess(address, undefined, undefined, search);
 					return true;
 				},
-				async beforeSend(address?: string, destinationFingerprint?: string) {
-					await verifyAccess(address, destinationFingerprint);
+				async beforeSend(address?: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) {
+					await verifyAccess(address, destinationFingerprint, routeFingerprint, search);
 					await journal?.record(updates);
 					if (mcpUpdateValue) await journal?.repeat(mcpUpdateValue);
 					if (journal && changedDirectories.length) {
@@ -2262,6 +2661,18 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				+ (taskList ? messageBytes(promptMessage(fullTaskList(taskList))) : 0) + eventReserve;
 			let available = maxBytes - fixedBudgetBytes();
 			const firstBytes = messageBytes(outgoing[0] ?? promptMessage());
+			// 硬预算不足时先整条撤下动态块（最低优先级），再按低优先级整条撤销常驻，保障任务消息能装入。
+			if (v2Prepared && available < firstBytes) {
+				v2RecallCards = [];
+				v2RecallMessage = undefined;
+				while (v2ResidentCards.length && maxBytes - fixedBudgetBytes() < firstBytes) {
+					v2ResidentCards = v2ResidentCards.slice(0, -1);
+					const next = memoryV2ResidentNote(v2ResidentCards);
+					v2ResidentMessage = next;
+					residentMemoryNote = next;
+				}
+				available = maxBytes - fixedBudgetBytes();
+			}
 			// 摘要放不下时与旧行为一致地省略固定摘要，不因它挤掉本轮提问或历史。
 			if (manualSummaryIncluded && available < firstBytes) {
 				prefix = openingPrefix;
@@ -2279,8 +2690,11 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						previous: finalPlan.state, mode: toolMode, surface, reset: true,
 						initialNames: [], keepNames: [...requiredNames, ...recentUsed],
 						alwaysNames: [...new Set([...requiredNames, ...retainedDiscoveredNames])],
+						protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 						turnAnchor, discoveries: [], candidates, validAnchors,
 					});
+					toolsUnavailable = finalPlan.unavailable === true;
+					for (const name of finalPlan.trimmed ?? []) blockedToolNames.add(name);
 					tools = finalPlan.active;
 					request.tools = finalPlan.requestTools;
 					eventReserve = eventTransport ? toolEventReserve(finalPlan.state.events) : 0;
@@ -2426,18 +2840,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					}
 				}
 			}
-			const memoryInputs: { key: string; text: string; message: Message }[] = [];
-			if (memoryEligible) {
-				const initial = outgoing[0];
-				if (initial?.role === 'user' && !initial.taskPrompt?.notice && !initial.taskPrompt?.assignment && !initial.conversationSource) {
-					const text = userPromptParts(initial).instruction;
-					if (text.trim()) memoryInputs.push({ key: `task:${ctx.task.id}:initial`, text, message: initial });
-				}
-				for (const message of outgoing) {
-					if (message.role !== 'user' || !message.id?.startsWith('steer:') || !message.content.trim()) continue;
-					memoryInputs.push({ key: message.id, text: userPromptParts(message).instruction || message.content, message });
-				}
-			}
 			const firstCheckpoint = checkpointMessages.get(instruction);
 			if (firstCheckpoint) checkpointMessages.set(outgoing[0], firstCheckpoint);
 			let latestFoldRecord: SavedReceiptFoldDelivery | undefined;
@@ -2513,8 +2915,11 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					previous: toolPlan.state, mode: toolMode, surface, reset: true,
 					initialNames: [], keepNames: [...requiredNames, ...recentUsed],
 					alwaysNames: [...new Set([...requiredNames, ...retainedDiscoveredNames])],
+					protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 					turnAnchor, discoveries: discoveryBatches, candidates, validAnchors: retainedAnchors,
 				});
+				toolsUnavailable = finalPlan.unavailable === true;
+				for (const name of finalPlan.trimmed ?? []) blockedToolNames.add(name);
 				tools = finalPlan.active;
 				request.tools = finalPlan.requestTools;
 				finalEvents = eventTransport ? visibleToolEvents(finalPlan.state.events) : [];
@@ -2530,8 +2935,11 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						previous: finalPlan.state, mode: toolMode, surface, reset: true,
 						initialNames: [], keepNames: [...requiredNames, ...recentUsed],
 						alwaysNames: [...requiredNames],
+						protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 						turnAnchor, discoveries: [], candidates, validAnchors: retainedAnchors,
 					});
+					toolsUnavailable = finalPlan.unavailable === true;
+					for (const name of finalPlan.trimmed ?? []) blockedToolNames.add(name);
 					tools = finalPlan.active;
 					request.tools = finalPlan.requestTools;
 					finalEvents = [];
@@ -2554,7 +2962,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (room === undefined) delete finalPlan.state.mcpCatalogRoom;
 				else finalPlan.state.mcpCatalogRoom = room;
 				if (ctx.toolWindow) {
-					if (surface === 'default') {
+					if (mainSurface) {
 						ctx.toolWindow.state = finalPlan.state;
 						ctx.toolWindow.restored = undefined;
 						windowRecord = persistToolWindow(ctx.toolWindow, finalPlan.state, after, (name) => remotes().get(name)?.mcp);
@@ -2840,286 +3248,21 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					}
 				}
 			}
-			if (memoryEligible && memory) {
-				const isMemorySynthetic = (message: Message) => message.role === 'user'
-					&& Boolean(message.promptSections?.some(section => section.nested?.some(child => child.tag === 'memories')));
-				const memoryInputByMessage = new Map<Message, { key: string; text: string }>();
-				const memoryInputByKey = new Map<string, { key: string; text: string; message: Message }>();
-				for (const input of memoryInputs) {
-					memoryInputByMessage.set(input.message, { key: input.key, text: input.text });
-					memoryInputByKey.set(input.key, input);
-				}
-				const anchors: { key: string; message: Message; text?: string; current: boolean; grant?: TaskMemoryGrant }[] = [];
-				const anchorKeys = new Set<string>();
-				for (const message of request.messages) {
-					if (message.role !== 'user' || isMemorySynthetic(message)) continue;
-					if (message.conversationSource || message.taskPrompt?.notice || message.taskPrompt?.assignment || message.subagentActivity) continue;
-					let mapped = memoryInputByMessage.get(message);
-					const original = historySources.get(message) ?? message;
-					const fromHistory = ctx.history?.includes(original) || ctx.history?.includes(message)
-						|| Boolean(ctx.historySources?.has(original)) || historySources.has(message);
-					if (!mapped && !fromHistory) {
-						if (message.id?.startsWith('steer:')) mapped = memoryInputByKey.get(message.id);
-						else if (outgoing[0]?.role === 'user') {
-							const initialKey = `task:${ctx.task.id}:initial`;
-							const initial = memoryInputByKey.get(initialKey);
-							if (initial && userPromptParts(message).instruction === initial.text) mapped = initial;
-						}
-					}
-					let key: string | undefined;
-					let text: string | undefined;
-					let current = false;
-					if (mapped) {
-						key = mapped.key;
-						text = mapped.text;
-						current = true;
-					} else if (message.id?.startsWith('steer:')) {
-						key = message.id;
-					} else {
-						const src = ctx.historySources?.get(original) ?? ctx.historySources?.get(message);
-						const looksReal = Boolean(message.taskPrompt)
-							|| (!ctx.historySources && !message.promptSections?.length && Boolean(message.content.trim()));
-						if (!looksReal) continue;
-						key = src?.source.taskId
-							? `task:${src.source.taskId}:initial`
-							: `legacy:${createHash('sha256').update(userPromptParts(message).instruction).digest('hex')}`;
-					}
-					if (!key || anchorKeys.has(key)) continue;
-					anchorKeys.add(key);
-					const historyOriginal = ctx.historySources?.get(original)?.original;
-					const grant = message.memoryGrant ?? original.memoryGrant ?? historyOriginal?.memoryGrant;
-					anchors.push({ key, message, ...(text !== undefined && { text }), current, ...(grant && { grant }) });
-				}
-				const selectedRefs: MemoryEntryRef[] = [...(memoryResident?.refs ?? [])];
-				const trace: MemoryTrace[] = [...(memoryResident?.trace ?? [])];
-				let injected = Boolean(memoryResident?.text);
-				// 整轮所有临时 memories 伪消息共用经验预算，并与实际剩余上下文取较小值。
-				let experienceBudgetRemaining = Math.max(0, Math.floor(memory.experienceBudgetTokens?.() ?? 2_400) * 2);
-				const occupied = new Map<string, string>();
-				for (const ref of memoryResident?.refs ?? []) occupied.set(ref.id, 'resident');
-				// 会话记录里同一工作区、同一接收方实际交付过的提醒与检索回执：临时表淘汰或重启丢失后据此恢复，不为旧问题重新检索。
-				const memoryBinding = createHash('sha256').update(JSON.stringify([memoryWorkspace, memoryRecipientKey])).digest('hex');
-				const savedMemoryReceipts = new Map<string, { refs: MemoryEntryRef[]; brief?: boolean }>();
-				for (const records of ctx.delivered?.saved.values() ?? []) for (const delivery of records) {
-					if (delivery.kind !== 'memory-receipts' || delivery.binding !== memoryBinding) continue;
-					for (const receipt of delivery.receipts) savedMemoryReceipts.set(receipt.token, { refs: receipt.refs, ...(receipt.brief && { brief: true }) });
-				}
-				const earlierMemoryReceipts = hosted && !detached
-					? taskMemoryReceipts.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'memory-receipts') : undefined;
-				const earlierReceipts = earlierMemoryReceipts?.binding === memoryBinding ? earlierMemoryReceipts : undefined;
-				for (const receipt of earlierReceipts?.receipts ?? []) {
-					if (!savedMemoryReceipts.has(receipt.token)) savedMemoryReceipts.set(receipt.token, { refs: receipt.refs, ...(receipt.brief && { brief: true }) });
-				}
-				let deliveredMemoryReceipts: NonNullable<Awaited<ReturnType<typeof memory.project>>['receipts']> = [];
-				try {
-					const search = await memory.project(request.messages, Math.max(0, maxBytes - inputBytes(request)), savedMemoryReceipts);
-					if (search.messages.some((message, index) => message !== request.messages[index])) request.messages = search.messages;
-					if (search.receipts?.length) deliveredMemoryReceipts = search.receipts;
-					if (search.hasEvidence) {
-						trace.push(...search.trace);
-						for (const row of search.trace) if (row.selected) {
-							occupied.set(row.id, 'search');
-							selectedRefs.push({
-								id: row.id, version: row.version, fileHash: row.fileHash, category: row.category, scope: row.scope,
-							});
-						}
-						injected = true;
-					}
-				} catch { /* 记忆检索回执失败不阻断主请求。 */ }
-				if (hosted && !detached && (earlierReceipts || deliveredMemoryReceipts.length)) {
-					const receipts = [...(earlierReceipts?.receipts ?? [])].map((receipt) => ({ ...receipt, refs: [...receipt.refs] }));
-					for (const receipt of deliveredMemoryReceipts) {
-						if (!receipts.some((item) => item.token === receipt.token)) receipts.push({ ...receipt, refs: [...receipt.refs] });
-					}
-					if (receipts.length) {
-						const delivery: SavedMemoryReceiptsDelivery = { kind: 'memory-receipts', after, binding: memoryBinding, receipts };
-						if (!earlierReceipts || contextDeliveryKey(delivery) !== contextDeliveryKey(earlierReceipts)) {
-							pending.push(delivery);
-							dispatchEffects.push(() => taskMemoryReceipts.set(ctx.task, delivery));
-						}
-					}
-				}
-				const visibleAnchorKeys = anchors.map(anchor => anchor.key);
-				const knownAnchors = new Map<string, SavedMemoryAnchor>();
-				for (const records of ctx.delivered?.saved.values() ?? []) for (const delivery of records) {
-					if (delivery.kind !== 'memory' || delivery.binding !== memoryBinding) continue;
-					for (const anchor of delivery.anchors) knownAnchors.set(anchor.anchorKey, anchor);
-				}
-				const storedAnchors = new Map<string, MaterializedMemoryAnchor>();
-				try {
-					for (const materialized of await memory.anchors(memoryRecipientKey, visibleAnchorKeys,
-						[...knownAnchors.values()].filter(anchor => visibleAnchorKeys.includes(anchor.anchorKey)))) {
-						storedAnchors.set(materialized.anchorKey, materialized);
-					}
-				} catch { /* 临时引用表读取失败时跳过已有提醒。 */ }
-				// 这次请求实际交付的形式：与已落盘的相同就不写。
-				const deliveredAnchors = new Map<string, SavedMemoryAnchor>();
-				// 主聊天的临时引用表随请求发出才更新，未发出的组装不在内存里留下锚点；没有宿主时沿用组装即记。
-				const settledAnchors: { key: string; selected: ScoredMemory[]; distilled: boolean }[] = [];
-				// 动态召回/经验提醒不再塞在每个提问之后：先收集，最后合并为一个临时尾块放在整个序列最末。
-				const tailReminders: Message[] = [];
-				let pendingTailBytes = 0;
-				const remember = (anchor: { key: string }, selectedScored: ScoredMemory[], distilled: boolean) => {
-					deliveredAnchors.set(anchor.key, { anchorKey: anchor.key, refs: selectedScored.map(({ entry }) => memoryRef(entry)),
-						scores: selectedScored.map(({ score }) => Math.round(score * 1e4) / 1e4), distilled });
-					if (hosted) settledAnchors.push({ key: anchor.key, selected: selectedScored, distilled });
-					else memory.saveAnchor(memoryRecipientKey, anchor.key, selectedScored, distilled);
-				};
-				for (const [anchorKey, materialized] of storedAnchors) {
-					for (const entry of materialized.entries) if (!occupied.has(entry.id)) occupied.set(entry.id, anchorKey);
-				}
-				for (const anchor of anchors) {
-					const anchorGrant = anchor.grant ?? (anchor.current && anchor.key === `task:${ctx.task.id}:initial` ? ctx.task.request.memoryGrant : undefined);
-					if (memoryGrantRequired && !(anchorGrant?.allowed === true && anchorGrant.recipient === memoryRecipientKey)) continue;
-					const locate = () => {
-						const direct = request.messages.indexOf(anchor.message);
-						if (direct >= 0) return direct;
-						if (anchor.key.startsWith('steer:')) {
-							return request.messages.findIndex(message => message.role === 'user' && !isMemorySynthetic(message) && message.id === anchor.key);
-						}
-						if (!anchor.current) return -1;
-						const text = anchor.text ?? memoryInputByKey.get(anchor.key)?.text;
-						return request.messages.findIndex(message => message.role === 'user' && !isMemorySynthetic(message)
-							&& !message.id?.startsWith('steer:') && !message.conversationSource
-							&& !message.taskPrompt?.notice && !message.taskPrompt?.assignment
-							&& (text === undefined || userPromptParts(message).instruction === text));
-					};
-					if (locate() < 0) continue;
-					const remaining = maxBytes - inputBytes(request) - pendingTailBytes;
-					if (remaining <= 0) continue;
-					const existing = storedAnchors.get(anchor.key);
-					let candidates: ScoredMemory[] = [];
-					let forcedBrief = false;
-					if (existing) {
-						if (!existing.entries.length) continue;
-						forcedBrief = existing.distilled;
-						candidates = existing.entries.map((entry, index) => ({
-							entry, score: existing.scores[index] ?? 1, lexical: 0,
-						}));
-					} else if (anchor.current && anchor.text) {
-						try {
-							candidates = await memory.recall({ key: anchor.key, query: anchor.text,
-								conversationId: ctx.task.request.conversationId, modelKey: memoryModelKey, signal: ctx.signal });
-						} catch { candidates = []; }
-						if (candidates.length && experienceBudgetRemaining > 0) {
-							const fittedMemory = memory.fit(candidates, {
-								excludeIds: new Set(occupied.keys()), maxBytes: Math.min(remaining, experienceBudgetRemaining), measure: messageBytes,
-								maxEntries: memory.maxRecallEntries?.() ?? 3,
-							});
-							trace.push(...fittedMemory.trace);
-							if (!fittedMemory.message) continue;
-							const liveAt = locate();
-							if (liveAt < 0) continue;
-							tailReminders.push(fittedMemory.message);
-							pendingTailBytes += messageBytes(fittedMemory.message);
-							experienceBudgetRemaining = Math.max(0, experienceBudgetRemaining - messageBytes(fittedMemory.message));
-							const scoreById = new Map(candidates.map(item => [item.entry.id, item.score]));
-							const selectedScored = fittedMemory.selected.map(entry => ({
-								entry, score: scoreById.get(entry.id) ?? 1, lexical: 0,
-							}));
-							remember(anchor, selectedScored, Boolean(fittedMemory.distilled));
-							for (const entry of fittedMemory.selected) {
-								occupied.set(entry.id, anchor.key);
-								selectedRefs.push(memoryRef(entry));
-							}
-							injected = true;
-						}
-						continue;
-					} else continue;
-					// 重放旧锚点时排除主动工具结果、常驻记忆和其他锚点已给出的条目，避免重复正文。
-					const externalOccupied = new Set<string>();
-					for (const [entryId, owner] of occupied) if (owner !== anchor.key) externalOccupied.add(entryId);
-					if (experienceBudgetRemaining <= 0) continue;
-					const fittedMemory = memory.fit(candidates, {
-						excludeIds: externalOccupied, maxBytes: Math.min(remaining, experienceBudgetRemaining), measure: messageBytes,
-						maxEntries: memory.maxRecallEntries?.() ?? 3, forcedBrief,
-					});
-					trace.push(...fittedMemory.trace);
-					if (!fittedMemory.message) continue;
-					const liveAt = locate();
-					if (liveAt < 0) continue;
-					tailReminders.push(fittedMemory.message);
-					pendingTailBytes += messageBytes(fittedMemory.message);
-					experienceBudgetRemaining = Math.max(0, experienceBudgetRemaining - messageBytes(fittedMemory.message));
-					const scoreById = new Map(candidates.map(item => [item.entry.id, item.score]));
-					const selectedScored = fittedMemory.selected.map(entry => ({
-						entry, score: scoreById.get(entry.id) ?? 1, lexical: 0,
-					}));
-					for (const entry of existing.entries) {
-						if (!fittedMemory.selected.some(selected => selected.id === entry.id) && occupied.get(entry.id) === anchor.key) {
-							occupied.delete(entry.id);
-						}
-					}
-					remember(anchor, selectedScored, forcedBrief || Boolean(fittedMemory.distilled));
-					for (const entry of fittedMemory.selected) {
-						occupied.set(entry.id, anchor.key);
-						selectedRefs.push(memoryRef(entry));
-					}
-					injected = true;
-				}
-				if (settledAnchors.length) {
-					dispatchEffects.push(() => {
-						for (const { key, selected, distilled } of settledAnchors) memory.saveAnchor(memoryRecipientKey, key, selected, distilled);
-					});
-				}
-				if (ctx.delivered) {
-					const changed = [...deliveredAnchors.values()].filter((form) => {
-						const key = memoryAnchorKey(form);
-						const known = knownAnchors.get(form.anchorKey);
-						return ctx.delivered!.committed?.memory?.get(form.anchorKey) !== key && !(known && memoryAnchorKey(known) === key);
-					});
-					if (changed.length) pending.push({ kind: 'memory', after, binding: memoryBinding, anchors: changed });
-				}
-				if (injected) request.containsLocalEvidence = true;
-				if (injected || selectedRefs.length) memoryValidation = {
-					refs: selectedRefs, modelKey: memoryModelKey, workspacePath: memoryWorkspace,
-					recipientKey: memoryRecipientKey, destination: memoryDestination,
-				};
-				if (trace.length) {
-					request.memoryTrace = trace;
-					const selectedRecall = trace.filter(item => item.selected);
-					if (selectedRecall.length && memory.recordRecall) {
-						const previousDispatch = request.onDispatch;
-						request.onDispatch = async (address, send) => {
-							await previousDispatch?.(address, send);
-							memory.recordRecall?.(selectedRecall);
-						};
-					}
-				}
-				if (tailReminders.length) {
-					const entries: unknown[] = [];
-					let intro = '';
-					for (const reminder of tailReminders) {
-						const section = reminder.promptSections?.[0];
-						if (!section) continue;
-						if (!intro) intro = section.text;
-						const text = section.nested?.find((child) => child.tag === 'memories')?.text;
-						if (!text) continue;
-						try {
-							const parsed: unknown = JSON.parse(text);
-							if (Array.isArray(parsed)) for (const entry of parsed as unknown[]) entries.push(entry);
-						} catch { /* 单个提醒内容异常时跳过，不影响其余提醒。 */ }
-					}
-					if (entries.length && intro) {
-						request.messages.push({
-							role: 'user', content: '', transient: true as const,
-							promptSections: [{ tag: 'system-reminder', text: intro, nested: [{ tag: 'memories', text: JSON.stringify(entries) }] }],
-						});
-					}
-				}
-				memory.endBuild?.();
-			}
 			// 未能在当前授权或交付记录下复核的特殊回执统一用安全省略说明，不把旧原文或内部标记继续发给模型。
 			request.messages = request.messages.map((message) => {
 				if (message.role !== 'tool') return message;
 				if (message.content.startsWith('<!--scribe-recall:')) {
 					return { ...message, content: 'Historical local search results omitted: they cannot be verified under current authorization. Search again if needed.' };
 				}
-				if (message.content.startsWith('<!--scribe-memory-recall:')) {
+				if (message.content.startsWith('<!--scribe-memory-recall:') || message.content.startsWith('<!--scribe-memory-v2:')) {
 					return { ...message, content: 'Historical memory search results omitted: they cannot be verified under current authorization or changed. Search again if needed.' };
 				}
 				return message;
 			});
+			if (paired.size && memoryReceiptPairs(request.messages).size) {
+				request.containsLocalEvidence = true;
+				request.containsMemoryEvidence = true;
+			}
 			const video = videoAttachments(ctx, userIndex);
 			if (video) request.video = video;
 			const parsedImages = ctx.fileAnalysisImages;
@@ -3218,6 +3361,272 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				},
 			});
 			if (images) request.images = images;
+			if (memoryV2 && v2Prepared && v2Prepared.result.selection) {
+				let residentCards = [...v2ResidentCards];
+				let recallCards = [...v2RecallCards];
+				const updateResident = () => {
+					const next = memoryV2ResidentNote(residentCards);
+					let at = v2ResidentMessage ? request.messages.indexOf(v2ResidentMessage) : request.messages.findIndex(message => message.residentMemory === true);
+					if (!next) {
+						if (at >= 0) request.messages.splice(at, 1);
+						v2ResidentMessage = undefined;
+						return;
+					}
+					v2ResidentMessage = next;
+					if (at >= 0) {
+						request.messages[at] = next;
+						return;
+					}
+					at = outgoing[0] ? request.messages.indexOf(outgoing[0]) : -1;
+					if (at < 0) at = tailNote && request.messages.at(-1) === tailNote ? request.messages.length - 1 : request.messages.length;
+					request.messages.splice(at, 0, next);
+				};
+				const updateRecall = () => {
+					const next = memoryV2RecallNote(recallCards);
+					const at = v2RecallMessage ? request.messages.indexOf(v2RecallMessage) : -1;
+					if (!next) {
+						if (at >= 0) request.messages.splice(at, 1);
+						v2RecallMessage = undefined;
+						return;
+					}
+					v2RecallMessage = next;
+					if (at >= 0) request.messages[at] = next;
+					else request.messages.push(next);
+				};
+				// 已有收尾提醒之后追加唯一动态块；无内容时完全不生成消息。
+				if (v2RecallMessage) request.messages.push(v2RecallMessage);
+				// 整包空间不足时先整条移除动态块，再移除低优先级常驻整条；保留用户消息与必要回执。
+				while (recallCards.length && inputBytes(request) > maxBytes) {
+					recallCards = recallCards.slice(0, -1);
+					updateRecall();
+				}
+				while (residentCards.length && inputBytes(request) > maxBytes) {
+					residentCards = residentCards.slice(0, -1);
+					updateResident();
+				}
+				const droppedRecall = v2RecallCards.filter(card => !recallCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
+				const droppedResident = v2ResidentCards.filter(card => !residentCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
+				const finalSelection = memoryV2SelectionWithCards(v2Prepared.result.selection, residentCards, recallCards);
+				if (droppedRecall.length) finalSelection.recall.overflow = [
+					...finalSelection.recall.overflow,
+					...droppedRecall.map(card => ({ id: card.id, recordId:card.recordId, version:card.version, title: card.title, reason: '上下文容量不足' })),
+				];
+				if (droppedResident.length) finalSelection.resident.overflow = [
+					...finalSelection.resident.overflow,
+					...droppedResident.map(card => ({ id: card.id, recordId:card.recordId, version:card.version, title: card.title, reason: '上下文容量不足' })),
+				];
+				const state = taskMemoryV2.get(ctx.task);
+				const deliveryContext = memoryV2LiveContext();
+				// 任务选择只保存普通快速召回；并行深度卡片只在本次实际发出后一次性确认，不随下一普通往返继承。
+				const persistentRecall = recallCards.filter(card => !parallelCardKeys.has(parallelCardKey(card)));
+				const persistentSelection = memoryV2SelectionWithCards(v2Prepared.result.selection, residentCards, persistentRecall);
+				if (state) state.selection = persistentSelection;
+				const deliverableParallel: string[] = [];
+				for (const job of parallelJobs) {
+					if (job.keys.every(key => recallCards.some(card => parallelCardKey(card) === key))) deliverableParallel.push(job.id);
+				}
+				const sentParallelCards = recallCards.filter(card => parallelCardKeys.has(parallelCardKey(card)));
+				if (deliverableParallel.length && state && deliveryContext) {
+					dispatchEffects.push(() => {
+						void memoryV2.service.markDeepDelivered(deliveryContext, deliverableParallel).catch(() => undefined);
+						if (sentParallelCards.length) {
+							const texts = sentParallelCards.map(card => card.text);
+							state.deliveredParallelTexts = [...new Set([...(state.deliveredParallelTexts ?? []), ...texts])];
+						}
+					});
+				}
+				const included = residentCards.length > 0 || recallCards.length > 0;
+				if (included) {
+					request.containsLocalEvidence = true;
+					request.containsMemoryEvidence = true;
+				}
+				if (v2Prepared.result.allowed || included) {
+					memoryV2Validation = {
+						selection: finalSelection,
+						...(outgoing[0] ? { taskMessage: outgoing[0] } : {}),
+						...(residentCards.length && { residentText: residentSectionText(residentCards) }),
+						...(recallCards.length && { recallText: recallSectionText(recallCards) }),
+					};
+					// 实际传输核对快照：适配器转换后的最终载荷必须与获授权正文、位置和引用一致。
+					let taskForWire: Message | undefined = outgoing[0] && request.messages.includes(outgoing[0]) ? outgoing[0] : undefined;
+					if (!taskForWire) {
+						taskForWire = [...request.messages].reverse().find(message => message.role === 'user'
+							&& message.taskPrompt && !message.taskPrompt.notice && !message.taskPrompt.assignment);
+					}
+					const residentPrompt = residentCards.length ? promptText(memoryV2ResidentNote(residentCards)!) : undefined;
+					const recallPrompt = recallCards.length ? promptText(memoryV2RecallNote(recallCards)!) : undefined;
+					if (taskForWire || residentPrompt || recallPrompt) {
+						request.memoryV2Wire = {
+							...(residentPrompt ? { residentPrompt } : {}),
+							...(recallPrompt ? { recallPrompt } : {}),
+							...(taskForWire ? { taskPrompt: promptText(taskForWire) } : {}),
+						};
+					}
+				}
+				try {
+					const parts = serializeMemoryV2DeliveryParts(finalSelection, after);
+					pending.push(...parts);
+					const group = parts[0]?.group;
+					if (group && ctx.delivered) {
+						const readAllowed = v2Prepared.result.allowed;
+						const parallelOrders = recallCards.flatMap((card,index) => parallelCardKeys.has(parallelCardKey(card)) ? [index] : []);
+						const previousDispatch = request.onDispatch;
+						let localAttempt = 0;
+						request.onDispatch = async (address, send, meta) => {
+							await previousDispatch?.(address, send, meta);
+							const attempt: SavedMemoryV2Attempt = {
+								kind: 'memory-v2-attempt', after, group,
+								requestId: meta?.requestId || `local:${ctx.task.id}:${after}`,
+								attempt: meta?.attempt ?? localAttempt,
+								send: Number.isSafeInteger(send) ? send : localAttempt,
+							};
+							// 使用这一份最终请求的回执和裁减结果，绝不从别的轮次或试组装补齐。
+							try {
+								attempt.audit = describeDispatch(finalSelection, readAllowed, memoryV2Steering.length, parallelOrders, request.messages, token => {
+									const projection = v2ReceiptProjections.get(token);
+									return newV2Receipts.find(item => item.token === token) ?? projection?.descriptor ?? projection?.saved;
+								});
+							} catch { /* 附加计数失败仍记录实际发送尝试。 */ }
+							localAttempt += 1;
+							// 写盘失败只标记无法确认，不抛错也不补发模型请求。
+							await recordDeliveryAttempt(ctx.delivered, attempt);
+						};
+					}
+				} catch { /* 交付缓存写入失败不阻断派发 */ }
+			}
+			if (memoryV2) {
+				// 最终请求里的记忆工具回执必须是合法 JSON；按实际发出的卡片保存引用，不保存被裁掉的条目。
+				const updatedReceipts = new Map<string, SavedMemoryV2Receipt>();
+				const savedReceiptUpdates: SavedMemoryV2Receipt[] = [];
+				for (const message of request.messages) {
+					if (message.role !== 'tool' || (message.toolName !== 'SearchMemory' && message.toolName !== 'WriteMemory')) continue;
+					const token = message.memoryV2Receipt?.token;
+					if (!token) continue;
+					const projection = v2ReceiptProjections.get(token);
+					let parsed: unknown;
+					try { parsed = JSON.parse(message.content); } catch { parsed = undefined; }
+					if (message.toolName === 'SearchMemory') {
+						if (!validateSearchResultShape(parsed)) {
+							const safe = JSON.stringify(searchResult('stale', { gaps: ['结果已失效'] }));
+							message.content = safe;
+							if (projection) projection.content = safe;
+							const index = newV2Receipts.findIndex(item => item.token === token);
+							if (index >= 0) {
+								const old = newV2Receipts[index]!;
+								const descriptor: SavedMemoryV2Receipt = old.tool === 'SearchMemory'
+									? { ...old, status: 'stale', items: [] } : old;
+								newV2Receipts[index] = descriptor;
+								updatedReceipts.set(token, descriptor);
+								memoryV2.service.recordDeliveredReceipt(token, descriptor, safe);
+							}
+							continue;
+						}
+						const result = parsed as MemoryV2SearchResult;
+						const index = newV2Receipts.findIndex(item => item.token === token);
+						const descriptor = index >= 0 ? newV2Receipts[index]! : projection?.descriptor ?? projection?.saved;
+						if (descriptor?.tool === 'SearchMemory') {
+							const aliasOrder = result.status === 'ok' ? result.items.map(item => item.id) : [];
+							const items = aliasOrder.map(alias => descriptor.items.find(item => item.alias === alias)).filter((item): item is NonNullable<typeof item> => Boolean(item));
+							const changed = items.length !== descriptor.items.length || descriptor.status !== result.status || result.truncated;
+							if (changed) {
+								const truncated = Boolean(result.truncated || items.length !== descriptor.items.length);
+								const next: SavedMemoryV2Receipt = {
+									...descriptor, status: result.status, items,
+									...(truncated ? { truncated: true } : {}),
+								};
+								updatedReceipts.set(token, next);
+								if (index >= 0) newV2Receipts[index] = next;
+								else savedReceiptUpdates.push(next);
+								if (projection) {
+									projection.content = message.content;
+									projection.descriptor = next;
+									projection.saved = next;
+								}
+								memoryV2.service.recordDeliveredReceipt(token, next, message.content);
+							}
+						}
+					} else if (!validateWriteResultShape(parsed)) {
+						message.content = JSON.stringify({ status: 'stale', id: null, v: null, undo: null, reason: 'stale' });
+						if (projection) projection.content = message.content;
+						const index = newV2Receipts.findIndex(item => item.token === token);
+						if (index >= 0 && newV2Receipts[index]!.tool === 'WriteMemory') {
+							const old = newV2Receipts[index]!;
+							const descriptor: SavedMemoryV2Receipt = { ...old, status: 'stale', id: null, v: null, undo: null, reason: 'stale' };
+							newV2Receipts[index] = descriptor;
+							updatedReceipts.set(token, descriptor);
+							memoryV2.service.recordDeliveredReceipt(token, descriptor, message.content);
+						}
+					} else {
+						// 预览经本地确认后下一次请求实际发送 applied：把投影后的真实状态写回新的交付记录，原预览记录保持不动。
+						const result = parsed as MemoryV2WriteResult;
+						const projection = v2ReceiptProjections.get(token);
+						const index = newV2Receipts.findIndex(item => item.token === token);
+						const base = index >= 0 ? newV2Receipts[index] : projection?.saved?.tool === 'WriteMemory' ? projection.saved : projection?.descriptor?.tool === 'WriteMemory' ? projection.descriptor : undefined;
+						if (base && base.tool === 'WriteMemory' && result.status === 'applied'
+							&& (base.status !== result.status || base.id !== result.id || base.v !== result.v || base.undo !== result.undo || base.reason !== result.reason)) {
+							const next: SavedMemoryV2Receipt = {
+								...base, status: 'applied', id: result.id, v: result.v, undo: result.undo, reason: result.reason,
+							};
+							if (index >= 0) newV2Receipts[index] = next;
+							else savedReceiptUpdates.push(next);
+							updatedReceipts.set(token, next);
+							if (projection) {
+								projection.content = message.content;
+								projection.descriptor = next;
+								projection.saved = next;
+							}
+							memoryV2.service.recordDeliveredReceipt(token, next, message.content);
+						} else if (projection?.saved && !projection.descriptor) {
+							// 保持首次投影内容与快照一致。
+							projection.descriptor = projection.saved;
+						}
+					}
+				}
+				for (const [token, descriptor] of updatedReceipts) {
+					const projection = v2ReceiptProjections.get(token);
+					if (projection) v2ReceiptProjections.set(token, { ...projection, descriptor });
+				}
+				const deliveredReceipts = [...newV2Receipts, ...savedReceiptUpdates.filter(item => !newV2Receipts.some(existing => existing.token === item.token))];
+				if (deliveredReceipts.length && hosted && !detached) {
+					try { pending.push(...serializeMemoryV2ReceiptParts(deliveredReceipts, after)); }
+					catch { /* 引用记录失败按无缓存处理 */ }
+				}
+			}
+			// 只执行实际清单及按顺序生效的原生增删事件中仍然声明的工具。
+			const offered = new Set(request.tools.map(tool => tool.name));
+			for (const message of request.messages) {
+				for (const name of message.toolsRemoved ?? []) offered.delete(name);
+				for (const tool of message.toolsAdded ?? []) offered.add(tool.name);
+			}
+			const executionAllowList = toolsUnavailable ? [] : [...offered].filter(name => !blockedToolNames.has(name));
+			// 必须使用压缩、裁减和权限过滤后的回执。旧定义即使和新工具同名也不能沿用发现资格。
+			const channelTargetAllowList = new Set<string>();
+			if (executionAllowList.includes(deferredInvokeName)) {
+				const discoveries = parseToolSearchMessages(request.messages, 0, messageAnchorKeys(request.messages));
+				for (const { entries } of discoveries) {
+					for (const entry of entries) {
+						const name = entry.name as string;
+						if (entry.direct === true || blockedToolNames.has(name)) continue;
+						const page = JSON.stringify({ tools: [entry] });
+						if (replayDeferredSearch(page, scene, ctx.mcpRun, allowed) === page) channelTargetAllowList.add(name);
+					}
+				}
+			}
+			request.toolExecutionAllowList = executionAllowList;
+			ctx.toolAllowList = new Set(executionAllowList);
+			ctx.channelTargetAllowList = channelTargetAllowList;
+			if (toolsUnavailable) {
+				request.tools = [];
+				request.messages = request.messages.map(message => {
+					if (!message.toolsAdded && !message.toolsRemoved) return message;
+					const { toolsAdded: _added, toolsRemoved: _removed, ...rest } = message;
+					return rest;
+				});
+				request.messages.push(promptMessage({ tag: 'reference-material',
+					text: '本轮工具不可用：必要控制工具数量超过当前模型的工具声明上限。不要调用任何工具；请直接回答或说明限制。' }));
+			}
+			// 最终模型请求再兜底脱敏一次助手记忆调用参数与协议原始块。
+			request.messages = request.messages.map(sanitizeMessageMemoryArgs);
 			return request;
 		},
 	};

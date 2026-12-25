@@ -1,8 +1,10 @@
+import { automaticMemorySection, inheritedMemoryFilter, memoryReceiptPairs, withoutAutomaticMemory } from './memoryHistory';
 import { checkpointAnchor, insertPromptCheckpoints, omitProgressUpdate } from './promptContext';
 import { savedTaskChain } from './contextDelivery';
 import { completedReceiptGroups, foldCompletedReceipts, type CompletedReceiptGroup } from './receiptProjection';
 import { promptMessage, type PromptSection } from './promptXml';
 import { Buffer } from 'node:buffer';
+import { isMemoryToolCall, sanitizeMessageMemoryArgs } from '../memoryV2/sanitize';
 import { isSkillReadResult, omittedSkillContent } from '../../tools/skillTools';
 import type { CompactionSource, ConversationSnapshot, Message, RunContext, SavedRun, ToolCall } from '../../types';
 
@@ -29,33 +31,61 @@ export function historicalMessages(messages: Message[], preservePositions = fals
 }
 
 // 对外提供独立数组。内部只读投影没有变化时直接沿用本次快照。
-function projectMessages(messages: Message[], preservePositions: boolean, preserveMaterials: boolean) {
+function projectMessages(messages: Message[], preservePositions: boolean, preserveMaterials: boolean, hidden?: Set<Message>) {
 	let omittedCalls: Set<string> | undefined;
-	const project = (m: Message): Message => {
-		if (m.subagentActivity || preserveMaterials) return omitProgressUpdate(m);
-		const cleaned = omitProgressUpdate(m);
+	let inheritedBatch: Map<string, string | undefined> | undefined;
+	const inherit = inheritedMemoryFilter();
+	const pairs = memoryReceiptPairs(messages);
+	const v2WriteReceipt = (value: Message): boolean => value.role === 'tool' && value.toolName === 'WriteMemory'
+		&& /^<!--scribe-memory-v2:w:[A-Za-z][A-Za-z0-9_-]{0,63}-->$/u.test(value.content);
+	const project = (m: Message, index: number): Message | undefined => {
+		const visible = preserveMaterials || m.subagentActivity ? inherit(m) : withoutAutomaticMemory(m);
+		if (!visible) {
+			// 历史来源与检查点按原始消息序号寻址。组装时跳过自动投递，不能让后续消息占用它的序号。
+			if (!hidden) return undefined;
+			hidden.add(m);
+			return m;
+		}
+		const cleaned = omitProgressUpdate(visible);
+		// 继承时已删除记忆调用。侧聊会先把父消息改成参考文本，整批省略必须早于该转换。
+		if (cleaned.role === 'assistant') {
+			inheritedBatch = undefined;
+			omittedCalls = undefined;
+			if (cleaned.signedMemoryBatch && cleaned.toolCalls?.length && !cleaned.toolCalls.some(isMemoryToolCall)) {
+				inheritedBatch = new Map();
+				for (const call of cleaned.toolCalls) inheritedBatch.set(call.id, inheritedBatch.has(call.id) ? undefined : call.name);
+				return cleaned.content ? { role: 'assistant', content: cleaned.content }
+					: promptMessage({ tag: 'reference-material', text: 'A signed tool batch containing a long-term memory call was omitted from tool records.' });
+			}
+		}
+		const inheritedResult = cleaned.role === 'tool' && cleaned.toolCallId && inheritedBatch?.has(cleaned.toolCallId);
+		if (!inheritedResult && (visible.subagentActivity || preserveMaterials)) return cleaned;
 		// 已签名的助手批次不能只改一个调用。回放时保留普通正文和其他结果的参考记录。
 		if (cleaned.role === 'assistant') {
-			omittedCalls = undefined;
 			const raw = cleaned.rawAssistant?.content;
-			if (cleaned.toolCalls?.some(call => call.name === 'MemorySave' || call.name === 'WriteMemory')
-				|| raw?.some(block => block.type === 'toolCall' && (block.name === 'MemorySave' || block.name === 'WriteMemory'))) {
+			const v2WriteCallIds = new Set(cleaned.toolCalls?.filter(call => call.name === 'WriteMemory'
+				&& messages.slice(index + 1).some(candidate => candidate.toolCallId === call.id && v2WriteReceipt(candidate))).map(call => call.id) ?? []);
+			const hasLegacyMemoryCall = (cleaned.toolCalls?.some(call => call.name === 'MemorySave' || (call.name === 'WriteMemory' && !v2WriteCallIds.has(call.id)))
+				|| raw?.some(block => block.type === 'toolCall' && (block.name === 'MemorySave'
+					|| (block.name === 'WriteMemory' && (!block.id || !v2WriteCallIds.has(block.id))))));
+			if (hasLegacyMemoryCall) {
 				omittedCalls = new Set(cleaned.toolCalls?.map(call => call.id));
 				for (const block of raw ?? []) if (block.type === 'toolCall') omittedCalls.add(block.id);
 				return cleaned.content ? { role: 'assistant', content: cleaned.content }
 					: promptMessage({ tag: 'reference-material', text: 'A long-term memory write from an earlier turn was omitted from tool records.' });
 			}
 		}
-		if (cleaned.role === 'tool' && cleaned.toolCallId && omittedCalls?.has(cleaned.toolCallId)) {
-			return promptMessage({ tag: 'reference-material', text: !cleaned.toolName || cleaned.toolName.startsWith('Memory') || cleaned.toolName === 'HistorySearch'
-				|| isSkillReadResult(cleaned.toolName) ? 'This historical item must be re-queried under current permissions.'
-				: `Earlier tool result (${cleaned.toolName}, ${cleaned.isError ? 'failed' : 'completed'})\n${cleaned.content}` });
+		if (cleaned.role === 'assistant') {
+			const sanitized = sanitizeMessageMemoryArgs(cleaned);
+			return sanitized.signedMemoryBatch ? { ...sanitized, historicalSignedMemoryBatch: true } : sanitized;
 		}
-		// 旧会话可能把常驻记忆索引写进历史消息段落：现在只按当前位置重新生成，历史里一律剔除。
-		if (cleaned.promptSections?.some((section) => section.tag === 'memory-index')) {
-			const promptSections = cleaned.promptSections.filter((section) => section.tag !== 'memory-index');
-			const { promptSections: _removed, ...rest } = cleaned;
-			return promptSections.length ? { ...rest, promptSections } : rest;
+		if (cleaned.role === 'tool' && cleaned.toolCallId && (inheritedResult || omittedCalls?.has(cleaned.toolCallId))) {
+			const mismatched = inheritedResult && inheritedBatch?.get(cleaned.toolCallId) !== cleaned.toolName;
+			const memoryTool = mismatched || pairs.has(m) || !cleaned.toolName || cleaned.toolName.startsWith('Memory') || cleaned.toolName === 'HistorySearch'
+				|| cleaned.toolName === 'WriteMemory' || cleaned.toolName === 'SearchMemory';
+			return promptMessage({ tag: 'reference-material', text: memoryTool || isSkillReadResult(cleaned.toolName)
+				? 'This historical item must be re-queried under current permissions.'
+				: `Earlier tool result (${cleaned.toolName}, ${cleaned.isError ? 'failed' : 'completed'})\n${cleaned.content}` });
 		}
 		return cleaned.role === 'tool' && isSkillReadResult(cleaned.toolName)
 			? { ...cleaned, content: omittedSkillContent } : cleaned;
@@ -63,7 +93,7 @@ function projectMessages(messages: Message[], preservePositions: boolean, preser
 	let result: Message[] | undefined;
 	for (let i = 0; i < messages.length; i++) {
 		const message = messages[i]!;
-		const next = !preservePositions && message.subagentActivity ? undefined : project(message);
+		const next = !preservePositions && message.subagentActivity ? undefined : project(message, i);
 		if (!result && next !== message) result = messages.slice(0, i);
 		if (next) result?.push(next);
 	}
@@ -129,7 +159,7 @@ function replayRunMessages(run: SavedRun) {
 function withHistoryRules(run: SavedRun, projected: Message[], labelOrigin: boolean) {
 	const checkpoints = run.promptCheckpoints;
 	return checkpoints?.length
-		? insertPromptCheckpoints(projected, checkpoints, item => item.after > 0 && item.key !== 'memory-index'
+		? insertPromptCheckpoints(projected, checkpoints, item => item.after > 0 && item.key !== 'memory-index' && !automaticMemorySection(item.section)
 			&& (!labelOrigin || !['rules', 'session', 'session-supplement'].includes(item.key)))
 		: projected;
 }
@@ -140,10 +170,9 @@ export function sideReferenceCount(runs: SavedRun[], activeWorkspace?: import('.
 	for (const run of runs) {
 		const labelOrigin = shouldLabelWorkspace(run, run.request.workspace?.path, activeWorkspace);
 		const messages = replayRunMessages(run);
-		// 未插入规则时，进度文字等内容的变化不影响消息数。
-		const visible = run.promptCheckpoints?.length
-			? withHistoryRules(run, projectMessages(messages, true, true) ?? messages, labelOrigin) : messages;
-		count += visible.length + Number(labelOrigin);
+		const hidden = new Set<Message>();
+		const visible = withHistoryRules(run, projectMessages(messages, true, true, hidden) ?? messages, labelOrigin);
+		count += visible.filter(message => !hidden.has(message)).length + Number(labelOrigin);
 	}
 	return count;
 }
@@ -176,7 +205,8 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 		}
 		if (index <= cutoff) continue;
 		const messages = replayRunMessages(run);
-		const projected = projectMessages(messages, true, preserveMaterials) ?? messages;
+		const hidden = new Set<Message>();
+		const projected = projectMessages(messages, true, preserveMaterials, hidden) ?? messages;
 		const withRules = withHistoryRules(run, projected, labelOrigin);
 		const previousPath = snapshot.runs[index - 1]?.request.workspace?.path ?? vaultRoot;
 		const change = sourcePath !== previousPath ? 'Workspace changed. ' : '';
@@ -216,6 +246,10 @@ export function conversationHistory(snapshot: ConversationSnapshot, preserveMate
 			for (let j = i; j < end; j++) {
 				const message = withRules[j]!;
 				const position = positions ? positions.get(message) : j;
+				if (hidden.has(message)) {
+					if (position !== undefined) settle(position);
+					continue;
+				}
 				derived.push(history.length - start);
 				// 已交付的完整清单仍挂在当轮首条用户消息上。
 				const base = tasks?.base && position === 0 && message.role === 'user' ? tasks.base : undefined;

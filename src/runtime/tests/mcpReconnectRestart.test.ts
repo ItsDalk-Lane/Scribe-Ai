@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { pendingTransport } from './pendingTransport';
 import type { App } from 'obsidian';
 import type { ConversationSnapshot, ModelRequest, RunContext, RunEvent, ToolCall } from '../../types';
 import { createMcpManager, mcpConnectionFingerprint, type McpManager } from '../../tools/external/mcp';
@@ -81,8 +82,7 @@ void test('重启时已加载 MCP 服务重连：首请求有界等待，连上�
 	const savedWindows = await windows(before.store, id);
 	const savedDeclarations = JSON.stringify(savedWindows.at(-1));
 
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const after = scripted([
 		(request) => {
 			assert.ok(hasA1(request), '重连等待期间服务已连上，原生声明原位恢复');
@@ -109,8 +109,7 @@ void test('重启等待超时只发可用项且不覆盖原窗口；随后连上
 	await ask(before.sessions, id, '整理资料。');
 	const saved = JSON.stringify((await windows(before.store, id)).at(-1));
 
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const after = scripted([
 		(request) => {
 			assert.equal(hasA1(request), false, '超时后不发送尚未连上的工具声明');
@@ -196,8 +195,7 @@ void test('原生声明模式重启后也按原锚点与顺序恢复已加载工
 	};
 	const originalAnchor = eventAnchor(beforeLive.requests[1]!);
 	assert.ok(originalAnchor[0] >= 0, '原批次在发现后追加 a1 声明');
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const afterLive = scripted(['第二轮完成。'], { transport: 'native-changes' });
 	const after = open(app, afterLive.service, manager(cwd, servers(), { alphaGate: gate }), {
 		prepare(ctx: RunContext) { ctx.mcpRestoreWaitMs = 200; },
@@ -211,7 +209,7 @@ void test('原生声明模式重启后也按原锚点与顺序恢复已加载工
 	assert.equal(afterLive.requests[0]!.messages.flatMap((message) => message.toolsAdded ?? []).filter((tool) => tool.name.includes('__a1_')).length, 1, '不重复声明同一工具');
 });
 
-void test('打开旧会话前只准备曾用且仍授权可直连的 MCP，不唤醒全部服务或需新授权的连接', async () => {
+void test('打开旧会话前只准备曾用且仍授权可直连的 MCP，不唤醒全部服务或需新授权的连接', async t => {
 	const settings = normalizeMcpSettings({ loading: 'deferred', servers: [
 		{ id: 'alpha', name: 'Alpha', type: 'http', url: 'https://alpha.test/mcp', enabled: true, required: false },
 		{ id: 'beta', name: 'Beta', type: 'http', url: 'https://beta.test/mcp', enabled: true, required: false },
@@ -223,8 +221,7 @@ void test('打开旧会话前只准备曾用且仍授权可直连的 MCP，不�
 	] });
 	const server = (id: string) => settings.servers.find((item) => item.id === id)!;
 	const started: string[] = [];
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const mcp = createMcpManager({ settings: () => settings, commit: async (next) => { Object.assign(settings, next); }, cwd: '/vault',
 		clientInfo: { name: 'fixture', version: '1' }, openBrowser: () => {}, storage: { getSecret: () => null, setSecret: () => {} },
 		connect: ({ server: draft }) => {
@@ -271,8 +268,7 @@ void test('打开旧会话提前准备曾用服务并与运行时复用连接，
 	await ask(before.sessions, id, '整理资料。');
 	const saved = JSON.stringify((await windows(before.store, id)).at(-1));
 
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const started: string[] = [];
 	const afterLive = scripted(['第二轮完成。', '第三轮完成。']);
 	const events: string[] = [];
@@ -311,8 +307,7 @@ void test('MCP 重连超时后状态标为超时暂缺，连上后标为恢复�
 	t.after(() => before.sessions.dispose());
 	const id = await before.sessions.createConversation();
 	await ask(before.sessions, id, '整理资料。');
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const afterLive = scripted(['超时一轮。', '恢复一轮。', '普通一轮。']);
 	const events: string[] = [];
 	const after = open(app, afterLive.service, manager(cwd, servers(), { alphaGate: gate }),
@@ -430,8 +425,7 @@ void test('等待期间连上且已有恢复标记时，消费后下一轮不再
 	t.after(() => before.sessions.dispose());
 	const id = await before.sessions.createConversation();
 	await ask(before.sessions, id, '整理资料。');
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const started: string[] = [];
 	const events: string[] = [];
 	const afterLive = scripted(['第一轮恢复。', '第二轮正常。']);
@@ -462,8 +456,7 @@ void test('重要工具连接与仅目录连接分别估算等待：重要工具
 	const id = await before.sessions.createConversation();
 	await ask(before.sessions, id, '整理资料。');
 
-	let release!: () => void;
-	const gate = new Promise<void>((resolve) => { release = resolve; });
+	const { gate, release } = pendingTransport(t);
 	const events: Extract<RunEvent, { type: 'mcp-restore' }>[] = [];
 	const afterLive = scripted(['第二轮完成。']);
 	const after = open(app, afterLive.service, manager(cwd, servers(), { betaGate: gate, reconcile: false }), {

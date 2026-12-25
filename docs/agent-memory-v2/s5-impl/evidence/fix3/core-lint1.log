@@ -1,0 +1,28 @@
+
+<repo>/src/orchestration/memoryV2/backgroundOps.ts
+  1203:21  warning  Use 'window.setInterval()' instead of 'setInterval()' for popout window compatibility      obsidianmd/prefer-window-timers
+  1221:4   warning  Use 'window.clearInterval()' instead of 'clearInterval()' for popout window compatibility  obsidianmd/prefer-window-timers
+
+<repo>/src/orchestration/memoryV2/tests/s5Fix3CoreHelpers.ts
+  6:15  error  This assertion is unnecessary since it does not change the type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+<repo>/src/orchestration/memoryV2/tests/s5Fix3CoreMaintenance.test.ts
+  81:83  error  Unsafe member access .rows on an `any` value  @typescript-eslint/no-unsafe-member-access
+
+<repo>/src/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.ts
+  37:2   error  Promises must be awaited, end with a call to .catch, end with a call to .then with a rejection handler or be explicitly marked as ignored with the `void` operator  @typescript-eslint/no-floating-promises
+  53:8   error  Unsafe assignment of an `any` value                                                                                                                                 @typescript-eslint/no-unsafe-assignment
+  53:26  error  This assertion is unnecessary since it does not change the type of the expression                                                                                   @typescript-eslint/no-unnecessary-type-assertion
+
+<repo>/src/orchestration/memoryV2/tests/s5Fix3CoreSource.test.ts
+  51:8   error  Unsafe assignment of an `any` value            @typescript-eslint/no-unsafe-assignment
+  52:42  error  Unsafe member access .items on an `any` value  @typescript-eslint/no-unsafe-member-access
+  53:13  error  Unsafe member access .items on an `any` value  @typescript-eslint/no-unsafe-member-access
+  57:76  error  Unsafe assignment of an `any` value            @typescript-eslint/no-unsafe-assignment
+
+<repo>/src/orchestration/memoryV2/tests/s5Fix3CoreWiring.test.ts
+  102:2  error  [no-console] Avoid unnecessary logging to console. See https://docs.obsidian.md/Plugins/Releasing/Plugin+guidelines#Avoid+unnecessary+logging+to+console  obsidianmd/rule-custom-message
+
+✖ 12 problems (10 errors, 2 warnings)
+  2 errors and 2 warnings potentially fixable with the `--fix` option.
+

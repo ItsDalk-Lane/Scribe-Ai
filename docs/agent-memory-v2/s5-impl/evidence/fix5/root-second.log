@@ -1,0 +1,146 @@
+$ node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/s5Fix5Mixed.test.ts src/orchestration/memoryV2/tests/s5Fix5Manual.test.ts src/orchestration/memoryV2/tests/s5Fix5Rebuild.test.ts src/orchestration/memoryV2/tests/s5Fix4Maintenance.test.ts src/orchestration/memoryV2/tests/s5Fix4Wiring.test.ts src/orchestration/memoryV2/tests/s5Fix2Wiki.test.ts src/orchestration/memoryV2/tests/s5Fix2Dream.test.ts src/orchestration/memoryV2/tests/s5Fix1Consolidate.test.ts
+✔ S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限本地材料不得进入整理和主题请求 (195.301625ms)
+✔ S5-FIX1-C02 目录工作区排程保留设备与签名版本；启用真实凭证核验后两项任务仍可执行 (145.63ms)
+✔ S5-FIX1-C03 跨工作区待办隔离：工作区 B 不得列出工作区 A 的待办 (46.771875ms)
+✔ S5-FIX1-C04 同一天修改记录后重新安排主题必须产生新待办；内容无变化隔天零调用 (84.666167ms)
+✔ S5-FIX1-C05 主题重建事务性替换：旧页失效、新页有效，且按完整基础版本集合决定是否重建 (237.363208ms)
+✔ S5-FIX1-C06 超过单包上限须稳定分组并完整覆盖；时间线日期必须得到全部引用卡片支持 (166.737584ms)
+✔ S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题不受影响 (134.386958ms)
+✔ S5-FIX1-C08 后台实际构建并维护本地向量索引：新增、编辑、失效、撤回、重建与模型变化 (188.536625ms)
+✔ S5-FIX1-C09 模型或维度变化后旧向量不可比较；禁用本地语义时清理并且前台不补向量 (40.02775ms)
+✔ S5-FIX1-C10 索引维护异常降级：嵌入失败时保留文本检索且不阻断其他后台任务 (38.34475ms)
+✔ S5-FIX1-C11 索引文件原子写入：损坏或中断不得留下半份索引 (43.766542ms)
+✔ S5-FIX2-M01 仅限本地处理的手写记录不得进入整理与主题实际请求 (106.042042ms)
+✔ S5-FIX2-M02 同一任务两条消息生成的记录不得支持跨任务规律建议 (117.626875ms)
+✔ S5-FIX2-M03 整理证据日期使用事件发生日而不是来源入库日 (195.456959ms)
+✔ S5-FIX2-M04 建议存储完整保留结论、条件、类型与对应证据 (336.32725ms)
+✔ S5-FIX2-M05 二十一条记录的整理完整覆盖而不是只处理前二十项 (158.757458ms)
+✔ S5-FIX2-W01 同一工作区同时存在周报与季报：指定重建周报不得因范围版本不一致失效 (123.497458ms)
+✔ S5-FIX2-W02 手工保存同主题记录自动安排主题维护 (94.1975ms)
+✔ S5-FIX2-W03 编辑后原主题页失效必须自动生成替代页 (255.376792ms)
+✔ S5-FIX2-W04 主题请求期间新增同主题记录：旧输入生成的页不得成为有效页 (205.761042ms)
+✔ S5-FIX2-W05 任一分包引用越界：整页按失效处理，不得以残缺覆盖显示成功 (175.96775ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 method (143.29925ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 pattern (186.211458ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 condition (115.946ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 wrong-result (247.766291ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 unrelated (98.243042ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 different (155.47625ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 outside (140.64225ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 skill (139.801125ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid (87.13475ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 valid-pattern (87.046583ms)
+✔ S5-FIX4-E 独立任务调用、回执与整理建议 duplicate (69.338209ms)
+✔ S5-FIX4-D 递增时钟下同一版本集只生成一份有效建议 (133.400458ms)
+✔ S5-FIX4-D 基础集合新增成员 dream dispatch (64.212041ms)
+✔ S5-FIX4-D 基础集合新增成员 dream commit (55.153083ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki dispatch (38.618125ms)
+✔ S5-FIX4-D 基础集合新增成员 wiki commit (40.911125ms)
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 continuous (2256.092875ms)
+ℹ 首次整理及主题成功 {"mode":"continuous","elapsed":525,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["extract","success"],["extract","success"]]}
+ℹ 整批结算检查 {"mode":"continuous","elapsed":525,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["extract","success"],["extract","success"]]}
+ℹ {"mode":"continuous","idle":300,"idleTimers":3,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["main",120,5],["memory-extract",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 staggered (1964.070916ms)
+ℹ 首次整理及主题成功 {"mode":"staggered","elapsed":432,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["wiki","stale"],["index","success"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ 整批结算检查 {"mode":"staggered","elapsed":432,"sends":5,"jobs":[["wiki","success"],["index","success"],["dream","success"],["wiki","stale"],["index","success"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ {"mode":"staggered","idle":300,"idleTimers":4,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX4-D 真实协议、自动调度和生产计量 default-staggered (10507.91875ms)
+ℹ 首次整理及主题成功 {"mode":"default-staggered","elapsed":3824,"sends":5,"jobs":[["index","running"],["wiki","success"],["dream","success"],["index","success"],["wiki","stale"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ 整批结算检查 {"mode":"default-staggered","elapsed":3835,"sends":5,"jobs":[["index","success"],["wiki","success"],["dream","success"],["index","success"],["wiki","stale"],["dream","stale"],["extract","success"],["extract","success"]]}
+ℹ {"mode":"default-staggered","idle":2000,"idleTimers":0,"stages":["dream","extract","extract","reconcile","wiki"],"bytes":[2226,2217,2335,2603,1876],"uniqueBodies":5,"ledger":[["main",120,5],["memory-extract",120,5],["main",120,5],["memory-extract",120,5],["memory-reconcile",120,5],["memory-consolidate",120,5],["memory-wiki",120,5]],"counts":{"day":5,"month":5},"records":2}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 全部 (115.191125ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 团队 (79.154ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 时间 (164.722333ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 收件人 (64.440125ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 句中 (86.772292ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 其他对象 (220.294542ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示对象 (62.877ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 明示条件 (122.204625ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文 (102.725166ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 同文明示对象 (140.222167ms)
+ℹ {"statuses":["active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 无关 (69.490417ms)
+ℹ {"statuses":["active","active"],"recalled":["other"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 对象只在条件 (54.76725ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件 (73.30825ms)
+ℹ {"statuses":["active","active"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同条件省略对象 (56.022792ms)
+ℹ {"statuses":["active","active"],"recalled":[]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 正文条件不同 (49.872541ms)
+ℹ {"statuses":["active","active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 内容限定不是受众 (46.333375ms)
+ℹ {"statuses":["active","conflict"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 正文后置限定 (47.538458ms)
+ℹ {"statuses":["active","active"],"recalled":["manual"]}
+✔ S5-FIX5-B 手工正文、范围与跨会话召回 不同范围重叠字词 (51.975834ms)
+ℹ {"statuses":["active","active"],"recalled":["other","manual"]}
+✔ S5-FIX5-A 混合包逐项恢复 归档 alone (81.46625ms)
+ℹ {"status":"failed","error":"candidate-unrecoverable","sent":1,"active":0,"result":"{\"candidates\":1,\"applied\":0,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 first (81.406625ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 last (158.016083ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 normal-first (107.168375ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 normal-last (256.858333ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 restart (174.153833ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 归档 revoked (87.04375ms)
+ℹ {"status":"cancelled","error":"source-excluded","sent":1,"active":0,"result":null}
+✔ S5-FIX5-A 混合包逐项恢复 归档 deleted (71.654667ms)
+ℹ {"status":"stale","error":"missing-source","sent":1,"active":0,"result":null}
+✔ S5-FIX5-A 混合包逐项恢复 测试 alone (79.987541ms)
+ℹ {"status":"failed","error":"candidate-unrecoverable","sent":1,"active":0,"result":"{\"candidates\":1,\"applied\":0,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 first (114.401875ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 last (60.608792ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 normal-first (86.075417ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 normal-last (79.113208ms)
+ℹ {"status":"success","sent":1,"active":2,"result":"{\"candidates\":2,\"applied\":2,\"uncovered\":0}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 restart (124.046625ms)
+ℹ {"status":"success","error":"candidate-unrecoverable","sent":1,"active":1,"result":"{\"candidates\":2,\"applied\":1,\"uncovered\":0,\"unrecoverable\":1}"}
+✔ S5-FIX5-A 混合包逐项恢复 测试 revoked (35.710209ms)
+ℹ {"status":"cancelled","error":"source-excluded","sent":1,"active":0,"result":null}
+✔ S5-FIX5-A 混合包逐项恢复 测试 deleted (51.576375ms)
+ℹ {"status":"stale","error":"missing-source","sent":1,"active":0,"result":null}
+✔ S5-FIX5-D 同一基础集合再次出现 disable (392.58125ms)
+ℹ {"calls":["dream2","wiki2","dream3","wiki3","dream2","wiki2"],"beforeExplicit":6,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 forget (409.473125ms)
+ℹ {"calls":["dream2","wiki2","dream3","wiki3","dream2","wiki2"],"beforeExplicit":6,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 stale-disable (192.639792ms)
+ℹ {"calls":["dream2","wiki2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","stale"],["dream","stale"],["wiki","stale"],["dream","stale"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 stale-forget (159.879291ms)
+ℹ {"calls":["wiki2","dream2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["dream","success"],["wiki","success"],["wiki","stale"],["dream","stale"],["dream","stale"],["wiki","stale"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 unchanged (155.212667ms)
+ℹ {"calls":["dream2","wiki2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 unchanged-queued (63.664625ms)
+ℹ {"calls":["dream2","wiki2"],"beforeExplicit":2,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 return-twice (460.99925ms)
+ℹ {"calls":["dream2","wiki2","dream3","wiki3","dream2","wiki2","dream3","wiki3","dream2","wiki2"],"beforeExplicit":10,"auto":1,"valid":1,"jobs":[["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"],["wiki","success"],["dream","success"]]}
+✔ S5-FIX5-D 同一基础集合再次出现 revoked (204.662ms)
+✔ S5-FIX5-D 单卡自动空操作不能挡住明确要求的主题维护 (23.772791ms)
+✔ S5-FIX5-D 有效空响应不重复计费或沿用旧主题 empty (26.581209ms)
+✔ S5-FIX5-D 有效空响应不重复计费或沿用旧主题 was-visible (48.68975ms)
+ℹ tests 85
+ℹ suites 0
+ℹ pass 85
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 14983.07875
+
+exit 0

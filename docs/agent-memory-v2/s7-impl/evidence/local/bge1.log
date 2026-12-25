@@ -1,0 +1,17 @@
+$ SCRIBE_LOCAL_V2_EVAL=1 node scripts/memory-v2-s3/run-tests.mjs src/orchestration/memoryV2/tests/localVectorEvaluation.ts
+✔ M09 M11 M22 本机 BGE-small-zh-v1.5 语义补充 (1874.061417ms)
+ℹ {"index":0,"status":"used","ms":16.763582999999926,"count":1,"foreground":[{"query":true,"count":1}]}
+ℹ {"index":1,"status":"used","ms":10.776624999999967,"count":1,"foreground":[{"query":true,"count":1}]}
+ℹ {"index":2,"status":"used","ms":10.070292000000109,"count":1,"foreground":[{"query":true,"count":1}]}
+ℹ {"index":3,"status":"used","ms":9.609666999999945,"count":1,"foreground":[{"query":true,"count":1}]}
+ℹ {"used":4,"calls":[{"query":false,"count":2},{"query":true,"count":1},{"query":true,"count":1},{"query":true,"count":1},{"query":true,"count":1}],"removed":true}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1942.03225
+
+exit 0

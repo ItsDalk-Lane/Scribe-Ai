@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { textFormat } from '../../textFormat';
 import { sendFim } from '../../communication/fim';
 import { normalizeSettings } from '../settings/defaults';
 import { createCompletionService } from '../completion/pipeline';
@@ -348,4 +349,26 @@ void test('服务方说明带出密钥时抹掉，结果与度量不含笔记原
 		baseUrl: 'https://api.deepseek.com/beta', model: 'deepseek-flash', temperature: 0.4,
 		prefix: NOTE_TEXT, suffix: '', stop: ['\n\n'], maxTokens: 160,
 	}, KEY, new AbortController().signal, fetcher), (error: Error) => !error.message.includes(KEY) && error.message.includes('[已隐藏]'));
+});
+
+void test('整份代码和配置沿用缩进与标点，未知文本后缀保留字面符号，Markdown 的排除规则只作用于笔记', async () => {
+	const { settings, storage } = fixture({ includeHeadingContext: true });
+	const cases = [
+		['script.py', 'def total(a, b):\n    ', '    return a * b', 'return a * b'],
+		['app.yml', '---\nname: ', 'demo', 'demo'],
+		['app.json', '{\n  "port": ', '8080,', '8080,'],
+		['noext', '$$ literal ', '*x', '*x'],
+		['plain.txt', '# plain text ', '[draft', '[draft'],
+	] as const;
+	for (const [name, doc, text, expected] of cases) {
+		const { calls, fetcher } = responder(() => ({ payload: { choices: [{ text, finish_reason: 'stop' }] } }));
+		const result = await createCompletionService(settings, storage, fetcher).request({
+			...input(doc), title: 'not-for-plaintext', format: textFormat(name),
+		}, undefined, live(doc));
+		assert.equal(result.ok && result.text, expected, name);
+		assert.equal(calls[0]?.body.prompt, doc);
+	}
+	assert.deepEqual(textFormat('unknown.extension', 'python'), { kind: 'code', syntax: 'python' });
+	assert.deepEqual(textFormat('unknown.extension', 'markdown'), { kind: 'text' });
+	assert.deepEqual(textFormat('a.MD'), { kind: 'markdown' });
 });

@@ -231,6 +231,12 @@ void test('已允许的命令重开后仍按工作区、实际目录、解释器
 	assert.equal(reopened.isCommandApproved(cwd, command, cwd, scope), true);
 	assert.equal(reopened.isCommandApproved(cwd, command, cwd, commandScope), false);
 	assert.equal(reopened.isCommandApproved(cwd, command, undefined, scope), false);
+	for (const change of [
+		{ shell: 'PowerShell' }, { binary: '/usr/local/bin/bash' }, { directoryId: '[1,3]' },
+		{ background: true }, { timeout: commandScope.timeout + 1 },
+	] as const) {
+		assert.equal(reopened.isCommandApproved(cwd, command, undefined, { ...commandScope, ...change }), false, JSON.stringify(change));
+	}
 	assert.equal(reopened.isCommandApproved(cwd, command + ' -- --watch', undefined, commandScope), false);
 	assert.equal(reopened.isCommandApproved('/other', command, undefined, commandScope), false);
 	list[1]!.scope!.shell = 'PowerShell';
@@ -260,10 +266,14 @@ void test('笔记对话随文件夹移动和重开保留，对话或笔记删除
 	await migrated.linkNoteDialog('Drafts/Notes.md', b);
 	await migrated.linkNoteDialog('Drafts/Notes.md', a);
 	await migrated.linkNoteDialog('Archive/Notes.md', b);
+	await migrated.linkNoteDialog('Drafts/Notes.py', b);
+	await migrated.linkNoteDialog('Drafts/Notes', a);
 	await migrated.saveNoteDialogSize({ width: 718, composerHeight: 183 });
 	await migrated.moveNoteDialogs('Drafts', 'Current');
 	const reopened = await initializeLocalState(path, app, []);
 	assert.deepEqual(reopened.noteDialogIds('Current/Notes.md'), [a, b]);
+	assert.deepEqual(reopened.noteDialogIds('Current/Notes.py'), [b]);
+	assert.deepEqual(reopened.noteDialogIds('Current/Notes'), [a]);
 	assert.deepEqual(reopened.noteDialogIds('Drafts/Notes.md'), []);
 	assert.deepEqual(reopened.noteDialogIds('Archive/Notes.md'), [b]);
 	assert.deepEqual(reopened.noteDialogSize(), { width: 718, composerHeight: 183 });

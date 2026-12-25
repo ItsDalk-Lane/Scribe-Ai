@@ -222,18 +222,13 @@ export function extractAnthropicCacheBreakpoints(payload: unknown): SavedCacheBr
 	return found;
 }
 
-/** 按完整渲染文本定位 Anthropic 转换后的用户消息（仅供受控标志命中的常驻记忆块映射用）。 */
-export function findAnthropicMessageByText(payload: unknown, role: string, text: string): number | undefined {
-	if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return undefined;
+/** 受控位置映射确认后的常驻消息文本；只用于核对指定转换消息，不做全文搜索猜测。 */
+export function anthropicMessageTextAt(payload: unknown, index: number): string | undefined {
+	if (!payload || typeof payload !== 'object' || Array.isArray(payload) || !Number.isSafeInteger(index) || index < 0) return undefined;
 	const messages = (payload as Record<string, unknown>).messages;
 	if (!Array.isArray(messages)) return undefined;
-	const list = messages as CacheMessage[];
-	for (let index = 0; index < list.length; index++) {
-		const message = list[index]!;
-		if (message.role !== role) continue;
-		if (textOf(message) === text) return index;
-	}
-	return undefined;
+	const message = (messages as CacheMessage[])[index];
+	return message && typeof message === 'object' ? textOf(message) : undefined;
 }
 
 /** 只保留消息内容断点的位置与指纹，供断点排布在不同协议/位置之间复用。 */
@@ -247,11 +242,13 @@ export function messageBreakpointReferences(breakpoints: readonly SavedCacheBrea
 export interface RollingCacheOptions {
 	/** 仅本次请求携带的临时尾部提示文本（对应 ModelRequest 里的 transient 消息）；断点放在它们之前的稳定内容上。 */
 	transientTail?: readonly string[];
+	/** 受控标记推导出的临时尾部消息下标；存在时不再按全文匹配猜测尾部。 */
+	transientTailIndices?: readonly number[];
 	/** 同会话同路径前次请求的实际消息断点位置与指纹；只在旧前缀未变时用于跨大批次保留可查找位置。 */
 	previous?: readonly { position: number; fingerprint: string }[];
 	/** 回看窗口（包括断点自身所在块），缺省 20。 */
 	lookbackPositions?: number;
-	/** 受控标记命中的常驻记忆独立块在转换后消息中的下标（0 起）；仅由 Message.residentMemory 标志推导。 */
+	/** 受控标记命中的常驻记忆独立块在转换后消息中的下标（0 起）；仅由受控映射确认，不能证明时省略。 */
 	residentMemoryMessage?: number;
 	/** 服务端线程增量续接：SDK 只会发送从该消息下标起的后缀，断点只能落在实际传输的内容块上。 */
 	threadContinue?: { prefixMessages: number };
@@ -277,9 +274,13 @@ export function addRollingCacheBreakpoint(payload: unknown, api: string, options
 	const control = existingCacheControl(body);
 	if (!control) return payload;
 	// 识别尾部临时提示：它们只属于本轮，不应该作为历史前缀的缓存写入位置。
+	const controlledTail = options.transientTailIndices?.filter(index => Number.isSafeInteger(index) && index >= 0 && index < messages.length);
 	const transientTexts = new Set(options.transientTail ?? []);
 	let tailStart = messages.length;
-	if (transientTexts.size) {
+	if (controlledTail?.length) {
+		const expected = Array.from({ length: controlledTail.length }, (_, index) => messages.length - controlledTail.length + index);
+		if (controlledTail.every((value, index) => value === expected[index])) tailStart = messages.length - controlledTail.length;
+	} else if (transientTexts.size) {
 		while (tailStart > 0) {
 			const text = textOf(messages[tailStart - 1]!);
 			if (text === undefined || !transientTexts.has(text)) break;

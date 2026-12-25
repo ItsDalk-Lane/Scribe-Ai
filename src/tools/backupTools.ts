@@ -4,9 +4,10 @@ import { toolFailure } from './toolErrors';
 import { unlink } from 'node:fs/promises';
 import type { ToolContext, ToolModule } from '../types';
 import { defineTool, objectSchema } from './defineTool';
-import { fileFieldError, fileFingerprint, readToolFile, withFileCommit } from './support/fileAccess';
+import { allowFileDiff, fileFieldError, MAX_TEXT_BYTES, withFileCommit } from './support/fileAccess';
+import { captureFileDiff } from '../fileDiff';
 import { nonEmptyText } from './support/toolInput';
-import { isSensitiveFile, recordBackup, recordBackupOnly, saveFileBackup, sourceFingerprint } from './support/fileBackups';
+import { isSensitiveFile, recordBackup, recordBackupOnly, saveFileBackup, verifyDeletionBackup } from './support/fileBackups';
 import { sameVersion, checkFileCommit, authorizedLineRange, recheckToolPath, resolveToolPath } from './support/pathUtils';
 import { readBackup, restoreBackup } from './support/fileRestore';
 import { WRITING_RULE_FILENAME } from '../orchestration/context/writingRules';
@@ -21,7 +22,7 @@ const fileInputSchema = objectSchema({ file_path: text }, ['file_path']);
 const restoreInputSchema = objectSchema({ file_path: text, backup_path: text }, ['file_path', 'backup_path']);
 
 const backupOutputSchema = objectSchema({ source: text, target: text, backup: text }, ['source', 'backup']);
-const deleteOutputSchema = objectSchema({ path: text, backup: text }, ['path']);
+const deleteOutputSchema = objectSchema({ path: text, backup: text }, ['path', 'backup']);
 const restoreOutputSchema = {
 	oneOf: [
 		objectSchema({ result: { const: 'unchanged' }, path: text }, ['result', 'path']),
@@ -74,7 +75,7 @@ const backupTool = defineTool({
 const deleteTool = defineTool({
 	name: deleteToolName,
 	destructive: true,
-	description: 'Full access only. Permanently delete one existing file. Use Read first for ordinary vault files. External, Obsidian configuration and .scribe-ai files are backed up automatically before removal, including binary files. Directories are not supported.',
+	description: 'Full access only. Delete one existing file after saving and verifying an exact backup for RestoreFile. Use Read first for ordinary vault files. Indexed vault files go to trash when available. Other files are removed permanently. Directories are not supported.',
 	inputSchema: fileInputSchema,
 	outputSchema: deleteOutputSchema,
 	isReadOnly: false,
@@ -95,32 +96,35 @@ const deleteTool = defineTool({
 				reason: 'Trusted writing rules affect future chats in this directory.' } } : { independent: true as const }),
 			run: () => withFileCommit(path, async () => {
 				const current = await recheckToolPath(ctx, path, 'write');
-				// 同一份原文同时用于核对已读版本和生成变更记录，最后一次身份检查后不再读取。
-				const note = ctx.recordFileChange && !generic && !sensitive && current.vaultPath?.toLowerCase().endsWith('.md')
-					? current.vaultPath : undefined;
-				const before = note ? await readToolFile(ctx, current, 'disk') : undefined;
-				if (!sensitive && reading !== (before === undefined ? await sourceFingerprint(ctx, current) : fileFingerprint(before))) {
-					throw new Error('File changed. Read it again.');
-				}
-				const change = note ? captureNoteChange(note, before, '') : undefined;
-				const backup = sensitive ? (await saveFileBackup(ctx, current, reading)).backup : undefined;
+				const { backup } = await saveFileBackup(ctx, current, reading);
+				const before = await verifyDeletionBackup(ctx, current, backup, allowFileDiff(ctx, current) ? MAX_TEXT_BYTES : -1);
+				const change = !generic && current.vaultPath && before !== undefined ? captureNoteChange(current.vaultPath, before, '') : undefined;
+				const diff = !change && before !== undefined ? captureFileDiff(before, '') : undefined;
 				try {
 					const latest = await recheckToolPath(ctx, current, 'write');
 					if (!path.stat || !latest.stat || !sameVersion(latest.stat, path.stat)) throw new Error('File changed. Read it again.');
+					const { vault, fileManager } = ctx.app;
+					const file = !generic && !sensitive && latest.vaultPath
+						? vault.getFileByPath(latest.vaultPath) : null;
+					if (file && file.path !== latest.vaultPath) throw new Error('File changed. Read it again.');
+					if (file && typeof fileManager?.trashFile !== 'function') throw new Error('Trash is unavailable. File not deleted.');
 					checkFileCommit(ctx, latest);
-					await unlink(latest.absolutePath);
+					if (file) await fileManager.trashFile(file);
+					else await unlink(latest.absolutePath);
 				} catch (error) {
-					if (backup) await recordBackupOnly(ctx, path.displayPath, backup);
+					await recordBackupOnly(ctx, path.displayPath, backup);
 					throw error;
 				}
 				if (ctx.completion) ctx.completion.fileCommitted = true;
 				ctx.readFiles.delete(path.absolutePath);
 				await recordAfterCommit(ctx, 'file-change', () => ctx.recordFileChange?.({
 					path: path.displayPath, ...(generic && { absolutePath: path.absolutePath }), operation: 'deleted', change, backup,
+					...(diff ? { diff, omittedReason: 'Only the changed lines and nearby context are saved.' }
+						: !change || 'omitted' in change ? { omittedReason: 'Snapshots unsupported for this file scope, format or size.' } : {}),
 					bytes: { before: path.stat?.size },
 					...(ctx.toolName && { tool: ctx.toolName }), ...(ctx.toolCallId && { callId: ctx.toolCallId }),
 				}));
-				return { path: path.displayPath, ...(backup !== undefined && { backup }) };
+				return { path: path.displayPath, backup };
 			}),
 		};
 	},
@@ -168,6 +172,7 @@ const restoreTool = defineTool({
 					...(ctx.task.request.workspace?.mode === 'directory' && { absolutePath: path.absolutePath }), operation: outcome.undo ? 'modified' : 'created',
 					backup: backupPath, bytes: { before: outcome.previousBytes, after: outcome.bytes },
 					beforeHash: outcome.previousHash, afterHash: backup.fingerprint,
+					...(outcome.diff && { diff: outcome.diff }),
 					omittedReason: 'Restore exact bytes. See backups for both versions.', tool: ctx.toolName, callId: ctx.toolCallId }));
 				return {
 					result: 'restored' as const,

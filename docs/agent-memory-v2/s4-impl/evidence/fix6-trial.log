@@ -1,0 +1,57 @@
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 未经授权不得转发附件 (603.871ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 内部草稿不得外发 (556.204084ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 同义否定对照 (536.997166ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 普通规则对照 (526.553ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件后置宾语 (542.992959ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 例外前置宾语 (552.222666ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 前置对象对照 (568.546875ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 条件包含处置式 (563.841667ms)
+✔ S4-FIX6-A：完整保存、快速、按编号详情、深度与实际回执 · 两个业务对象 (521.358958ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 当前材料 (385.9415ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 对象省略 (410.855ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 条件下的当前对象 (421.239125ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 附件上的指示词 (399.011417ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 业务限制在前 (398.785917ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 业务限制在后 (397.138708ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 不明确的接收方 (387.88675ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 宾语是当前材料 (381.374ms)
+✖ S4-FIX6-B：保密对象仍被排除 · 转交限制没有业务对象 (447.80675ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 同句存在其他限制 (351.077708ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 另一字段的要求 (379.58225ms)
+✔ S4-FIX6-B：保密对象仍被排除 · 并列范围 (365.708417ms)
+✔ S4-FIX6-C：深度请求原话与问题中的保密指令优先于获准的业务规则 (589.962917ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 21
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 10448.171
+
+✖ failing tests:
+
+test at <tmp>/scribe-memv2-s3-tests-Yi8HAX/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192885:38
+✖ S4-FIX6-B：保密对象仍被排除 · 转交限制没有业务对象 (447.80675ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   'ok',
+  +   'ok',
+  +   'ok'
+  -   'empty',
+  -   'unavailable',
+  -   'empty'
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-Yi8HAX/orchestration/memoryV2/tests/s4Fix6Wiring.test.cjs:192891:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'ok', 'ok', 'ok' ],
+    expected: [ 'empty', 'unavailable', 'empty' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

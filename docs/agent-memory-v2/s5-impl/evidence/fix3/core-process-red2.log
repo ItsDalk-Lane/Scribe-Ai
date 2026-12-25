@@ -1,0 +1,217 @@
+✖ S5-FIX3-C 跨进程共享数据库与领取租约 before (132.175541ms)
+✖ S5-FIX3-C 跨进程共享数据库与领取租约 after (86.730625ms)
+✖ S5-FIX3-C 跨进程共享数据库与领取租约 expired (103.523125ms)
+✖ S5-FIX3-C 真进程退出且核实事务边界 judgment (133.5375ms)
+✔ S5-FIX3-C 真进程退出且核实事务边界 partial (118.035333ms)
+✔ S5-FIX3-C 真进程退出且核实事务边界 exit-before (103.705208ms)
+✖ S5-FIX3-Q 第二个请求未发出只归还它自己的预留一次 (41.525333ms)
+✖ S5-FIX3-Q 按实际尝试原子核对限额和唯一标识 1 (22.829208ms)
+✖ S5-FIX3-Q 按实际尝试原子核对限额和唯一标识 2 (22.98775ms)
+✖ S5-FIX3-Q 已知裁决输出错误允许人工重试且不重复提取 (42.707084ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 2
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 880.071166
+
+✖ failing tests:
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47477:57
+✖ S5-FIX3-C 跨进程共享数据库与领取租约 before (132.175541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+  +     1,
+  +     1
+  -     0,
+  -     0
+      ],
+      1,
+      {
+        day: 1,
+        month: 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47496:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 1, 1 ], 1, { day: 1, month: 1 } ],
+    expected: [ [ 0, 0 ], 1, { day: 1, month: 1 } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47477:57
+✖ S5-FIX3-C 跨进程共享数据库与领取租约 after (86.730625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47497:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47477:57
+✖ S5-FIX3-C 跨进程共享数据库与领取租约 expired (103.523125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      [
+        1,
+        1
+      ],
+  +   1,
+  -   0,
+      {
+        day: 1,
+        month: 1
+      }
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47496:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ [ 1, 1 ], 1, { day: 1, month: 1 } ],
+    expected: [ [ 1, 1 ], 0, { day: 1, month: 1 } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47500:65
+✖ S5-FIX3-C 真进程退出且核实事务边界 judgment (133.5375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   undefined,
+  +   2,
+  -   'unknown-dispatch',
+  -   1,
+      {
+  +     day: 5,
+  +     month: 5
+  -     day: 3,
+  -     month: 3
+      }
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47515:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ undefined, 2, { day: 5, month: 5 } ],
+    expected: [ 'unknown-dispatch', 1, { day: 3, month: 3 } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47524:6
+✖ S5-FIX3-Q 第二个请求未发出只归还它自己的预留一次 (41.525333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+  +   day: 0,
+  +   month: 0
+  -   day: 1,
+  -   month: 1
+    }
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47532:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { day: 0, month: 0 },
+    expected: { day: 1, month: 1 },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47534:34
+✖ S5-FIX3-Q 按实际尝试原子核对限额和唯一标识 1 (22.829208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+  +   2,
+      1,
+  -   1,
+      {
+  +     day: 2,
+  +     month: 2
+  -     day: 1,
+  -     month: 1
+      }
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47545:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 2, 1, { day: 2, month: 2 } ],
+    expected: [ 1, 1, { day: 1, month: 1 } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47534:34
+✖ S5-FIX3-Q 按实际尝试原子核对限额和唯一标识 2 (22.98775ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    [
+      2,
+  +   1,
+  -   2,
+      {
+        day: 2,
+        month: 2
+      }
+    ]
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47545:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 2, 1, { day: 2, month: 2 } ],
+    expected: [ 2, 2, { day: 2, month: 2 } ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at .s5-fix3-core-RcQQ2iNU/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47547:6
+✖ S5-FIX3-Q 已知裁决输出错误允许人工重试且不重复提取 (42.707084ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<tmp>/scribe-memv2-s3-tests-94O2EL/orchestration/memoryV2/tests/s5Fix3CoreProcess.test.cjs:47561:26)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

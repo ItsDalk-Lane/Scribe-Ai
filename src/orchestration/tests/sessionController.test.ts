@@ -1575,6 +1575,7 @@ void test('a planned checklist stays locked until confirmed, releases stopped wo
 		return next;
 	});
 	const sessions = responses([
+		reply('', [{ id: 'find-checklist', name: 'search_tools', input: { query: 'TaskCreate TaskList TaskUpdate' } }]),
 		reply('', [create('核对来源'), create('整理结果', ['1']), create('复查结论', ['2'])]),
 		reply('<!-- scribe-plan -->\n# 分步核对\n## 验收条件\n- 复查结论\n<!-- /scribe-plan -->'),
 		reply('', [update('claim-first', '1', 'in_progress'), update('finish-first', '1', 'completed'), update('claim-second', '2', 'in_progress')]),
@@ -4004,7 +4005,13 @@ void test('模型提交的计划只读、可编辑，确认时核对版本和执
 			return reply('已执行。');
 		}
 		if (turns === 1) return reply('保留旧对话。');
-		if (!request.messages.some(({ toolCallId }) => toolCallId === 'submit-plan')) return reply('', calls);
+		if (!request.messages.some(({ toolCallId }) => toolCallId === 'submit-plan')) {
+			for (const name of ['EnterPlanMode', 'SubmitPlan']) {
+				assert.ok(request.tools.some(tool => tool.name === name), name + ' 必须先在请求中合法声明');
+				assert.equal(request.toolExecutionAllowList?.includes(name), true);
+			}
+			return reply('', calls);
+		}
 		return reply('计划已提交，请确认。');
 	}, firstModel, undefined, undefined, false, true);
 	t.after(() => sessions.dispose());
@@ -4631,10 +4638,10 @@ void test('closing a side chat stops its background commands without saving the 
 	const parentId = await sessions.createConversation();
 	const side = sessions.createSideChat([], { parentId, mode: 'full-access' });
 	t.after(() => side.close());
-	const main = await sessions.submit({ conversationId: parentId, instruction: '启动主聊天任务', refs: [] }, {},
+	const main = await sessions.submit({ conversationId: parentId, instruction: '启动主聊天后台命令任务', refs: [] }, {},
 		undefined, { executionMode: 'full-access' }).result;
 	assert.equal(main.status, 'done', main.error);
-	const sideResult = await side.submit({ instruction: '启动侧聊任务' }).result;
+	const sideResult = await side.submit({ instruction: '启动侧聊后台命令任务' }).result;
 	assert.equal(sideResult.status, 'done', sideResult.error);
 	assert.equal(jobs.list(side.id)[0]?.status, 'running');
 	assert.equal(jobs.list(parentId)[0]?.status, 'running');
@@ -6015,12 +6022,18 @@ void test('效率对照：共享任务清单在工具批之后增量交付', asy
 	const respond = (request: ModelRequest) => {
 		requests.push(request);
 		switch (requests.length) {
-			case 1: return reply('', ['核对出处', '复查表格'].map((subject, i) => ({
+			case 1:
+				assert.ok(request.tools.some(tool => tool.name === 'search_tools'));
+				assert.equal(request.tools.some(tool => tool.name === 'TaskCreate'), false);
+				return reply('', [{ id: 'find-tasks', name: 'search_tools', input: { query: 'TaskCreate TaskUpdate TaskList' } }]);
+			case 2:
+				for (const name of ['TaskCreate', 'TaskUpdate', 'TaskList']) assert.ok(request.tools.some(tool => tool.name === name));
+				return reply('', ['核对出处', '复查表格'].map((subject, i) => ({
 				id: 'create-' + i, name: 'TaskCreate', input: { subject, description: subject },
 			})));
-			case 2: return reply('', [{ id: 'claim', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } },
+			case 3: return reply('', [{ id: 'claim', name: 'TaskUpdate', input: { taskId: '1', status: 'in_progress' } },
 				{ id: 'finish', name: 'TaskUpdate', input: { taskId: '1', status: 'completed' } }]);
-			case 3: return reply('', [{ id: 'detail', name: 'TaskList', input: { taskId: '2' } }]);
+			case 4: return reply('', [{ id: 'detail', name: 'TaskList', input: { taskId: '2' } }]);
 			default: return reply('已核对。');
 		}
 	};
@@ -6038,25 +6051,25 @@ void test('效率对照：共享任务清单在工具批之后增量交付', asy
 	assert.ok(run.messages.filter(m => m.role === 'tool').every(m => !m.isError && !m.skipped));
 	const user = (r: ModelRequest) => promptText(r.messages.find(m => m.content.includes(instruction))!);
 	const rewritten = requests.slice(1).filter((r, i) => user(r) !== user(requests[i]!)).length;
-	const messages = requests[2]!.messages;
+	const messages = requests[3]!.messages;
 	const end = messages.findIndex(m => m.toolCallId === 'finish');
 	const added = messages.slice(end + 1).flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('Shared task list update'));
-	const prior = requests[1]!.messages;
+	const prior = requests[2]!.messages;
 	const firstDifference = prior.findIndex((message, i) => JSON.stringify(message) !== JSON.stringify(messages[i]));
 	const unchangedPrefix = firstDifference === -1 ? prior.length : firstDifference;
 	t.diagnostic(JSON.stringify({ mainRequests: requests.length, rewrittenInstructions: rewritten, changesAfterBatch: added.length,
 		unchangedPrefix, priorMessages: prior.length }));
-	assert.equal(requests.length, 4);
+	assert.equal(requests.length, 5, '一次真实搜索、三批待办工具和最终答复');
 	assert.equal(rewritten, 0);
 	assert.equal(unchangedPrefix, prior.length);
-	assert.equal(requests[1]!.system, requests[2]!.system);
-	assert.deepEqual(requests[1]!.tools, requests[2]!.tools);
+	assert.equal(requests[2]!.system, requests[3]!.system);
+	assert.deepEqual(requests[2]!.tools, requests[3]!.tools);
 	assert.ok(end > 0);
 	assert.equal(messages[end - 1]?.toolCallId, 'claim');
 	assert.equal(added.length, 1);
 	assert.match(added[0]!.text, /"id":"1".*"status":"completed"/u);
 	assert.doesNotMatch(added[0]!.text, /核对出处|复查表格|"id":"2"/u);
-	assert.deepEqual(requests[3]!.messages.flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('Shared task list update')), added);
+	assert.deepEqual(requests[4]!.messages.flatMap(m => m.promptSections ?? []).filter(s => s.text.startsWith('Shared task list update')), added);
 });
 
 void test('效率对照：中文附件追问跨重开复用出处，换版只解析更新的一份', async t => {

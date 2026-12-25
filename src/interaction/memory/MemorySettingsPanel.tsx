@@ -18,6 +18,8 @@ import {
 } from '../../orchestration/memory/settings';
 import type { ModelChoice } from '../../orchestration/memory/types';
 import { tr } from '../locales/translate';
+import { selectUiText } from '../uiLanguage';
+import { normalizeMemoryV2Settings } from '../../orchestration/memoryV2/settings';
 import { confirmMemoryAction, openLegacyImportPreview, openMemoryModal } from './MemoryDialogs';
 import { memoryErrorText, messageOf, retrospectiveReceiverDisplay, type MemoryHost } from './memoryCommon';
 
@@ -27,6 +29,7 @@ export interface MemorySettingsBridge {
 	saveMemoryRecallSettings(update: Partial<MemoryRecallSettings>): Promise<void>;
 	saveMemoryRetrospectiveSettings(update: Partial<MemoryRetrospectiveSettings>): Promise<void>;
 	saveMemoryConsolidationSettings(update: Partial<MemoryConsolidationSettings>): Promise<void>;
+	saveMemoryV2Runtime?(runtime: 'legacy' | 'v2'): Promise<void>;
 	openSettingsPage?(section: 'chats'): Promise<void>;
 }
 
@@ -177,6 +180,27 @@ export function MemorySettingsContent({ host, bridge, refreshHost, close }: {
 		<p className="scribe-source-help">{tr('memory-settings-intro')}</p>
 		{error && <p className="scribe-source-help" role="alert">{error}</p>}
 		<DialogBody>
+			{bridge.saveMemoryV2Runtime && <Row title={tr('memory-v2-runtime')} info={tr('memory-v2-runtime-note')}>
+				<Select aria-label={tr('memory-v2-runtime')} value={normalizeMemoryV2Settings(settings.memoryV2).runtime}
+					disabled={busy} onValueChange={value => {
+						if (value !== 'v2' || !bridge.saveMemoryV2Runtime || normalizeMemoryV2Settings(settings.memoryV2).runtime === 'v2') return;
+						const save = bridge.saveMemoryV2Runtime.bind(bridge);
+						void run(async () => {
+							const ok = await confirmMemoryAction(host, tr('memory-v2-runtime'), selectUiText([
+								'Selecting V2 stops legacy memory now. Reload the plugin to use the separate store. Review the master switch, import preview and model permissions in V2. No legacy files or permissions are imported automatically.',
+								'选择 V2 将立即停止旧版记忆服务。重新加载插件后使用独立的记忆库，请在 V2 中核对总开关、导入预览和模型授权。不会自动导入旧文件或旧授权。',
+								'選取 V2 將立即停止舊版記憶服務。重新載入外掛後使用獨立的記憶庫，請在 V2 核對總開關、匯入預覽與模型授權。不會自動匯入舊檔案或舊授權。',
+							]), tr('memory-v2-runtime-v2'));
+							if (!ok) return;
+							await save('v2');
+							new Notice(tr('memory-v2-runtime-note'));
+							close?.();
+						});
+					}}>
+					<SelectOption value="legacy">{tr('memory-v2-runtime-legacy')}</SelectOption>
+					<SelectOption value="v2">{tr('memory-v2-runtime-v2')}</SelectOption>
+				</Select>
+			</Row>}
 			<section className="scribe-settings-group">
 				<div className="scribe-settings-group-title">{tr('memory-settings-general')}</div>
 				<Row title={tr('long-term-memory')} info={tr('long-term-memory-description')}>

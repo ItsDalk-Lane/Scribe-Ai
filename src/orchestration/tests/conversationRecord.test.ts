@@ -378,7 +378,8 @@ void test('结束审计缺失时只从匹配的已存结果补齐，审批号不
 		startTool('success'), startTool('failure'), startTool('different'), startTool('closed'),
 		{ type: 'audit', taskId, audit: { kind: 'tool', phase: 'end', at: 120, callId: 'closed', approvalId: 'approved',
 			tool: 'Write', readOnly: false, destructive: true, ok: true } },
-		{ type: 'messages', taskId, messages: ['success', 'failure', 'different', 'closed'].map(toolCallId => ({
+		startTool('no-result'),
+		{ type: 'messages', taskId, messages: ['success', 'failure', 'different', 'closed', 'unmatched'].map(toolCallId => ({
 			role: 'tool', toolName: toolCallId === 'failure' ? 'GenerateImage' : 'Write', toolCallId, approvalId: toolCallId === 'different' ? 'other' : 'approved',
 			isError: toolCallId === 'failure', content: 'done', execution: { completionIssues: ['tool-audit-end'], fileCommitted: true,
 				...(toolCallId === 'failure' && { externalRequest }) },
@@ -393,7 +394,8 @@ void test('结束审计缺失时只从匹配的已存结果补齐，审批号不
 		return entry.type === 'audit' && audit.kind === 'tool' && audit.phase === 'end' ? [audit] : [];
 	});
 	assert.deepEqual(ends.map(row => [row.callId, row.ok ?? row.outcome, row.fileCommitted]),
-		[['closed', true, undefined], ['success', true, true], ['failure', false, true], ['different', 'interrupted', undefined]]);
+		[['closed', true, undefined], ['success', true, true], ['failure', false, true], ['different', 'interrupted', undefined],
+			['no-result', 'interrupted', undefined]]);
 	assert.deepEqual(ends.find(row => row.callId === 'failure')?.externalRequest, externalRequest);
 	assert.doesNotMatch(JSON.stringify(ends), /PRIVATE_INPUT/u);
 });
