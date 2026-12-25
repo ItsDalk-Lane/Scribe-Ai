@@ -9,7 +9,7 @@ const instruction = '星河的定稿日期是周三。';
 const answer = '收到，我会提前一天交付。';
 const query = '星河';
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, now = Date.now) {
 	const vault = await tempVault(t);
 	const { store } = await seedConversation(vault, { id: 'old', taskId: 'prior', instruction,
 		messages: [{ role: 'user', content: instruction }, { role: 'assistant', content: answer }] });
@@ -20,7 +20,7 @@ async function setup(t: TestContext) {
 	let policy = 'current';
 	const calls: MemoryV2ToolCard[][] = [];
 	const service = makeService(t, vault, {
-		conversations: store, historyPolicy: () => policy, authorizeSource: () => ({ allowed }),
+		now, conversations: store, historyPolicy: () => policy, authorizeSource: () => ({ allowed }),
 		deep: { resolveReceiver: () => deep, parallel: true, send: async request => {
 			await request.beforeSend?.('https://deep.example/v1/messages');
 			await request.onDispatch?.('https://deep.example/v1/messages', 0);
@@ -174,7 +174,8 @@ void test('不索引拒绝记忆的轮次、工具回执和受限正文，关闭
 });
 
 void test('深度回忆核对紧邻轮次中省略项目名的更正，避免把后面的无关会话内容一并交给模型', async t => {
-	const { service, ctx, store, vault, calls, capture } = await setup(t);
+	let now = Date.now();
+	const { service, ctx, store, vault, calls, capture } = await setup(t, () => now);
 	const correction = '改成周四。';
 	const unrelated = '顺便确认明天的天气。';
 	for (const [taskId, text] of [['second', correction], ['third', unrelated]] as const) {
@@ -184,7 +185,16 @@ void test('深度回忆核对紧邻轮次中省略项目名的更正，避免把
 			finishEntry(taskId),
 		]);
 	}
-	await service.search(ctx, { mode: 'deep', query }, { grant: await capture(), instruction: query });
+	// 文件修改时间可含小数毫秒。分别在写入前和写入完成后的整数毫秒授权，避免依赖机器时序。
+	const row = await store.getSummary('old');
+	assert.ok(row);
+	const search = async () => service.search(ctx, { mode: 'deep', query }, { grant: await capture(), instruction: query });
+	now = Math.ceil(row.updatedAt) - 1;
+	assert.equal((await search()).status, 'empty');
+	assert.equal(calls.length, 0);
+	now++;
+	const result = await search();
+	assert.equal(result.status, 'ok', JSON.stringify(result));
 	const sent = calls[0]?.map(item => item.text) ?? [];
 	assert.ok(sent.includes(correction));
 	assert.ok(!sent.includes(unrelated));
