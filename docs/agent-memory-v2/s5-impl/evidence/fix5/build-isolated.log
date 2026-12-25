@@ -1,4 +1,0 @@
-$ node scripts/memory-v2-s5/build-isolated.mjs
-isolated-build-ok bytes=11174338 outputs=1
-
-exit 0

@@ -1,4 +1,0 @@
-$ node_modules/.bin/tsc --noEmit --skipLibCheck --pretty false
-
-
-exit 0

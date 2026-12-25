@@ -1,8 +1,0 @@
-node: v24.16.0
-platform: Darwin arm64
-os: 27.2.1
-esbuild: 0.25.5
-typescript: 5.9.3
-baseline-commit: 477d4614296fce14277167c4dc35f7225f4d7a5a
-branch: HEAD
-runtime-mode-default: legacy (settings.memoryV2.runtime 默认 legacy)

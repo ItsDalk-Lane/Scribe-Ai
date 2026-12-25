@@ -1,4 +1,0 @@
-$ node scripts/memory-v2-s5/check-evidence.mjs
-sanitize check passed
-
-exit 0

@@ -1,6 +1,0 @@
-src/interaction/tests/memoryV2S4Fix4Ui.test.tsx(154,12): error TS2339: Property 'rerender' does not exist on type '{ container: HTMLElement; unmount: () => void; getByLabelText: (<T extends HTMLElement = HTMLElement>(id: Matcher, options?: SelectorMatcherOptions | undefined) => T) & ((id: Matcher, options?: SelectorMatcherOptions | undefined) => HTMLElement); ... 46 more ...; findAllByTestId: (<T extends HTMLElement = HTMLElemen...'.
-src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts(196,38): error TS2722: Cannot invoke an object which is possibly 'undefined'.
-src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts(418,2): error TS2722: Cannot invoke an object which is possibly 'undefined'.
-src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts(793,41): error TS2722: Cannot invoke an object which is possibly 'undefined'.
-src/orchestration/tests/sessionController.test.ts(1576,96): error TS2554: Expected 1-11 arguments, but got 12.
-src/orchestration/tests/sessionController.test.ts(6033,96): error TS2554: Expected 1-11 arguments, but got 12.

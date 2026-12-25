@@ -1,3 +1,0 @@
-$ JITI_FS_CACHE=false node_modules/.bin/eslint src/orchestration/memoryV2/{backgroundOps,backgroundProgress,backgroundEvidence,backgroundGrounding,backgroundReceiptProof,backgroundStatements}.ts src/orchestration/memoryV2/tests/s5Fix5*.ts
-
-exit 0

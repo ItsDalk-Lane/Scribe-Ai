@@ -1,4 +1,0 @@
-$ node_modules/.bin/tsc --noEmit --skipLibCheck --pretty false && node_modules/.bin/eslint src/main.ts src/interaction/memoryV2/SettingsData.ts src/orchestration/context/{memoryHistory,conversationHistory,contextBuilder}.ts src/orchestration/memoryV2/{runtime,lifecycle,tests/{s7Save.test,s7Exit.test,s4Fix3Wiring.test}}.ts
-
-
-exit 0

@@ -1,7 +1,0 @@
-node v24.16.0
-platform Darwin arm64
-esbuild 0.25.5
-typescript Version 5.9.3
-baseline-commit 477d4614
-default-runtime legacy
-test-root <tmp> (isolated, removed after run)

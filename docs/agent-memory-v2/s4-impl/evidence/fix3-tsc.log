@@ -1,2 +1,0 @@
-命令: npx tsc -noEmit -skipLibCheck
-退出码: 0

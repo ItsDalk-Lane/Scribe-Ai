@@ -1,5 +1,0 @@
-
-> scribe-ai@1.2.5 check:release
-> node scripts/check-release.mjs
-
-Release metadata verified for 1.2.5.

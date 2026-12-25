@@ -1,6 +1,0 @@
-
-<repo>/src/orchestration/memoryV2/tests/s5Fix3CoreWiring.test.ts
-  146:79  error  Unsafe member access .textContent on an `any` value  @typescript-eslint/no-unsafe-member-access
-
-✖ 1 problem (1 error, 0 warnings)
-

@@ -1,4 +1,0 @@
-$ node_modules/.bin/eslint src/main.ts src/interaction/{App.tsx,MemoryManager.tsx,memory/memoryCommon.ts,memoryV2/{SettingsData.ts,CenterQueue.tsx}} src/orchestration/memoryV2/{runtime,lifecycle,settings,tests/s7Save.test}.ts
-
-
-exit 0

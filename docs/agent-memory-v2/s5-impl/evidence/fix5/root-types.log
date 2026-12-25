@@ -1,4 +1,0 @@
-$ node_modules/.bin/tsc --noEmit --skipLibCheck --incremental false
-src/orchestration/memoryV2/backgroundGrounding.ts(30,17): error TS2304: Cannot find name 'source'.
-
-exit 2
