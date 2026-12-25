@@ -88,4 +88,4 @@
 
 打开任务详情可检查状态、开始和结束时间、调用用量（如有）、错误以及结果会话或对应笔记。需要临时停止时暂停该规则。一次性闲时任务取消排队后，可按界面提供的入口重新排队。删除任务会同时移除它的运行记录，已生成的会话及写入笔记的内容会保留。
 
-[自动化排障](../reference/troubleshooting.md) · [用量与模型调用轨迹](../reference/usage.md)
+[实战示例](recipes.md) · [自动化排障](../reference/troubleshooting.md) · [用量与模型调用轨迹](../reference/usage.md)

@@ -184,7 +184,7 @@ function save(path, content) {
 }
 
 for (const guide of guides) save(`assets/search-index-${guide.lang}.json`, JSON.stringify(indexGuide(guide)));
-for (const { lang, text, home, groups, homeTables, sequence } of guides) {
+for (const { lang, text, home, groups, homeTables, sequence, pages } of guides) {
 	const alternative = guides.find((guide) => guide.lang !== lang);
 	for (const [index, page] of sequence.entries()) {
 		const translated = alternative.pages.get(page.key);
@@ -193,7 +193,7 @@ for (const { lang, text, home, groups, homeTables, sequence } of guides) {
 		const firstParagraph = page === home ? page.tokens.findIndex(({ type }) => type === 'paragraph_close') + 1 : 0;
 		const intro = markdown.renderer.render(page.tokens.slice(0, firstParagraph), markdown.options, {});
 		save(page.path, renderPage({
-			page, home, groups, github, intro, lang, text,
+			page, home, groups, github, intro, lang, text, install: pages.get('start/install.md'),
 			translation: { href: pageLink(page, translated), lang: alternative.lang, label: alternative.text.language },
 			previous: sequence[index - 1], next: sequence[index + 1],
 			content: bodyHtml(page, page === home ? homeTables : [], firstParagraph),

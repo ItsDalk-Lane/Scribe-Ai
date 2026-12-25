@@ -4,6 +4,18 @@
 
 Scribe Ai requires **Obsidian desktop 1.11.4 or later**. Enable the plugin in the vault where you want to use it. After installation, connect a text model before sending your first message.
 
+## Release and development builds
+
+Check **Settings → Scribe Ai → Advanced**. If it says 1.2.5, also check where the files came from. For manual installs, identify the release tag or source commit used to build them.
+
+| Check | [1.2.5 release](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5) | Development branch covered here |
+| --- | --- | --- |
+| Research and writing | Legacy retrieval and memory | Local knowledge base, scanned PDF transcription, long-term memory V2, and Novel studio |
+| Main Agent chat | 16 slash commands and a visible Web viewer | 17 commands including `/knowledge`. The browser runs in the background by default |
+| Standalone request logs | Calls such as quick actions can store prompts, inputs, and reply excerpts | New calls keep only usage and metadata by default. Upgrading preserves existing content |
+
+Granting permissions or reinstalling the same release will not add development features. Review [backup and cleanup](../reference/data.md) before upgrading.
+
 ## Install from Community plugins
 
 1. Open the target vault in Obsidian desktop.

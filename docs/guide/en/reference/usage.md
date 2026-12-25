@@ -23,7 +23,7 @@ Open **Usage** from the Scribe Ai ribbon menu. Filter usage by date and model. U
 
 Requests without a usable token total appear as unreported and still count toward the request count. Check the provider’s billing records for actual charges.
 
-Hover over the total tokens value to split it by source. Sources are conversations, knowledge base, memory review, quick actions and annotations, and inline completion. Knowledge base extraction and deep retrieval calls count under Knowledge base, not conversations or quick actions. Long-term memory review calls count under **Memory review**, not main conversations, and obey the per-call input limit, up to 1500 output tokens per call, up to 3 attempts including retries, and daily/monthly call limits in long-term memory settings. When a provider reports no price, only calls and tokens are shown; Scribe does not guess a cost. Long-term memory settings show separate current-month and total calls, tokens and reported cost. Embedding calls are not in this model usage ledger. They are metered by the knowledge base's own usage and by the embedding budget.
+Hover over the token total for a breakdown by source, including chats, knowledge base, memory, quick actions and annotations, and inline completion. Extraction and deep retrieval count under the knowledge base. Embeddings are metered separately in knowledge base usage and the embedding budget. Legacy reviews remain for reference. Check memory settings for current V2 output limits.
 
 ## Read the memory breakdown
 
@@ -45,9 +45,10 @@ Under **Services → Local knowledge base**, check the monthly total. Scribe res
    ![① Select By request to list individual calls. ② Click a row to open that request.](../../../readme/en/usage-request-list.png)
 
 3. Open a record to check available input, output, and tool definitions. Use **Show full input** or **Show only changes**. Check the attempt and send numbers if there was a retry.
-4. Verify that the expected model received the request and that the relevant references and tool results were included. Some calls record usage or partial details only. Standalone knowledge traces keep model, outcome, usage and duration metadata only; they do not store document text, extracted summaries or authorization details.
-
-5. For requests with prefix diagnostics, review dispatch outcome (confirmed, empty, failed or cancelled) separately from the last confirmed candidate kept after failures; provider-reported cache reads/writes are separate from local estimates. **Same-content estimate** and **conservative reusable estimate** are shown separately, along with message-layer reuse (reusable, uncertain or unknown); changes to thinking, tool choice, media or structured output are marked uncertain. You can also check the stable prefix boundary, temporary-tail changes, transport (full, thread create/continue and whether the thread was rebuilt), and previous/current cache breakpoints. Matching local bytes does not prove a provider cache hit; use the provider-reported cache reads as the source of truth.
+4. Check the recipient, status, tools and source material. Some standalone calls show only usage, timing and other metadata. Development builds omit new quick action and completion content by default. Standalone knowledge base traces always keep metadata only. See [data management](data.md) to clear older content.
+5. Check cache diagnostics. The prefix is the uninterrupted content two requests share from the start. Check whether this attempt succeeded, returned nothing, failed or was cancelled. After a failure the panel can also show the last successful candidate.
+   - **Same-content estimate** compares local content. **Conservative reusable estimate** also accounts for transport and cache breakpoints. Changes to thinking, tool choice, media or structured output can make reuse uncertain.
+   - Check where the stable prefix ends, changes to temporary material, full sends or thread continuation, thread rebuilds and both sets of breakpoints. Use provider reports for actual cache reads and writes.
 
    ![① The header shows the model, outcome, and reported usage. ② Expand Input to see what was sent. ③ Expand Output to see what the model returned.](../../../readme/en/usage-request-detail.png)
 

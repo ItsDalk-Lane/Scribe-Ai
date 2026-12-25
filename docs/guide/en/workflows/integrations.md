@@ -22,20 +22,22 @@ With a model that supports tools, ask a regular chat a question that needs a pub
 
 If built-in search is unavailable, fails, or returns no results, regular chat can use an enabled read-only MCP web search tool that meets its permission requirements. To diagnose search failures, test the built-in service under **Services → Web search** and check the fallback tool under **MCP → Tools**.
 
-## Read a page in Obsidian's Web viewer
+## Choose the Agent browser mode
 
-> This section requires a build with Agent actions in Obsidian's Web viewer. For other builds, see the web search and page-fetching options above.
+Open **Settings → Scribe Ai → General → Agent browser mode**.
 
-1. In Obsidian, turn on **Settings → Core plugins → Web viewer**.
-2. In the main Agent chat, provide an address or identify an open tab and say what to inspect.
-3. Try “Read this public help page and list its headings and key details. Give the page address.” You can also specify a local HTML preview in your workspace.
-4. To open a link or interact with a page, check the execution mode. If the tab navigated or a control changed, ask the Agent to inspect the page again.
+- **Headless (background)** is the default. Pages open offscreen without taking focus. When the Web viewer session is available, the window shares its sign-in cookies. If a background window is unavailable or fails to initialize, an enabled Web viewer can open a visible pane instead. At the background window limit, close unused tabs first.
+- **Right split pane** requires **Settings → Core plugins → Web viewer**. Choose it to watch the page as the Agent works.
 
-A screenshot from the Web viewer can be used by a model with image input. Logins and page changes can affect what is readable. Set a clear boundary such as “Read the public page without submitting a form.”
+During execution in main Agent chat, provide a URL or identify an available tab. Try “Read this public help page, list its second-level headings and source URL, and do not submit forms.” You can also specify a local HTML preview in the workspace. Check the execution mode before interacting and read the page again after navigation. Screenshots require image input. Material visible after sign-in can reach the model.
 
 ### Extract paragraphs and merge files locally
 
-Create an output folder in the workspace and use the main Agent chat. For example, ask the Agent to read the public links in a directory, reuse one tab, wait for paragraph text to stabilize for one second, and save one numbered JSON file per page. Ask it to recheck the last page and merge the records into a UTF-8 text file only after verifying the expected page count and length range.
+Prepare an output folder in the workspace. In main Agent chat, specify the page, the content to extract and how to verify it. For example, try the following request.
+
+> From the open public directory, list the first 50 free chapters and their links. Verify access first. Use the same tab in batches of 10. Read paragraphs with `main.content .content-text`. Wait for one second of stability, save one JSON file per chapter in the Notes folder, and return counts only. Check all 50 numbers and a length of 2,000 to 6,000 characters per chapter. Reopen the last chapter to verify paragraph checksums before merging into UTF-8 TXT with title, author and source. Stop at a paywall or verification page.
+
+The CSS selector identifies paragraphs in the main content area. Count matches first if the page structure differs. Only visible elements in the main document are selected. Hidden text, form inputs and adjacent elements are excluded. Leading and trailing spaces are trimmed by default. Character counts use Unicode code points and include punctuation and internal spaces.
 
 | Task | Tool and options |
 | --- | --- |
@@ -52,7 +54,7 @@ Catalog batches already include titles. Select only body paragraphs. `paragraphs
 
 Review the page labels for access conditions and the intended range before using a catalog. The last-page check reloads the URL and compares the source and all selected paragraphs. The output check reads back the saved TXT file and compares it with the intended text. When the final record was rechecked in this task, `lastPage.outputTailMatched` confirms that the last paragraph in the file matches the reopened page. Other tasks cannot reuse that confirmation. To check other pages, reload and repeat the extraction with `summaryOnly: true` and compare `textHash` for paragraph text or `rowsHash` for all fields.
 
-Direct saves return metadata and checksums. Snapshots, screenshots and full extraction results can still reach the model. Extraction supports up to 5000 visible matches in the main document. Character counts include punctuation and internal spaces and use Unicode code points. Each file must fit within 2 MB. Existing files are never overwritten. Resuming checks local files only. Some pages load more content on scroll, so stable results alone cannot establish completeness.
+Direct saves return metadata and checksums. Snapshots, screenshots and full extraction results can still reach the model. Extraction supports up to 5000 visible matches in the main document. Each file must fit within 2 MiB. Existing files are never overwritten. Resuming checks local files only. Some pages load more content on scroll, so stable results alone cannot establish completeness.
 
 ## Add an MCP server
 
@@ -71,9 +73,12 @@ The Model Context Protocol (MCP) connects the plugin to external tools. A server
 
 ### Control how tool definitions are loaded
 
-MCP tool definitions use model context. **Auto** considers the character threshold and the remaining space in the default list of up to 10 tools. The Agent can search for additional tools by name. **On demand** loads definitions when needed. **Direct** or an explicitly selected server can expose more than 10 tools, subject to the model's input budget.
+The model reads tool names, descriptions and parameters. These definitions share input space with your conversation.
 
+- **Auto** checks both the character threshold and the remaining slots. The usual budget is 20 definitions across built-in and MCP tools combined. Newly discovered tools can take the list above 20.
+- **On demand** loads full definitions after discovery. Loaded tools can usually be called directly by name.
+- **Direct** or an explicitly selected server prioritizes its definitions. The overall limit is 128 declarations. Permissions and model input capacity can lower it further.
 
-When you open an existing conversation, Scribe prepares only the MCP servers that conversation used and that are still enabled with matching connection settings and tools (connections that need fresh authorization or sign-in are not started silently). Opening is never blocked and unused servers are not woken. After a restart, the next request waits a bounded time for used servers to reconnect in parallel: loaded tools and instructions/catalog-only connections are budgeted separately, loaded tools keep the longer budget, catalog-only connections get a shorter budget without borrowing the former's wait, and time already spent connecting since opening is deducted; matching tools are restored in place. If the wait times out, only currently available items are sent, while the chat timeline shows a local waiting, recovered or temporarily unavailable notice and distinguishes disabled, revoked, sign-in required, failed, definition or connection changed, still reconnecting after timeout, and recovered reasons (mixed results keep every reason, counts are deduplicated per service, and service names or connection state are not injected into model prompts). Servers that later connect recover in place without sending stale placeholders or reviving revoked access. Both automatic restore and manual opens from history prepare only servers actually loaded in the current effective scope that remain authorized and have a valid workspace; bounded historical connect durations are kept locally as digests and durations for post-restart wait budgets.
+Reopening a chat prepares only previously used services with matching settings and current authorization. Sign in again manually if needed. After a restart, the next request waits a limited time for reconnection, longer for loaded tools than for catalog-only services. On timeout only available items are sent. Check the chat timeline for waiting, recovery or failure details. Revoking access or changing a definition invalidates the old tool.
 
 [Models and proxies](../start/models.md) · [Permissions and approvals](../reference/permissions.md) · [Data and outgoing requests](../reference/data.md)

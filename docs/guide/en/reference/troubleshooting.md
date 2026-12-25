@@ -33,7 +33,7 @@ Record when the issue happened, which model you chose, and where you started the
 
 ## Files, attachments, and editor
 
-- **A source is missing from the answer.** Check the attached references, current workspace, and file version. Ask for a specific path, property, or heading, along with a quote and line number.
+- **A source is missing from the answer.** Check the attached references, current workspace, and file version. Ask for a specific path, property, or heading, along with a quote and line number. In a long chat, use `/compact` and restate which sources matter most.
 - **PDF or Office analysis fails.** Check **Services → Document analysis** for the selected PDF model or file parsing key. Verify file format and size. Try a small supported file.
 
   ![① Open Document analysis under Services. ② Check the PDF analysis model. ③ If you use file parsing, check its API key below. Each route uses the model or credentials selected here.](../../../readme/en/troubleshoot-document-settings.png)
@@ -48,7 +48,7 @@ Record when the issue happened, which model you chose, and where you started the
 | --- | --- |
 | Agent is waiting on an approval | Expand the card and inspect the operation and recipient. Allow, deny, or give new instructions. For automatic review, clarify and narrow the proposed work |
 | Approval succeeded but the file did not change | Open the actual path and inspect `/diff`. If it changed while waiting for approval, read the latest version and prepare a new diff |
-| Web viewer operation is unavailable | Enable Obsidian's Web viewer core plugin and use the main Agent chat. Ask the Agent to inspect the current tab again after navigation |
+| Browser actions are unavailable | Check the [browser mode](../workflows/integrations.md) in main Agent chat. Close unused tabs if background capacity is full. Visible panes and fallback require the Web viewer core plugin. Read the page again after navigation |
 | A saved MCP server has no tools | Check that it is enabled, the address or command works, authentication is complete, and the tool is enabled. Regular chat lists eligible read-only services |
 | A skill does not appear | Check whether the skill is enabled and manually invocable, whether it is in scope, and whether loading errors appear |
 | Subagent is waiting | Review concurrency and check **Manage background assistants** for an approval, question, or review |
@@ -56,9 +56,9 @@ Record when the issue happened, which model you chose, and where you started the
 | A lifecycle hook did not run | Check that the rule is enabled and that the event, folder and filters match. Wait for the quiet period, then check Run history and the cooldown. If the hook paused automatically, review the cause before using Reset and enable. [Automation](../workflows/automation.md#lifecycle-hooks) |
 | A summary was not written | Check that the action is Update summary, the note has valid properties, any existing `摘要` property is text, and the model is available. A subsequent edit can make an older result stale |
 | The knowledge base returns no hits or results become unavailable | Check that **Services → Local knowledge base** is enabled and authorized, indexing has finished, and the scope and exclusions cover the file. Receipts expire when a source changes, is excluded, removed or loses authorization; ask again. When nothing matches or the index is not ready, the reply says so plainly |
-| Cannot find chat originals | Enable chat originals and chat model excerpts in the memory center before starting a new task. Deep recall also needs separate excerpt permission. Check the workspace, archive status and exclusions, and try a name used in the original message. See [memory V2](../workflows/memory-v2.md). |
-| Changing the memory folder is refused or old memories are missing | A target folder that already contains ordinary notes is refused; use an empty or memory-only folder. After switching, old memories stay in place and are not moved automatically. Current and previous memory folders remain excluded from the knowledge base and note indexes; switch back to the previous folder if you need those entries |
-| A skill suggestion cannot be confirmed or reports a conflict | Skill suggestions need at least 3 independent successful sources and enter the existing skill review when confirmed. If the target skill version, name, or destination changed, or the review is cancelled, the existing skill is left unchanged. Refresh, edit the draft or target, and confirm again as prompted |
+| Cannot find chat originals | In the memory center, enable V2 under **Settings → Long-term memory · entire vault**, then enable search and excerpts for the chat model. Start a new task, check the workspace, archive and exclusions, and try an exact name. Deep model excerpts need separate permission. See [memory V2](../workflows/memory-v2.md) |
+| Old entries are missing or memory is unavailable after a move | For legacy files, preview and select records under **Organize & history → Import legacy**. For existing V2 data, preview rebinding if prompted and review permissions. [Back up the full directory](data.md) first |
+| Memory V2 offers no skill suggestion or cannot save one | Check consolidation permissions and **Skill suggestions**. Verified execution evidence from at least two independent tasks must support the same action and conditions. Multiple messages from one task count once. New skills require human review. Permissions and source versions are checked again before saving |
 
 ### Check why an MCP tool list is empty
 

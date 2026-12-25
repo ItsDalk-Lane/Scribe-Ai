@@ -10,7 +10,7 @@ Open **Obsidian Settings → Scribe Ai**.
 
 | Tab | Settings |
 | --- | --- |
-| General | Placement of chat and panels, confirmation for deletion and archiving, smooth caret, media output folders, and Windows shell choice |
+| General | Placement of chat and panels, confirmation for deletion and archiving, [Agent browser mode](../workflows/integrations.md), smooth caret, media output folders, and Windows shell choice |
 | Personalization | Vault instructions, trusted folder instructions, memory center, memory settings and access to chat originals |
 | Models | Providers, credentials, protocols, embedding options and testing, model capabilities, and context limits |
 | Services | Media, document analysis, web search, local knowledge base, completion, quick actions, and annotations |
@@ -21,7 +21,7 @@ Open **Obsidian Settings → Scribe Ai**.
 
 ## Slash commands
 
-Type `/` at the start of the composer to see the commands available there. Some entries depend on your model, history, active task, and queue.
+Type `/` at the start of the composer to see the commands available there. Regular chat includes chats opened from a note. Agent side chat starts from a main Agent conversation. Some entries depend on your model, history, active task, and queue.
 
 ![① Type / at the start of the composer. ② The menu lists commands and what they do. Type more to filter it. Select a command to open its panel or enter its input mode.](../../../readme/en/commands-slash-menu.png)
 
@@ -45,16 +45,17 @@ Type `/` at the start of the composer to see the commands available there. Some 
 | `/config` | Open plugin settings | Agent and regular |
 | `/clear [title]` | Start a new chat with an optional title | Agent and regular |
 
-For example, use `/export Research/Interview Notes.md`. Create the parent folder first. Choose another filename if it already exists. For example, enter `/knowledge deep termination clauses` to search the knowledge base. A manual command runs its lookup once before the first model request, returns the tool message first, and then lets the model answer from verified excerpts.
+- **Export a chat.** Use `/export Research/Interview Notes.md`. Create the parent folder first. If the file exists, choose another name.
+- **Run a deep search.** Use `/knowledge deep termination clauses`. Scribe runs one lookup before the first model request and passes the verified results to the model.
 
 ## Obsidian command palette and ribbon
 
-Search the command palette for **Scribe Ai** to find **Open agent chat**, **Manage background assistants**, **View annotations whose note is missing**, **Open memory center**, and **Open long-term memory settings**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
+Search the command palette for **Scribe Ai** to find **Open agent chat**, [**Open novel studio**](../workflows/novel.md), **Manage background assistants**, **View annotations whose note is missing**, **Open memory center**, and **Open long-term memory settings**. You can bind shortcuts in Obsidian's **Hotkeys** settings.
 
 ![① Open the Obsidian command palette and search for Scribe Ai. ② Select Manage background assistants to see subtasks that need attention.](../../../readme/en/commands-command-palette.png)
 
 ![① The Manage background assistants window lists subtasks that need attention. ② This message appears when there are none.](../../../readme/en/commands-background-assistants.png)
 
-The ribbon also opens annotations, usage, Automation, and plugin settings. The note header opens regular chat and note chat history.
+The ribbon also opens Novel studio, annotations, usage, Automation, and plugin settings. The note header opens regular chat and note chat history.
 
 [Chats and history](../workflows/chats.md) · [Troubleshooting](troubleshooting.md)

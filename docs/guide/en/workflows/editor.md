@@ -16,7 +16,9 @@ Starting a conversation from the header adds a reference to the current file, su
 
    ![① Open Services. ② Select Quick actions. ③ Click Add action to open the form for its name, model, and prompt.](../../../readme/en/editor-quick-settings.png)
 
-3. For a **Shorten to two** action, use a prompt such as “Keep the original facts and tone. Return a two-sentence version.” Running the action sends the prompt and selected text to the chosen model.
+3. For **Shorten to two**, try “Keep the original facts and tone. Return a two-sentence version.” Running the action sends the prompt and processed selection to the chosen model.
+
+   **Check links before clicking.** In Markdown selections, `[[Note]]`, `[[Note|alias]]` and local Markdown links expand to the full text of readable notes, including one more level of links. If you select `[[A]]` and A links to B which links to C, the model can receive all of A and B. C stays a link. Circular, unresolved or unreadable links stay intact. To send only the visible words, copy them as plain text without links first.
 4. Read the result. You can edit it, regenerate it, copy it, append it after the selection, replace the selection, or save it as an annotation.
 
    ![① Review or edit the rewrite in the result window. ② Click Replace to put it in the original selection. Use Append or Copy to keep the original text.](../../../readme/en/editor-quick-result.png)
@@ -30,7 +32,7 @@ Completion uses the file format and the editor’s language information. It take
 1. Go to **Settings → Scribe Ai → Services → Auto-completion** and turn on **Enable auto-completion**.
 2. For native DeepSeek completion, link a dedicated DeepSeek key or reuse an eligible key from Models.
 
-3. In the editor, write half a sentence and press the default key, Tab, to request a suggestion. Press Tab again to accept it, or Esc to dismiss it. You can change the trigger key.
+3. In the editor, write half a sentence and press the default key, `Tab`, to request a suggestion. Press `Tab` again to accept it, or `Esc` to dismiss it. You can change the trigger key.
 
 ### Trigger after a pause and change the completion model
 
@@ -43,7 +45,7 @@ Native fill-in-the-middle completion sends text before and after the cursor and 
 ## Add comments and remarks
 
 1. Select a passage. Choose **Comment** for feedback or **Remark** for context. Each type can have its own color.
-2. Write the annotation and press Esc or click outside the editor to save it. Use the AI button if you want a draft. The drafting model receives the text you entered, the selection, and relevant note text. Above 8 KB, only the section around the selection is sent from the note.
+2. Write the annotation and press `Esc` or click outside the editor to save it. Use the AI button if you want a draft. The drafting model receives the text you entered, the selection, and relevant note text. Above 8 KB, only the section around the selection is sent from the note.
 
    ![① Write your comment next to the selected passage. ② To generate a draft, enter a short instruction and click the sparkle icon. Saving adds a comment mark by the original text.](../../../readme/en/editor-comment-input.png)
 
@@ -57,4 +59,4 @@ Native fill-in-the-middle completion sends text before and after the cursor and 
 
 Annotations are stored separately. Scribe reads the latest saved copy before writing and merges distinct annotations by ID. If two edits to the same annotation conflict, both versions are kept for review. An edit takes precedence over a simultaneous deletion. If saving fails, keep the window open, check the data directory and retry. After a substantial rewrite, the old passage may be hard to locate. Use **Scribe Ai: View annotations whose note is missing** in the command palette if a note moved or is missing.
 
-[Watch the full annotation walkthrough](../../../readme/en/annotations.gif) · [Data and outgoing requests](../reference/data.md)
+[Watch the full annotation walkthrough](../../../readme/en/annotations.gif) · [References and attachments](attachments.md) · [Data and outgoing requests](../reference/data.md)

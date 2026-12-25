@@ -4,7 +4,9 @@
 
 Chat with your notes, organize research, and run AI tasks inside Obsidian with a model you configure.
 
-[Install in Obsidian](https://community.obsidian.md/plugins/scribe-ai) · [User guide](https://itsdalk-lane.github.io/Scribe-Ai/en/) · [Quick start](#quick-start) · [Watch the demos](#review-a-plan-then-run-it)
+[Install in Obsidian](https://community.obsidian.md/plugins/scribe-ai) · [Development guide](https://itsdalk-lane.github.io/Scribe-Ai/en/) · [Quick start](#quick-start) · [Walkthrough](#walkthrough) · [Watch the demos](#review-a-plan-then-run-it)
+
+> **Build scope**　This page tracks the development branch. Its manifest and the [published release](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5) both say 1.2.5. The knowledge base, scanned PDF transcription, memory V2, Novel studio and background browser described below are available in the development build. Check the [version comparison](docs/guide/en/start/install.md) before installing.
 
 ![Regular chat in Obsidian answers a question about the attached Book Club Notes with three action items](docs/readme/en/regular-chat.png)
 
@@ -16,11 +18,22 @@ Open a note and click the chat bubble in its header. The note is attached automa
 2. Open **Settings → Scribe Ai → Models**. Connect a provider and add a text model.
 3. Open a Markdown note, click the chat bubble in its header, and ask: “Turn this note into three action items.”
 
+## Walkthrough
+
+[Download the test vault recording (Chinese interface, first 57 seconds)](docs/readme/zh-CN/note-workflows.mp4?raw=true)
+
+| Time | Task | Steps |
+| --- | --- | --- |
+| 00:00 | Edit a proposed change | Open Agent chat from the ribbon, use **Ask for approval**, request a note edit, edit the proposal in the approval card, check the updated diff and save the confirmed draft. |
+| 00:30 | Update a summary on save | Open **Automation** from the ribbon and add a lifecycle hook for file modifications. Choose the summary update action, select a watched folder and enable it. Save a note and check its summary property and the run history. |
+
 ## Review a plan, then run it
 
 Open **Agent chat** from the Scribe Ai icon in the left ribbon. Add your notes, choose **Plan** from the slash menu, and describe the result you want. Select **Execute plan** when it looks right. In **Ask for approval** mode, review the file operation before allowing it.
 
 ![Agent chat turns two notes into a plan, asks for permission to create a file, and opens the finished checklist](docs/readme/en/agent-plan.gif)
+
+[View the Plan command in the slash menu](docs/readme/en/slash-menu.png)
 
 [Download the full walkthrough (1:07, Chinese interface, MP4)](docs/readme/zh-CN/agent-plan.mp4?raw=true)
 
@@ -36,38 +49,22 @@ Select text and choose **Comment** for feedback or **Remark** for background. Bo
 
 ![Add a comment and a remark to an event draft, then ask chat to identify the missing registration deadline from the comment](docs/readme/en/annotations.gif)
 
+[View the Remark action on a selection](docs/readme/en/annotation-editor.png)
+
 Your selected model can receive prompts, relevant notes, attachments, and proposed actions for automatic approval. When enabled, web search receives queries, remote MCP servers receive tool inputs, and document, media, or speech services receive the files and instructions for their task. Cloud services may charge usage fees.
 
-## Local knowledge base and memory V2
+**Selection quick actions expand note links.** Even one selected wiki link can send the chosen model an entire note and one more level of linked notes. [Check selections and links](docs/guide/en/workflows/editor.md) before running an action.
 
-Configure the local knowledge base in **Settings → Scribe Ai → Services**. Open the memory center from **Personalization** to manage cross-chat searches. Both features default to off. Legacy note settings only prefill the knowledge base scope, exclusions and embedding model.
+## Research and writing on the development branch
 
-### Local knowledge base
-
-1. **Prepare models.** Download Chinese BGE under **Advanced → Built-in models**, or open a provider in **Models**, fetch models and add an embedding model. Configure dimensions, batching and other supported options in that model's editor. LM Studio is an optional local provider. Then choose an extraction model, an optional deep model and an embedding model in **Local knowledge base**.
-2. **Choose scope and review the local scan.** Pick the whole vault or one directory recursively, document types (Markdown, TXT, PDF, DOCX, XLSX), exclusions and models. Only actually available text models are listed, and image models and reasoning-only models are not shown. The first enable, a receiver change or a scope expansion shows a local pre-scan first. Review counts, receivers, addresses, warnings and costs, then confirm. The pre-scan calls no model, and changing the configuration invalidates an unused confirmation. If the whole scope cannot be scanned, the dialog shows the actual diagnostic and blocks confirmation, so fix the folder and run a new pre-scan. PDF text layers are indexed, and scanned PDFs without extractable text are reported as failures.
-3. **Review limits and costs.** Once enabled and authorized, the knowledge base processes documents in the background at the configured concurrency. Indexing, fast searches and deep searches share one request rate and one monthly token limit. Interactive searches get priority in the queue. It extracts knowledge points, entities and relations, and embeds original chunks plus derived texts. Extraction and embedding costs are shown separately. A missing model price is marked partially unknown, not free. The pre-scan embedding estimate covers original chunks only, with duplicate chunks in a file counted once. Vectorization also includes derived knowledge points, titles, entities and relations, so actual embedding texts and tokens are higher.
-4. **Use the index in chat.** In regular chat and main Agent chat, use `/knowledge question`, `/kb question`, `/知识库 question` or `/knowledge deep question`. A manual command runs the lookup once before the first model request and returns the tool message before the model answers from verified excerpts. With **Allow the model to search autonomously** on, the model can call the knowledge lookup tool during a task. Results are verified before each request. If a source changes, is excluded, removed or loses authorization, the old receipt expires and the card reports why instead of quoting stale text. If nothing relevant is found, the reply says so instead of silently using other sources.
-5. **Maintain and update.** File changes trigger background updates that extract and re-embed only changed chunks and reuse unchanged passages, knowledge points and vectors. Searches combine keyword and semantic matches and fall back to keywords when embeddings are unavailable. Use **Pause**, **Resume**, **Retry failed**, **Rebuild** and **Clear and disable** in settings. Clearing disables the knowledge base and removes the index while keeping original files, exclusions, configuration and downloaded model files. Rebuilding may charge remote models again.
-6. **Check usage.** In **Usage**, extraction and deep retrieval calls count under the separate **Knowledge base** source, not conversations or quick actions. Embedding calls are metered separately by the knowledge base's own usage and by the embedding budget, not by this model usage ledger. The knowledge base settings show usage for initial builds, updates, fast and deep searches, plus the total, estimated call count and tokens reserved for pending requests.
-
-### Find original messages with memory V2
-
-1. In the memory center, enable **Settings → Chat originals** and allow the chat model to receive excerpts. Both options default to off and apply to new tasks. Archived chats require a separate opt-in.
-2. In the main Agent chat, ask for the original wording from another chat, using a specific term such as a project name. V2 searches user messages and assistant replies in the current workspace on demand, including messages that never became memories. Current-chat search remains available separately.
-3. Deep recall searches with your question and terms from related memories, then checks nearby replies and short follow-up corrections. It needs separate permission to send excerpts to the deep model and may incur model charges. Requests with original chat messages wait for verification before returning.
-4. Use **Organize & history → Chat originals** to filter by date, speaker or text, and exclude, restore or permanently exclude messages. The original conversations are kept.
-
-### Long-term memory V2
-
-Open the memory center from **Settings → Scribe Ai → Personalization** or the command palette. Fresh installs and first upgrades load V2 with memory off in a new store. Once enabled, pinned rules and locally selected records can accompany eligible tasks. Personal, workspace, conversation and task records have different scopes. Chat originals default to off. The knowledge base works independently.
-
-- **Review deliveries.** Open a reply’s request details to see pinned text, recall and tool results. You can skip memory before sending or queuing a turn. A preview cannot confirm delivery or adoption.
-- **Choose permissions.** Automatic extraction, consolidation and deep recall require separate authorization and may incur model charges. Excerpts and skill suggestions have additional controls. Review destination changes. Pausing or resuming a job cannot restore revoked permissions.
-- **Import legacy memories.** Preview and select entries under **Organize & history → Import legacy**. Importing preserves the original files and your current V2 budgets and permissions. Turning memory off keeps your records. Forgetting a record can be undone when offered. Purging it requires separate confirmation. Original conversations remain separate.
-
-See the [memory guide](docs/guide/en/workflows/memory-v2.md) and [data locations](docs/guide/en/reference/data.md).
-
+| Task | Steps and boundaries |
+| --- | --- |
+| [Search the local knowledge base](docs/guide/en/workflows/projects.md) | Off in a new vault. Choose document scope, extraction and embedding models under **Services → Local knowledge base**. Review the local pre-scan and authorize. Use `/knowledge question` or `/knowledge deep question` in regular or main Agent chat. Check the source in the tool card. |
+| [Transcribe scanned PDFs](docs/guide/en/workflows/projects.md) | For files without a text layer, choose **Transcribe to note** in file details. Check cost and recipient before starting. The vision model receives individual page images. Verify the resulting note. |
+| [Save long-term memory V2](docs/guide/en/workflows/memory-v2.md) | Open the memory center from Personalization. Choose **Settings → Long-term memory · entire vault → Enable V2** and confirm. Memory starts off in a new vault. Preview legacy imports separately. Old permissions do not transfer. |
+| [Find original messages](docs/guide/en/workflows/memory-v2.md) | After enabling V2, turn on **Chat originals** search and allow excerpts for the chat model. Archived messages and deep model excerpts require separate choices. Ask by name in a new task and check the delivery record. |
+| [Write a novel](docs/guide/en/workflows/novel.md) | Choose **Open novel studio** in the command palette. Manual writing needs no model. Adopt AI drafts before they enter the manuscript. Check indexing scope first. Back up the book folder and `.scribe-ai/novels/` separately from manuscript exports. |
+| [Browse and connect MCP](docs/guide/en/workflows/integrations.md) | The default background browser can share Web viewer sign-ins. To watch actions, choose **Right split pane** under **General → Agent browser mode** and enable Web viewer. |
 
 ### Built-in model downloads and WebAssembly
 
@@ -84,26 +81,9 @@ Scribe bundles the JavaScript for Transformers.js.
 
 ### What stays local and what can be sent
 
-Built-in inference processes text on your device. LM Studio receives text at `127.0.0.1`. Testing sends only a fixed sample.
-
-**Knowledge base**
-
-- Turning it on with provider extraction or embedding models authorizes sending selected chunk text, derived knowledge points, titles, entities and relations, and search queries to those models. Provider fees may apply.
-- The first enable, a receiver change or scope expansion shows a local pre-scan before anything is sent or indexed. A failed scope scan shows its diagnostic and blocks confirmation.
-- While enabled, matched excerpts shown in a conversation are sent to that conversation's chat model as tool messages, even when extraction and embedding run locally.
-- Inline completion and quick action requests now keep only usage and call details by default. Existing content is retained. Choose a time limit or clear it under **Advanced → Data directory**.
-- Standalone knowledge traces keep call metadata only, with addresses reduced to origin and path, and never store document text, extracted summaries or authorization details.
-
-**Chat originals**
-
-- Keyword matching runs on this device without an embedding model. Only authorized models may receive matched excerpts. Upgrading clears old chat vectors on this device and keeps conversations and exclusions. Previous service permissions do not enable V2 access.
-
-**Storage**
-
-- Long-term memory is stored in `.scribe-ai/memory-v2/memory.sqlite`. Include hidden directories in backups. The old memory folder (default `Scribe 记忆/`) and previous roots remain excluded from the knowledge base and note indexes.
-- The knowledge base database, including vectors, content fingerprints, extracted knowledge and usage, is stored in `.scribe-ai/knowledge/knowledge.sqlite`.
-- Message locators, identities for exclusions and the built-in model cache stay under `.scribe-ai/retrieval/`. The chat keyword index lives only in memory.
-- Vectors can reveal sensitive information. Exclude `.scribe-ai/` from sync to keep it local. Clearing an index preserves the original files, chats and downloaded model files. [Data and outgoing requests](docs/guide/en/reference/data.md)
+- Built-in inference runs locally. External knowledge base services can receive passages, derived text and queries. Retrieved excerpts can reach the chat model even when indexing runs entirely on your device.
+- The development branch keeps only usage and call metadata by default for new standalone requests such as quick actions and completion. The 1.2.5 release can store prompts, inputs and reply excerpts. Upgrading preserves old content. Clear it under **Advanced → Data directory**. Standalone knowledge base traces keep metadata only.
+- Include hidden data in backups. Memory, knowledge base data, chats and model caches live in `.scribe-ai/memory-v2/`, `.scribe-ai/knowledge/`, `.scribe-ai/conversations/` and `.scribe-ai/retrieval/` respectively. Treat vectors and histories as sensitive as the source text. See [data and outgoing requests](docs/guide/en/reference/data.md) and [usage](docs/guide/en/reference/usage.md).
 
 ## Desktop access and sync
 
@@ -120,5 +100,7 @@ Both builds compare the UI baseline to the reviewed SHA-256 digest in the checke
 For local installation, set `SCRIBE_VAULT_PLUGIN_DIR` to a test plugin directory and run `npm run build:sync`. Without that variable, the sync command writes to the two development vaults under Desktop.
 
 For extension authors (in Chinese) · [Mini app examples](docs/efficiency-runtime.md) · [Built-in tool design](docs/builtin-tool-architecture.md)
+
+[Context replay](docs/context-delivery.md) · [Memory V2 acceptance](docs/agent-memory-v2/README.md) · [Indexing and transcription](docs/knowledge-batching-and-scanned-transcription.md) · [Maintain the help center](docs/site/README.md)
 
 [Releases](https://github.com/ItsDalk-Lane/Scribe-Ai/releases) · [AGPL-3.0 license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)

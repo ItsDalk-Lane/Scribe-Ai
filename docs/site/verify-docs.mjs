@@ -23,7 +23,9 @@ after(() => rmSync(outdir, { recursive: true, force: true }));
 buildSync({
 	absWorkingDir: root,
 	entryPoints: ['src/interaction/slashCommands.ts', 'src/tools/skillAppTool.ts',
-		'src/orchestration/storage/usageLedger.ts', 'src/orchestration/usageStats.ts'],
+		'src/orchestration/storage/usageLedger.ts', 'src/orchestration/usageStats.ts',
+		'src/tools/toolCatalog.ts', 'src/tools/toolDiscovery.ts', 'src/tools/toolWindow.ts',
+		'src/skills/library/builtinSkillAssets.ts', 'src/orchestration/knowledge/transcribe/render.ts'],
 	outdir, outbase: 'src', bundle: true, platform: 'node', format: 'cjs', external: ['obsidian', 'electron'],
 });
 const load = createRequire(join(outdir, 'entry.cjs'));
@@ -31,6 +33,12 @@ const commands = load('./interaction/slashCommands.js');
 const { parseSkillAppManifest } = load('./tools/skillAppTool.js');
 const { usageRecord } = load('./orchestration/storage/usageLedger.js');
 const { summarizeUsage } = load('./orchestration/usageStats.js');
+
+const { repeatedOperation } = load('./tools/toolCatalog.js');
+const { defaultToolLimit } = load('./tools/toolDiscovery.js');
+const { toolDeclarationHardLimit } = load('./tools/toolWindow.js');
+const { default: skills } = load('./skills/library/builtinSkillAssets.js');
+const { DEFAULT_MAX_PAGES, DEFAULT_MAX_IMAGE_BYTES } = load('./orchestration/knowledge/transcribe/render.js');
 
 const surfaces = new Map([
 	[['Agent'], ['main']],
@@ -83,6 +91,68 @@ for (const [lang, { source }] of Object.entries(locales)) {
 		}
 	});
 }
+
+test('guide translations link to the same pages and screenshots', () => {
+	const references = file => inline(file).flatMap(token => {
+		const url = token.attrGet('href') ?? token.attrGet('src');
+		if (!url || url.includes('://')) return [];
+		const path = url.split('#')[0];
+		if (path.includes('/readme/')) return [path.split('/').at(-1)];
+		return [path.replace('../../../README.md', '../../README.zh-CN.md')];
+	}).sort();
+	for (const file of guides.filter(file => !file.startsWith('docs/guide/en/'))) {
+		const translated = file.replace('docs/guide/', 'docs/guide/en/');
+		assert.deepEqual(references(file), references(translated), file);
+	}
+});
+
+test('both installation guides and project READMEs identify the same published tag', () => {
+	const tags = ['README.md', 'README.zh-CN.md', 'docs/guide/start/install.md', 'docs/guide/en/start/install.md']
+		.map(file => read(file).match(/\/releases\/tag\/(\d+\.\d+\.\d+)\)/u)?.[1]);
+	assert.ok(tags[0] && tags.every(tag => tag === tags[0]), tags.join(', '));
+});
+
+test('shared tool budgets and PDF limits agree with the product in both languages', () => {
+	for (const { source } of Object.values(locales)) {
+		const folder = 'docs/guide/' + source + 'workflows/';
+		const definitions = read(folder + 'integrations.md').split('### ').at(-1);
+		const transcription = read(folder + 'projects.md');
+		for (const limit of [defaultToolLimit, toolDeclarationHardLimit]) {
+			assert.ok(definitions.match(/\d+/gu).includes(String(limit)), folder + limit);
+		}
+		assert.ok(transcription.match(/\d+/gu).includes(String(DEFAULT_MAX_PAGES)), folder);
+		assert.ok(transcription.includes(String(DEFAULT_MAX_IMAGE_BYTES / 1024 ** 2) + ' MiB'), folder);
+	}
+});
+
+test('every catalog tool has exactly one row with its repeated operation strategy', () => {
+	const source = read('src/tools/toolCatalog.ts');
+	const catalog = [...source.matchAll(/^\s*(\w+): \{ presentation:/gmu)].map(match => match[1]);
+	const section = read('docs/tool-batching.md').split('\n## ')[1];
+	const names = [];
+	for (const row of section.split('\n').filter(line => line.startsWith('|'))) {
+		const [, category, tools] = row.split('|').map(cell => cell.trim());
+		for (const [, name] of tools.matchAll(/`(\w+)`/gu)) {
+			names.push(name);
+			const strategy = repeatedOperation(name);
+			assert.ok(strategy, name);
+			if (strategy === 'single') assert.equal(category, '单独执行', name);
+			else if (strategy === 'run_code') assert.equal(category, '程序化汇总', name);
+			else assert.ok(category.startsWith('原生'), name);
+		}
+	}
+	assert.deepEqual(names.sort(), catalog.sort());
+	assert.ok(section.startsWith(String(catalog.length) + ' 个'));
+});
+
+test('third-party notice matches the bundled skills and the pinned visualization source', () => {
+	const notice = read('THIRD_PARTY_NOTICES.md');
+	const count = String(skills.length);
+	assert.ok(notice.includes(count + ' bundled skills'));
+	const skill = skills.find(item => item.name === 'visualize');
+	assert.ok(notice.includes([skill.repository, 'tree', skill.revision, skill.upstreamPath].join('/')));
+	assert.ok(notice.includes(skill.license));
+});
 
 test('guide indexes have the same page order', () => {
 	const order = file => parse(file).flatMap((token, index, tokens) =>

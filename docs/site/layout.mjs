@@ -23,7 +23,7 @@ export function renderSectionLinks(group, link, isStart) {
 		</a></li>`).join('')}</ul>`;
 }
 
-export function renderPage({ page, home, groups, previous, next, github, link, asset, intro, content, lang, text, translation }) {
+export function renderPage({ page, home, install, groups, previous, next, github, link, asset, intro, content, lang, text, translation }) {
 	const onHome = page === home;
 	const title = onHome ? text.title : page.title + ' | ' + text.title;
 	const navLink = (target, label = target.title, visual = '') =>
@@ -73,6 +73,7 @@ export function renderPage({ page, home, groups, previous, next, github, link, a
 		</div>
 	</nav>
 	<main id="content" tabindex="-1">
+		<p class="build-notice">${text.buildLabel} · <a href="${escape(link(install))}">${text.versionLink}</a></p>
 		${onHome ? `<div class="hero">
 			<h1><span>Scribe Ai</span> ${text.headline}</h1>
 			${intro}

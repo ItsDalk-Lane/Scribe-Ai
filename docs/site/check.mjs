@@ -27,6 +27,9 @@ test('all guides build, with working navigation, anchors, localized screenshots 
 		assert.equal([...html.matchAll(/<h1[\s>]/gu)].length, 1, file);
 		assert.match(html, /aria-current="page"/u, file);
 		const lang = file.startsWith('en/') ? 'en' : 'zh-CN';
+		assert.ok(html.includes(locales[lang].buildLabel), file);
+		const installation = html.match(/class="build-notice">[^<]+<a href="([^"]+)"/u)?.[1];
+		assert.equal(resolveLink(file, installation).path, locales[lang].prefix + 'start/install/index.html');
 		const alternateLang = lang === 'en' ? 'zh-CN' : 'en';
 		assert.match(html, new RegExp(`<html lang="${lang}">`, 'u'), file);
 		const href = html.match(/class="language-switch"[^>]*href="([^"]+)"/u)?.[1];
@@ -61,6 +64,13 @@ test('each language searches the full text of its own guides and links to the co
 			const html = output.get(path + 'index.html');
 			assert.ok(html && (!anchor || html.includes(`id="${anchor}"`)), `Invalid search entry: ${path}#${anchor}`);
 		}
+		const [current] = searchSections(sections, lang === 'en' ? 'memory settings' : '记忆设置');
+		assert.equal(current.path, prefix + 'workflows/memory-v2/');
+		const memory = searchSections(sections, lang === 'en' ? 'long-term memory' : '长期记忆');
+		const archive = prefix + 'workflows/memory/';
+		assert.ok(memory.some(item => item.path === archive));
+		assert.ok(memory.slice(memory.findIndex(item => item.path === archive)).every(item => item.path === archive));
+		assert.equal(searchSections(sections, lang === 'en' ? 'Novel studio' : '小说工作台')[0].path, prefix + 'workflows/novel/');
 		const [query, expected] = samples[lang];
 		const [match] = searchSections(sections, query);
 		assert.equal(match.path, prefix + 'workflows/automation/');

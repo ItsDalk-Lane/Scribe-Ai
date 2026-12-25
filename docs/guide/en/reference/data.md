@@ -4,6 +4,8 @@
 
 Scribe Ai saves chats and plugin state locally in your vault. Cloud models and external services can receive inputs needed for a task. Check the selected model, attached references, and enabled services before using personal notes or team material.
 
+> These defaults apply to the development branch. Standalone traces in the **1.2.5 release** may include prompts, inputs and reply excerpts. To remove earlier content after upgrading, see the cleanup instructions below.
+
 ## Where data lives
 
 Go to **Settings → Scribe Ai → Advanced → Data directory** to see **Plugin data** and **Diagnostic logs** and open their folders. Plugin data is under the vault's hidden `.scribe-ai/` directory.
@@ -23,6 +25,8 @@ Go to **Settings → Scribe Ai → Advanced → Data directory** to see **Plugin
 | Public model catalog | The compressed Models.dev catalog in `.scribe-ai/cache/models-dev-catalog.json.br` remains available offline. Model configurations are stored separately in settings. |
 | Usage | A separate local ledger. Deleting a conversation can leave its usage in the aggregate |
 | Model request contents and tool records | Chat requests stay with their conversation. Quick actions and inline completions keep only usage and call details in `.scribe-ai/usage/traces/` by default. With content retention enabled, selected text, note excerpts and replies may also be stored. Standalone knowledge base requests always keep only metadata and usage. |
+| Transcription progress | `.scribe-ai/knowledge/transcribe/` holds page progress and completed text. The output note is saved beside the original PDF |
+| Books and history | The book folder contains Markdown drafts and project material. `.scribe-ai/novels/` separately holds assistant chats, candidates and undo records. A manuscript export omits these records |
 | Originals and backups | Automated rewrites keep originals and drafts in `.scribe-ai/rewrite-history/`. File tools save copies in `.scribe-ai/conversations/chat-id/backups/`. You can export these before deleting a chat. Both locations may contain complete notes. Protect them as you would the originals. |
 | API keys and recognized MCP secrets | Obsidian Secret Storage. Plugin settings store credential references and connection details |
 | Local workspaces, command permissions, and automations | These include state tied to the machine or local vault profile. Verify them after moving devices |
@@ -45,7 +49,12 @@ Review the selected model and attached references in the composer before sending
 | Long-term memory V2 | Eligible chat requests can include pinned text, recalled entries, and memory tool results. Original excerpts require separate permission. Extraction, consolidation, and deep recall use their own authorized recipients. Check the endpoint and scope before enabling each use. |
 | Legacy long-term memory review | Prior task and usage records remain. The plugin no longer runs old reviews or reuses old model permissions. |
 | Automatic approvals, summaries, and goal review | The applicable model can receive proposed operations, diffs, or evidence relevant to that work |
-| Completion, selection actions, and AI annotations | The selected model can receive nearby editor text, a selection, an action prompt, or surrounding annotation context |
+| [Selection quick actions](../workflows/editor.md) | The chosen model receives the prompt and processed selection. Wiki links and local Markdown links in a Markdown selection can include entire notes and one more level of linked notes, even for a short selection |
+| Completion and AI annotations | The applicable model can receive nearby text or note context around an annotation |
+| Agent browser | Sites receive requests. Background windows can share Web viewer sign-ins. Page text, extraction results or screenshots can reach the chat model |
+| Scanned PDF transcription | After confirmation for each document, the vision model receives page images one at a time. Indexed output notes are also processed under the knowledge base permissions |
+| [Novel studio](../workflows/novel.md) | Review the recipient, draft, context and attachments before confirming an AI request. Book search is separate from knowledge base permissions. Eligible notes in an indexed book folder can also reach knowledge base models |
+| Cache warming | Off by default. When enabled, it can resend a request with context to the same model during idle time and incur charges. See [usage](usage.md) |
 | [Automation and lifecycle hooks](../workflows/automation.md) | The rule's model can receive note text for summary or rewrite. An Agent task sends the rule prompt, which can include event details and material read by the task |
 | Web search and fetch | The selected search service can receive the query, URL, and provider-dependent inputs such as the original question or localization IP |
 | Document, image, or video analysis | The analysis model or parser can receive the original file, URL, or question. Results can be passed on to the chat model |
@@ -74,8 +83,9 @@ Check forwarding and processing settings even when the endpoint is on a local ne
 
   ![① Use Log retention to choose how long logs are kept. ② The next dropdown sets the lifetime of temporary results. ③ Clear cache removes diagnostic logs and eligible temporary tool output.](../../../readme/en/data-log-retention.png)
 
-- Back up the vault including hidden application data. Check what your chosen sync or backup tool actually includes. Memory Markdown syncs with the vault; undo records and vectors under `.scribe-ai/long-term-memory/` can contain old content, so exclude them when needed. Deleting a memory only stops recall; purge it with a separate confirmation in the memory center when permanent removal is needed. Original chats are kept.
+- Back up the vault and hidden application data before moving devices. Include all of `.scribe-ai/memory-v2/`, including `memory.sqlite` and any `vectors.json` vector cache. Markdown-only sync misses these records. Chats live separately in `.scribe-ai/conversations/`. If prompted, [preview rebinding](../workflows/memory-v2.md) and review permissions.
+- Legacy Markdown and `.scribe-ai/long-term-memory/` may retain old text. Check the actual backup and sync scope. Permanent removal of V2 records needs separate confirmation in the memory center. Original chats remain.
 - On a new device, verify credentials, proxy settings, working folders, and automation. Markdown exports and copies of plugin files do not transfer Obsidian Secret Storage.
 - Logs and request records can include note text and private paths. Share only the relevant parts and remove sensitive details first.
 
-[Permissions and approvals](permissions.md) · [Troubleshooting](troubleshooting.md)
+[Usage and model request traces](usage.md) · [Permissions and approvals](permissions.md) · [Troubleshooting](troubleshooting.md)

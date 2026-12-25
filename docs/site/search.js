@@ -14,8 +14,9 @@ export function searchSections(index, query) {
 			+ (heading === phrase ? 24 : heading.includes(phrase) ? 12 : 0)
 			+ (body.includes(phrase) ? 4 : 0)
 			+ terms.reduce((total, term) => total + (heading.includes(term) ? 3 : 0) + (title.includes(term) ? 2 : 0), 0);
-		return [{ entry, score }];
-	}).sort((a, b) => b.score - a.score).map(({ entry }) => entry);
+		const archived = entry.path.endsWith('workflows/memory/');
+		return [{ entry, score, archived }];
+	}).sort((a, b) => Number(a.archived) - Number(b.archived) || b.score - a.score).map(({ entry }) => entry);
 }
 
 export function excerpt(text, query) {

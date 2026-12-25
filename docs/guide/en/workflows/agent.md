@@ -56,4 +56,4 @@ Use `/review` to inspect a note or changes. Ask for issues in severity order wit
 
 The goal can continue while the chat is open and available. Resume manually after closing or reopening the chat. Verification can make additional model calls. The goal card and `/goal pause`, `/goal edit`, `/goal resume`, and `/goal clear` control the goal.
 
-[Automation](automation.md) · [Permissions and approvals](../reference/permissions.md) · [Model request traces](../reference/usage.md)
+[Automation](automation.md) · [Permissions and approvals](../reference/permissions.md) · [Skills and subagents](skills.md) · [Model request traces](../reference/usage.md)

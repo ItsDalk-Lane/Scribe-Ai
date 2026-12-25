@@ -10,25 +10,27 @@
 |---|---|---|
 | 原生批量 | `ArchiveConversations`、`UpdateConversation` | 同一目标状态可以一次提交。单条改名和单条更新仍保留原入口。 |
 | 原生批量 | `DeleteConversation`、`WaitConversations` | 删除一次提交经确认的明确编号。等待可以同时观察 1 至 8 个对话。两者的授权和终止条件独立。 |
-| 原生批量 | `ReadFiles`、`Read` | 需要看到原文或随后编辑时，一次交付最多 16 个本地短文本，总计最多 100,000 字符。长文分段、图片和单独取证继续单读。只求汇总时改用只读程序。 |
+| 原生批量 | `ReadFiles` | 需要看到原文或随后编辑时，一次交付最多 16 个本地短文本，总计最多 100,000 字符。长文分段、图片和单独取证继续单读。只求汇总时改用只读程序。 |
 | 原生批量 | `BatchFiles`、`Write`、`Edit`、`NotebookEdit`、`BackupFile`、`RestoreFile`、`DeleteFile` | 每批 1 至 100 项，只允许同一种操作。每个文件独立检查版本、审批和适用的备份策略。备份、恢复、删除仍要求完全访问。 |
 | 原生批量 | `BatchTasks`、`TaskCreate`、`TaskUpdate` | 每批 1 至 100 项，同类操作按序执行。返回任务编号，依赖关系引用已有编号，计划审批和认领限制继续有效。 |
 | 原生批量 | `BrowserAct`、`BrowserExtract`、`BrowserMerge` | 同页多步骤、同规则多页提取和暂存结果合并已有各自的批量协议。页面变化或需要确认时保留中断点。 |
 | 原生集合操作 | `web_search`、`search_tools`、`AskUserQuestion`、`wait_agent` | 分别支持本地展开多个搜索结果、一次查多个工具名、合并独立问题、同时等多个子助手。网页搜索的结果展开不等于一次发起多条外部查询。 |
-| 程序化汇总 | `run_code`、`Glob`、`Grep`、`ObsidianSearch` | 一个结构化查询足够时直接查询。跨页、多文件关联、筛选、统计、去重时，在只读沙箱内查询并返回汇总或必要原文行。 |
-| 程序化汇总 | `SearchChatHistory`、`ListConversations`、`TaskList` | 分别用于本对话历史检索、对话元数据和当前待办。在有权限的主对话中，脚本可自动翻完对话列表，也可汇总任务状态。 |
+| 程序化汇总 | `Read`、`Glob`、`Grep`、`ObsidianSearch` | 直接读取单篇或做一次结构查询。跨页、多文件关联、筛选、统计、去重时，使用只读沙箱汇总并保留必要原文行。 |
+| 原生集合操作 | `run_code` | 一次运行只读程序，可在允许的接口中汇总多份结果。 |
+| 程序化汇总 | `SearchChatHistory`、`ListConversations`、`TaskList` | 分别处理当前对话历史、对话元数据和当前待办。目录策略仅指导重复操作。脚本可用范围由宿主另行授权，不能据此读取其他对话正文。 |
 | 单独执行 | `ReadConversation`、`CreateConversation`、`SendConversationMessage`、`ForkConversation` | 取其他对话的正文要明确目标和范围。新建、投递、分叉涉及不同接收者、授权和历史边界。 |
 | 单独执行 | `Bash`、`PowerShell`、`ShellJobOutput`、`ShellJobStop` | 命令的执行环境和授权独立。立即后台运行可以一次启动，等待或停止要依据对应作业编号。 |
 | 单独执行 | `BrowserRead`、`web_fetch`、`call_tool` | 页面快照和单个网址各有上下文。转发入口只处理一个具体目标，沿用其权限和服务约定。 |
 | 单独执行 | `EnterPlanMode`、`SubmitPlan`、`ReportGoal`、`DraftAutomation`、`set_response_schema` | 每次改变一个任务阶段、验收结果、自动化草稿或答复约束。 |
 | 单独执行 | `spawn_agent`、`contact_subagent`、`manage_subagents`、`report_to_parent`、`review_subagent_result`、`read_subagent_result` | 按工作分派、接收者及交稿版本分别处理。 |
-| 只读检索 | `SearchLocal`、`SearchChatHistory`、`KnowledgeLookup` | `SearchLocal` 按需检索工作区历史聊天中的用户原话和回复；`SearchChatHistory` 在当前对话中精确查找历史；`KnowledgeLookup` 检索已授权的本地知识库并返回可核验原文和位置。 |
+| 单独执行 | `SearchMemory`、`KnowledgeLookup` | 前者检索当前范围的长期记忆和另行授权的聊天原话，后者核验授权知识库的文档原文与位置。两种检索的来源和授权独立。 |
+| 单独执行 | `WriteMemory` | 按明确请求新增或更改记忆，逐次核对写入范围和权限。 |
 | 单独执行 | `read_skill`、`list_skills`、`list_curated_skills`、`propose_skill`、`install_skill`、`OpenSkillApp` | 列表可一次返回多项，正文按需读取。安装、变更和应用启动各自受来源与权限约束。 |
 | 单独执行 | `GenerateImage`、`GenerateVideo`、`SynthesizeSpeech`、`TranscribeSpeech`、`EditImage`、`EditVideo` | 按服务商支持的素材与输出数量执行。独立请求涉及费用、外发和结果归属，无法确认时不整批重发。 |
 
 ## 如何选择和调度
 
-普通任务按权限以 20 个工具定义为常规软预算，简单任务可以少得多。优先保留查找入口、当前阶段不可缺少的控制操作、刚发现的能力和近期实际使用过的工具，再按明确名称、用途、常用工具补齐。软预算不阻止新工具进入清单；token 与容量硬限仍会先触发窗口重整，必要时按发现顺序保留放得下的新工具，避免声明撑爆请求。聚焦任务只作为推荐和新窗首批，不重置或收缩同一会话已有的声明窗口；显式禁用、只读等隔离模式使用独立窗口。已交付的技能、子助手和 MCP 目录保持在原消息前缀，不因工具新增或任务切换忽隐忽现。
+普通任务的内置与 MCP 工具共用 20 个定义的常规预算，工具声明总数上限为 128。简单任务可以少得多。优先保留查找入口、当前阶段不可缺少的控制操作、刚发现的能力和近期实际使用过的工具，再按明确名称、用途、常用工具补齐。软预算不阻止新工具进入清单；token 与容量硬限仍会先触发窗口重整，必要时按发现顺序保留放得下的新工具，避免声明撑爆请求。聚焦任务只作为推荐和新窗首批，不重置或收缩同一会话已有的声明窗口；显式禁用、只读等隔离模式使用独立窗口。已交付的技能、子助手和 MCP 目录保持在原消息前缀，不因工具新增或任务切换忽隐忽现。
 
 同一模型、权限和工作区在同一会话跨用户轮复用工具声明窗口：首批按名称排序，后续每批新工具内部排序后只追加，不整表重排，也不因普通轮换移除旧工具。最终模型和协议确实支持原生工具变更时（Anthropic 的 `tool_addition` 块、OpenAI Responses 的 `additional_tools` 或工具搜索事件、Kimi 风格的对话中系统工具消息；以最终模型 compat 字段为准），新工具定义以工具新增事件放在首次发现后的消息边界，跨用户轮和工具调用保持原事件位置可重放；其余模型直接使用只增不改顺序的独立工具声明。本地 `search_tools`、意图选择和按名称直接调用继续保留；发现的内置与正常 MCP 工具优先成为独立工具直接调用，`call_tool` 仅保留给旧记录和确实不可用或不适配的个别工具。
 

@@ -140,7 +140,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Scribe skill management and bundled skills
 
-The skill library, import formats, built-in resources and settings interactions are adapted from [Scribe](https://github.com/ItsDalk-Lane/Scribe/tree/d94587340750b735f3149c106ca42781888e5d2c), distributed under the GNU Affero General Public License version 3. The seven bundled skills include their upstream licenses, revisions and adaptation notes in their installed directories.
+The skill library, import formats, built-in resources and settings interactions are adapted from [Scribe](https://github.com/ItsDalk-Lane/Scribe/tree/d94587340750b735f3149c106ca42781888e5d2c), distributed under the GNU Affero General Public License version 3. The 8 bundled skills include upstream license, revision and adaptation information in their installed directories. The `visualize` skill comes from [ZCode](https://github.com/zai-org/ZCode/tree/a4b4445141eb7d3b3e99eada9292775383bfc44e/apps/zcode-cli/packages/visualize-plugin/skills/visualize) under Apache-2.0.
 
 ## yaml
 

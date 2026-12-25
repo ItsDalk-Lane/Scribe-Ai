@@ -31,6 +31,13 @@ a:focus-visible, button:focus-visible, summary:focus-visible, input:focus-visibl
 }
 ul { padding-inline-start: 1.4rem; }
 p { margin: 0 0 1rem; }
+.build-notice {
+	padding: .45rem .85rem;
+	border-left: .2rem solid var(--green);
+	background: var(--green-tint);
+	color: var(--green-dark);
+	font-size: .9rem;
+}
 svg { flex: none; width: 1.15rem; height: 1.15rem; vertical-align: middle; }
 .visually-hidden, .skip-link:not(:focus) {
 	position: absolute;

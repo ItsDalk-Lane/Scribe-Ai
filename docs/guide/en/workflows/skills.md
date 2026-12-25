@@ -27,8 +27,7 @@ A skill packages instructions you can reuse, with optional templates or supporti
 
 The Skills settings let you configure shared folders and limit the size of the catalog sent to models. If you cannot find a skill, check its scope, location, enabled state, and loading errors.
 
-
-The opening prompt fixes only vault-wide stable skills. Skills scoped to the active note, referenced files or path patterns are delivered near the related task and rechecked as scope changes, so switching notes does not rewrite the first message. The catalog is delivered in stable batches bounded by entry count and bytes; when the budget is exceeded (or a single line is too large), only the allowed part is sent and the turn notice states how many currently authorized skills were actually not delivered (valid replayed entries are not recounted just because the budget was tightened). Adding or removing skills, compaction and restarts do not duplicate entries or drop whole blocks. The notice recommends listing skills directly only when that tool is actually declared and allowed this turn, and suggests searching first only when the skill list can be reached that way. If you cannot find a skill, check its scope, location, enabled state, and loading errors.
+Vault-wide skills appear in the opening prompt. Skills tied to active notes, references or paths are checked for each task. Catalog batches have entry and byte limits. If entries are omitted, the turn notice shows how many. Follow the notice to list or search available skills, then load the instructions you need.
 
 ### Create an interactive view
 

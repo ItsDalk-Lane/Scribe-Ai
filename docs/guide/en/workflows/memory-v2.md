@@ -2,27 +2,28 @@
 
 # Long-term memory V2
 
-V2 loads by default on fresh installs and upgrades without a version selection. Memory starts off in a new store. An explicit legacy selection or a rollback keeps memory inactive. Choose V2 in Personalization and reload the plugin before turning on memory and reviewing permissions. Legacy files and permissions are never imported automatically. See [legacy data](memory.md).
+V2 loads by default in new vaults and upgrades without a version selection. Vault memory starts off. After an explicit legacy selection or rollback, open memory settings from **Personalization**, choose **V2 (isolated)** under **Memory runtime** and reload the plugin. Old files and permissions are never imported automatically. See [legacy data](memory.md).
 
-## Save a project rule
+## Memory settings and your first project rule
 
 Suppose you want the Agent to put conclusions before evidence in weekly reports for just one project.
 
 1. Open the memory center from that project's chat, Personalization in Settings, or the command palette. Check the workspace at the top. Other workspaces open read-only. Return to the relevant workspace to edit its records.
-2. Add a memory, choose the current workspace, and enter “when drafting a weekly report” as the condition. Check the short text intended for the model and its estimated size. Saving a manual entry requires no model call.
-3. Choose on-demand loading for a rule that applies only to relevant tasks. To give a rule priority on every eligible request, create a pinned memory or pin an existing entry. Reorder pins to decide which ones take priority when space is limited.
-4. Check the master switch in memory settings. A new store starts with memory off. Once enabled, the next eligible request can include the rule.
+2. Open **Settings → Long-term memory · entire vault**, choose **Enable V2**, and confirm. If **Prior permissions** appears, review and clear those permissions first. Wait for memory settings to show **On** before adding a memory or resident entry or enabling chat search.
+3. Choose **New memory**, select this workspace, enter the rule, and set its condition to “when drafting a weekly report.” Review the short text the model can receive and its estimated size. Saving manually makes no model call.
+4. Leave **Make resident** unchecked for on-demand retrieval. To give the rule priority on each eligible request, check that option or use **New resident**. When space runs short, earlier entries take priority.
 
 Regular and note chats can use personal and conversation memories only. They never inherit the most recent Agent workspace. Sharing a personal entry makes it available to other eligible conversations in this vault. Review the short text before confirming. Plan mode has read-only access. Side chats and subagents do not inherit hidden memory from the parent task.
 
 ## Look up original messages from other chats
 
-1. In the memory center, enable **Settings → Chat originals** and allow the chat model to receive excerpts. Both options default to off and apply to new tasks. Archived chats require a separate opt-in.
-2. In the main Agent chat, ask for the original wording from another chat, using a specific term such as a project name. V2 searches user messages and assistant replies in the current workspace on demand, including messages that never became memories. Current-chat search remains available separately.
-3. Deep recall searches with your question and terms from related memories, then checks nearby replies and short follow-up corrections. It needs separate permission to send excerpts to the deep model and may incur model charges. Requests with original chat messages wait for verification before returning.
-4. Use **Organize & history → Chat originals** to filter by date, speaker or text, and exclude, restore or permanently exclude messages. The original conversations are kept.
+1. After enabling vault memory, open **Settings → Chat originals** in the memory center. Turn on **Search chat originals** and, if needed, **Include archived chats**.
+2. On the same settings page, expand **Chat model & sources**. Check the recipient under **Source excerpts for the chat model**, choose **Authorize** and confirm. Search and excerpt access both start off. Permission applies to new tasks.
+3. Start a new task in main Agent chat. Try “Find the original wording about the Ink Pine palette in other chats.” Scribe searches user messages and assistant replies in the current workspace by keyword, even if they never became memories. Current-chat search is separate.
+4. Deep recall can check adjacent exchanges for corrections. Under **Settings → Deep recall**, authorize the deep model and **Source excerpts for deep recall** separately. Requests involving original messages wait for verification and may incur fees. Revoking excerpt access alone does not stop all deep calls.
+5. In **Organize & history → Chat originals**, filter by date, role or content. You can exclude, restore or permanently exclude messages. Permanent exclusion keeps the original conversation.
 
-“How did I describe the Pine palette?” usually needs only a keyword search. For “We changed the palette later. Which version did we settle on?” the main model can request deep recall directly. Check the recipient and material in the approval prompt. You can also ask for keyword search only.
+“How did I describe the Ink Pine palette?” usually needs only a keyword search. For “We changed the palette later. Which version did we settle on?” the main model can request deep recall directly. Check the recipient and material in the approval prompt. You can also ask for keyword search only.
 
 Each result identifies its source so the model can distinguish your words, an assistant's suggestion, and a saved memory summary. Looking up a quote does not save it as a memory.
 
@@ -41,6 +42,7 @@ Tokens measure input length. A new store allows 1,200 tokens for pins and 800 to
 - Fast retrieval runs locally. Text search works without a local embedding model. The selected text travels with the request to the chat model.
 - Automatic extraction, model-assisted consolidation, and deep recall each require permission. Check the model, endpoint, limits, and permission to share excerpts. Extraction and update decisions share one authorization. Consolidation and topic rebuilds share another. Sharing original excerpts with the chat model and with the deep model requires separate choices.
 - Review pending entries, changes, selected history, and background jobs in the memory center. Check the source and scope before accepting a suggestion. A missing permission and an exhausted quota require different actions. See [usage](../reference/usage.md) for costs.
+- To turn repeated, verified actions into a proposed new skill, enable **Skill suggestions** separately. Saving requires human review. See [troubleshooting](../reference/troubleshooting.md) for evidence requirements.
 
 ## Turn off memory and manage records
 
