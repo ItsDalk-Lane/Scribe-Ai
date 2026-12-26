@@ -52,7 +52,7 @@ for (const [label, command, first, second, summary, text, method, pattern] of ca
 			await seedOldTask(h, id, taskId, instruction, { messages: messagesFor(instruction, command, receipt) });
 			const source = await h.service.createSource(h.ctx, { kind: 'receipt', conversationId: id, taskId, callId: 'call-1' });
 			const { record } = await h.service.createRecord(h.ctx, { scopeType: 'workspace', kind: 'episode', summary,
-				subject: '核实' + id, conditions: when, evidenceKind: 'verified', sourceIds: [source.id] });
+				topic:'验证测试',subject: '核实' + id, conditions: when, evidenceKind: 'verified', sourceIds: [source.id] });
 			assert.deepEqual([record.status, record.evidenceKind], ['active', 'verified']);
 		}
 		await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace' });
@@ -94,6 +94,7 @@ for (const type of ['method', 'pattern']) for (const accurate of [true, false]) 
 		await task(h, 'one', '请运行第一项 npm test。');
 		await task(h, 'two', '请运行另一项 npm test。');
 		await h.service.backgroundDrain();
+		await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace'});
 		await h.service.backgroundDrain();
 		const records = await h.service.listRecords(h.ctx, { status: 'active' });
 		assert.deepEqual(records.map(r => r.evidenceKind), ['verified', 'verified']);

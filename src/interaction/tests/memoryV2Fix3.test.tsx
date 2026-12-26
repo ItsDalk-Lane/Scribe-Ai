@@ -38,7 +38,7 @@ function verifiedMessages(): Message[] {
 	];
 }
 
-void test('S2-FIX3 修复4：真实表单给已验证经验勾选常驻可保存；修改结论自动取消常驻并提示真实原因；手工认知经历可保存', async t => {
+void test('S2-FIX3 修复4：真实表单给已验证经验修改标题可保存；修改结论自动取消常驻并提示真实原因；手工认知经历可保存', async t => {
 	mockModalHost(t);
 	const vault = await tempVault(t);
 	const store = conversationStore(vault);
@@ -61,19 +61,20 @@ void test('S2-FIX3 修复4：真实表单给已验证经验勾选常驻可保存
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Edit' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
-	// 仅勾选常驻、预览、确认、保存：不得因此丢失验证资格。
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
-	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true));
+	// 仅改标题、预览、确认、保存：不得因此丢失验证资格。
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+	dispatchInDom(()=>fireEvent.change(screen.getByLabelText('Title'),{target:{value:'测试通过后再发布（修订）'}}));
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await until(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
-	await until(async () => assert.equal((await service.getRecord(ctx, verified.record.id))?.pinned, true));
+	await until(async()=>assert.equal((await service.getRecord(ctx,verified.record.id))?.version,2));
 	const pinned = (await service.getRecord(ctx, verified.record.id))!;
-	assert.equal(pinned.evidenceKind, 'verified', '真实表单只改常驻不得把验证经验变成手工版本');
+	assert.equal(pinned.evidenceKind, 'verified', '真实表单只改标题不得把验证经验变成手工版本');
 	assert.equal(pinned.verification, 'ok');
-	assert.ok(pinned.sourceIds.includes(receipt.id), '只改常驻不得丢失原成功回执');
+	assert.ok(pinned.sourceIds.includes(receipt.id), '只改标题不得丢失原成功回执');
 	assert.doesNotMatch(container.textContent ?? '', /integer within the allowed range/u);
 	await until(() => assert.match(container.textContent ?? '', /version 2/u));
 
@@ -100,13 +101,8 @@ void test('S2-FIX3 修复4：真实表单给已验证经验勾选常驻可保存
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Edit' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
-	await until(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
-	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), false));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
-	await waitFor(() => assert.match(container.textContent ?? '', /verified experience/u));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+
 	assert.doesNotMatch(container.textContent ?? '', /integer within the allowed range/u, '不得显示无关的整数范围错误');
 	assert.equal((await service.getRecord(ctx, verified.record.id))?.pinned, false);
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));

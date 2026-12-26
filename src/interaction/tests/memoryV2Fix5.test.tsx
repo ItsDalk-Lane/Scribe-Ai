@@ -60,18 +60,15 @@ void test('S2-FIX5 表单2a：依赖前提失效的经验编辑勾选常驻不�
 	const prepared = await service.preparePurge(ctx, x.record.id);
 	await service.purgeRecord(ctx, { id: x.record.id, token: prepared.token });
 
-	const { container, screen } = await mountCenter(t, service, ctx);
+	const { screen } = await mountCenter(t, service, ctx);
 	await until(() => assert.ok(screen.getByRole('button', { name: /已验证经验 Y/u })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: /已验证经验 Y/u })));
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Edit' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
-	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
-	await until(() => assert.match(container.textContent ?? '', /A required memory is inactive or expired/u));
-	assert.doesNotMatch(container.textContent ?? '', /Text sent to the model/u, '前提失效时不得显示可生效预览');
-	assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true, '预览失败后不能继续确认保存');
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+	assert.equal((await service.libraryView(ctx)).sheet.topics.some(t=>t.refs.includes(y.record.id+'@1')),false);
+
 	const unchanged = await service.getRecord(ctx, y.record.id);
 	assert.equal(unchanged?.version, 1, '表单不得写入新版本');
 	assert.equal(unchanged?.pinned, false, '表单不得成功新增常驻标记');
@@ -97,18 +94,19 @@ void test('S2-FIX5 表单2b：依赖前提有效时编辑勾选常驻可预览�
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Edit' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
-	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+	dispatchInDom(()=>fireEvent.change(screen.getByLabelText('Title'),{target:{value:'仅更新标题以核对证据'}}));
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await until(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
-	await until(async () => assert.equal((await service.getRecord(ctx, y.record.id))?.pinned, true));
+	await until(async()=>assert.equal((await service.getRecord(ctx,y.record.id))?.version,2));
 	const saved = (await service.getRecord(ctx, y.record.id))!;
 	assert.equal(saved.version, 2);
 	assert.equal(saved.verification, 'ok');
-	assert.equal(saved.pinned, true);
+	assert.equal(saved.pinned, false);
 	await until(() => assert.match(container.textContent ?? '', /version 2/u));
 });
 
@@ -133,7 +131,8 @@ void test('S2-FIX5 表单2c：依赖失效后的常驻仍可在表单取消，�
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Edit' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+	dispatchInDom(()=>fireEvent.change(screen.getByLabelText('Title'),{target:{value:'仅更新标题以核对证据'}}));
 	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
 	await until(async () => {

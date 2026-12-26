@@ -7,14 +7,14 @@ import { mockModalHost } from './modalHost';
 import type { MemoryV2WritePreview, MemoryV2WriteResult } from '../../orchestration/memoryV2/toolTypes';
 import type { TimelineItem } from '../chatTimeline';
 
-void test('S4-FIX1-UI1：写入预览展示范围、容量与超额，明确勾选共享和常驻，关闭弹窗即取消待办', async t => {
+void test('S4-FIX1-UI1：写入预览展示范围、铁律与开场上限，明确勾选共享和常驻，关闭弹窗即取消待办', async t => {
 	mockModalHost(t);
 	const { MemoryV2WritePreviewContent, openMemoryV2WritePreview } = await import('../memory/MemoryV2WritePreview');
 	const preview: MemoryV2WritePreview = {
 		id: 'pw_fix1_1', action: 'remember', quote: '记住并共享：发布前先跑测试。', scope: 'personal',
 		scopeDescription: '本库全部工作区共享', text: '发布前先跑测试。', pin: true, targetId: null, expectedVersion: null,
 		status: 'preview', expiresAt: Date.now() + 60_000, reason: '需要确认共享与常驻',
-		estimatedTokens: 120, residentBudgetTokens: 100, residentUsedTokens: 50, wouldExceedBudget: true,
+		ruleBytes:24,residentLines:200,residentBytes:25000,
 	};
 	let confirmCalls = 0;
 	const actions = {
@@ -27,9 +27,9 @@ void test('S4-FIX1-UI1：写入预览展示范围、容量与超额，明确勾�
 	const view = renderInDom(t, <MemoryV2WritePreviewContent preview={preview} actions={actions} />);
 	const text = view.container.textContent ?? '';
 	assert.match(text, /可见范围：本库全部工作区共享/u);
-	assert.match(text, /预计占用：120 Token/u);
-	assert.match(text, /常驻预算 100 Token/u);
-	assert.match(text, /超出当前常驻预算/u);
+	assert.match(text,/个人铁律正文 24 字节/u);
+	assert.match(text,/200 行、25000 字节/u);
+	assert.doesNotMatch(text,/Token/u);
 	const shared = within(view.container).getByRole('checkbox', { name: /我明确选择共享到本库全部工作区/u });
 	const pin = within(view.container).getByRole('checkbox', { name: /我明确选择设为常驻/u });
 	const confirm = within(view.container).getByRole<HTMLButtonElement>('button', { name: /确认保存/u });

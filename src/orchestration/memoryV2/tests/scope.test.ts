@@ -64,7 +64,7 @@ void test('独立笔记库：主库固定在笔记库私有目录，工作区在
 	const serviceB = makeService(t, vaultB);
 	assert.deepEqual(await readdir(vaultA), beforeVault, '只读查询不应创建数据目录');
 	assert.deepEqual(await serviceA.listRecords(ownerContext()), []);
-	assert.equal(serviceA.dbPath, join(vaultA, '.scribe-ai', 'memory-v2', 'memory.sqlite'));
+	assert.equal(serviceA.dbPath, join(vaultA, '.scribe-ai', 'memory-v2', 'archive.sqlite'));
 	const ctx = ownerContext({ workspace: workspaceObject(workspace) });
 	await serviceA.updateLibrarySettings(ctx, { masterEnabled: true });
 	const binding = await serviceA.resolveWorkspace(workspaceObject(workspace));
@@ -74,7 +74,7 @@ void test('独立笔记库：主库固定在笔记库私有目录，工作区在
 	assert.equal(created.record.scope.type, 'workspace');
 	assert.equal(created.record.scope.key, binding.key);
 	const filesA = await readdir(join(vaultA, '.scribe-ai', 'memory-v2'));
-	assert.ok(filesA.includes('memory.sqlite'));
+	assert.ok(filesA.includes('archive.sqlite'));
 	assert.deepEqual(await readdir(workspace), beforeWorkspace, '工作区目录不应出现新数据库或文件');
 	assert.deepEqual(await serviceB.listRecords(ownerContext({ workspace: workspaceObject(workspace) })), [], '不同笔记库不共享记忆');
 });

@@ -15,6 +15,7 @@ async function automatic(h: Fix3Harness, n: number) {
 	for (let i=0; i<n; i++) await commitTask3(h, { id: 'auto' + i, taskId: 't' + i, instruction: '以后项目' + i + '归档核验清单。', extractRecipient: R });
 	await h.service.backgroundDrain();
 	assert.equal((await h.service.listRecords(h.ctx, { status: 'active' })).length,n);
+	await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace'});
 	await h.service.backgroundDrain();
 }
 for (const mode of ['merge','dream-sensitive','wiki-sensitive','evidence']) void test('S5-FIX3-M 整理与主题实际证据 ' + mode, async t => {
@@ -40,7 +41,7 @@ for (const mode of ['merge','dream-sensitive','wiki-sensitive','evidence']) void
 	if (mode === 'evidence') {
 		assert.equal(new Set(packets.flatMap(p => p.items.map(i => i.id))).size, 21);
 		assert.equal(new Set(packets.flatMap(p => p.evidence.map(e => e.id))).size,21);
-		assert.ok(packets.every(p => p.evidence.length <= 16 && p.items.every(i => i.refs.some(id => p.evidence.some(e => e.id === id)))));
+		assert.ok(packets.every(p => p.evidence.length>0 && p.items.every(i => i.refs.some(id => p.evidence.some(e => e.id === id)))));
 	} else {
 		const kind = mode === 'merge' ? 'consolidation-merge' : mode === 'dream-sensitive' ? 'consolidation-link' : 'wiki';
 		assert.equal((await rows(h,"SELECT id FROM derived_items WHERE kind=? AND status='valid'",kind)).length, 0);
@@ -59,13 +60,13 @@ for (const mode of ['different','same','personal','days']) void test('S5-FIX3-W 
 	if (mode === 'days') {
 		await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace', topic: '周报' });
 		for (let d = 0; d < 5; d++) { await h.service.backgroundDrain(); now += 86400000; }
-		for (const prompt of [WIKI_SYSTEM_PROMPT,DREAM_SYSTEM_PROMPT]) {
+		for (const prompt of [WIKI_SYSTEM_PROMPT]) {
 			const packets = h.calls.filter(r => r.system === prompt).map(r => (payloadOf(r) as { items: BackgroundCard[] }).items);
 			assert.deepEqual([packets.length, new Set(packets.flatMap(p => p.map(i => i.id))).size], [2,21]);
 		}
-	} else await h.service.backgroundDrain();
+	} else { await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'personal'});await h.service.backgroundDrain(); }
 	if (mode === 'personal') {
-		assert.equal(h.calls.length, 2);
+		assert.equal(h.calls.length, 1);
 		assert.ok(h.calls.every(r => (payloadOf(r) as { items: BackgroundCard[] }).items.every(i => i.scope === 'personal')));
 		return;
 	}

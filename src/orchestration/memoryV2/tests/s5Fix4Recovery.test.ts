@@ -59,7 +59,7 @@ for (const mode of ['auto','history','confirm-again','pre-dispatch','received','
 			assert.ok(!progress.includes('风险'));
 			if (mode === 'restart') {
 				await h.service.dispose();
-				h.service = makeService(t,h.vault,{conversations:h.raw,background:{resolveExtractReceiver:()=>R,idleDelayMs:60000,
+				h.service = makeService(t,h.vault,{conversations:h.raw,background:{resolveReceiver:()=>R,idleDelayMs:60000,
 					send:async req => { await req.onDispatch!(ADDRESS,0); sent++; return result(req); }}});
 				await h.service.backgroundRecover();
 			}

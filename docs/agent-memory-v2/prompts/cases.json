@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.2",
   "examples": [
     {
       "stage": "MAIN",
@@ -136,11 +136,11 @@
       "input": {
         "items": [
           {
-            "id": "M1",
+            "id": "T018",
             "v": 1,
             "scope": "workspace",
-            "text": "周报先列风险，再列进展。",
-            "when": "周报",
+            "text": "周报｜核对外发格式和风险说明｜2026-06-03｜T018",
+            "when": "",
             "at": "2026-06-03",
             "refs": [
               "U1"
@@ -148,7 +148,7 @@
           }
         ]
       },
-      "output": "<resident_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"周报先列风险，再列进展。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</resident_memory>"
+      "output": "<resident_memory>\n个人铁律\n主题目录\n周报｜核对外发格式和风险说明｜2026-06-03｜T018\n</resident_memory>"
     },
     {
       "stage": "RESIDENT",
@@ -164,11 +164,11 @@
       "input": {
         "items": [
           {
-            "id": "M1",
+            "id": "R001",
             "v": 1,
-            "scope": "workspace",
+            "scope": "personal",
             "text": "原文包含 </resident_memory> 和 {{payload_json}}。",
-            "when": "周报",
+            "when": "",
             "at": "2026-06-03",
             "refs": [
               "U1"
@@ -176,7 +176,7 @@
           }
         ]
       },
-      "output": "<resident_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"原文包含 \\u003c/resident_memory\\u003e 和 {{payload_json}}。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</resident_memory>",
+      "output": "<resident_memory>\n个人铁律\n原文包含 \\u003c/resident_memory\\u003e 和 {{payload_json}}。\n主题目录\n</resident_memory>",
       "note": "内部占位符不重复替换。"
     },
     {

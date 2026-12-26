@@ -1,8 +1,16 @@
 # Scribe Ai 记忆系统实施与验收规格
 
+> **下一阶段开发入口**　[记忆系统重构设计与分阶段开发实施方案](./refactor-plan.md)以开发分支提交 `88308576` 为基线，列出双库、后台互斥、统一整理模型与常驻续读的目标和验收条件。下文保留重构前的行为与历史验证结果。
+
+[本轮开发记录](./implementation-log.md) · [A01–A20 验收表](./refactor-acceptance.csv) · [提示词与接口](./记忆系统提示词设计与实现规范.md)
+
+现行设计和验收条件见上方方案，实际覆盖与未验证项见本轮记录。常驻库保存个人铁律和主题目录，档案库保存具体事实与证据。自动学习与整理共用一个模型。读取上限只约束开场文本，默认 200 行、25,000 个 UTF-8 字节。旧文件不参与启动和建库。
+
+## 重构前的实施规格与历史验收
+
 [使用指南](../guide/workflows/memory-v2.md) · [English guide](../guide/en/workflows/memory-v2.md) · [逐项验收记录](acceptance.csv) · [提示词与接口](./记忆系统提示词设计与实现规范.md)
 
-**适用范围**　本文对应当前开发分支。1.2.5 发布标签 `477d4614` 是设计时的历史参照，标签本身不含这套记忆实现。新装与未选版本的升级默认加载当前版记忆，新库的总开关默认关闭。已明确选择旧版、回退或版本无效时，记忆停用，旧系统不会接管。旧开关、额度和授权均不自动迁移。
+**适用范围**　下文的行为描述和验收编号对应重构前的设计基线 `88308576`。1.2.5 发布标签 `477d4614` 是设计时的历史参照，标签本身不含这套记忆实现。新装与未选版本的升级默认加载当前版记忆，新库的总开关默认关闭。已明确选择旧版、回退或版本无效时，记忆停用，旧系统不会接管。旧开关、额度和授权均不自动迁移。
 
 **名称**　界面、命令、用户文档与本文统一称「记忆」，不写「长期记忆」或「V2」。目录名 `agent-memory-v2`、代码标识符里的 `V2` 和数据目录 `.scribe-ai/memory-v2/` 是历史命名，保留不动。
 
@@ -377,7 +385,7 @@
 | 本机身份与工作区隔离，预算可以按工作区覆盖 | [工作区](../../src/orchestration/memoryV2/scope.ts) · [权限与预算](../../src/orchestration/memoryV2/tests/store.test.ts) · [开关与管理界面](../../src/interaction/tests/memoryV2Center.test.tsx) |
 | 常驻位于保留历史后、当前任务前，动态召回只在任务尾部 | [组装和入口](../../src/orchestration/memoryV2/tests/s3ContextWiring.test.ts) · [同任务恢复](../../src/orchestration/memoryV2/tests/s3Delivery.test.ts) · [跨轮回放说明](../context-delivery.md) |
 | 当前对话历史、记忆与知识库各自受控，旧检索入口不再注册 | [工具隔离](../../src/orchestration/memoryV2/tests/s7Isolation.test.ts) · [记忆工具回执](../../src/orchestration/memoryV2/toolReceipts.ts) · [真实协议组装与重试](../../src/orchestration/memoryV2/tests/s4Fix4Wiring.test.ts) |
-| 旧版资料预览后按用户选择导入。仅迁移内容，原文件与旧私有状态保留 | [旧资料导入](../../src/orchestration/memoryV2/legacyImportV2.ts) · [旧资料、重复导入与撤销](../../src/orchestration/memoryV2/tests/s5LegacyImport.test.ts) |
+| 旧版资料预览后按用户选择导入。仅迁移内容，原文件与旧私有状态保留 | [旧资料导入](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/legacyImportV2.ts) · [旧资料、重复导入与撤销](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5LegacyImport.test.ts) |
 | 记忆检索可在本机降级。后台提取、整理和深度外发各有授权 | [本机检索](../../src/orchestration/memoryV2/tests/s3QuickSelection.test.ts) · [深度请求](../../src/orchestration/memoryV2/tests/s4DeepWiring.test.ts) · [后台授权](../../src/orchestration/memoryV2/tests/s5Fix1Auth.test.ts) |
 
 旧版文件和原始对话独立保留。导入前先备份原件和隐藏目录。迁移已有记忆库时，先预览重新绑定，再按用途重新授权。停止使用时可关闭并撤权。不要用删除目录的方式切换版本。

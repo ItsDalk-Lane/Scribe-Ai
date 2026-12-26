@@ -569,9 +569,7 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const memoryV2 = makeService(t, cwd, { ownerContext: '', deviceBinding: '', conversations: store });
 	await memoryV2.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
-	await memoryV2.createRecord({ actor: '', workspace: { mode: 'vault', path: cwd } }, {
-		scopeType: 'workspace', pinned: true, confirmations: { pin: true }, summary: '接收方偏好，先备份再回滚',
-	});
+	await memoryV2.changeRule({actor:'',workspace:{mode:'vault',path:cwd}},{text:'接收方偏好，先备份再回滚'});
 	const connection = () => ({ api: 'openai-completions' as const, source: 'configured' as const, baseUrl: 'https://expected-model.test/v1' });
 	const settings = normalizeSettings({ providerId: 'p', model: 'm' });
 	settings.memory = { enabled: true };

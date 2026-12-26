@@ -64,6 +64,7 @@ for (const type of ['pattern','method']) for(const tail of ['周报归档已自�
 			await task(h,id,ask,messages);
 		}
 		await h.service.backgroundDrain();
+		await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace'});
 		await h.service.backgroundDrain();
 		const records=await h.service.listRecords(h.ctx,{status:'active'});
 		const derived=await rows(h,"SELECT kind FROM derived_items WHERE status='valid' AND kind LIKE 'consolidation-%'");
@@ -77,7 +78,7 @@ for(const size of [480,481,900])for(const source of ['success','failure','user']
 		const text=('。最终状态：'+(allowed?'月报':'周报')+'归档未完成。').padStart(size,'甲');
 		assert.equal(text.length,size);
 		await checkRecall(t,{instruction:ask, ask, tool:{command,receipt:success},candidate:method,allowed,
-			follow:source==='user'?{user:text}:{receipt:text,failed:source==='failure'},omitted:size>480});
+			follow:source==='user'?{user:text}:{receipt:text,failed:source==='failure'},omitted:false});
 	});
 }
 for(const [user,allowed,omitted] of [
@@ -89,7 +90,7 @@ for(const [user,allowed,omitted] of [
 	['这条不要记住：临时口令安排。',true,true],
 	['以后月报先列进展，再列风险。',true,false],
 	['以后周报先列进展，再列风险。',false,false],
-	['。更正，以上是客户要求。'.padStart(900,'甲'),false,true],
+	['。更正，以上是客户要求。'.padStart(900,'甲'),false,false],
 ] as const)void test('S5-FIX8 后文 '+user.slice(-20),async t=>{
 	await checkRecall(t,{instruction:BELIEF.quote,ask:'周报风险和进展排序',candidate:{...BELIEF,kind:'belief'},
 		follow:{user},allowed,omitted});
@@ -109,7 +110,7 @@ for (const type of ['method','pattern']) for(const allowed of [false,true]) void
 		const taskId='t-'+id;
 		await seedOldTask(h,id,taskId,ask,{messages});
 		const source=await h.service.createSource(h.ctx,{kind:'receipt',conversationId:id,taskId,callId:'call-1'});
-		await h.service.createRecord(h.ctx,{scopeType:'workspace',kind:'episode',summary:done,subject:'核对'+id,
+		await h.service.createRecord(h.ctx,{scopeType:'workspace',kind:'episode',summary:done,topic:'归档',subject:'核对'+id,
 			conditions:method.when,evidenceKind:'verified',sourceIds:[source.id]});
 	}
 	await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace'});

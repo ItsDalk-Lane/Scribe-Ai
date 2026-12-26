@@ -195,10 +195,10 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 			return route ? normalizeRecipientBinding(recipientFromDestination(choice, route)) : undefined;
 		} catch { return undefined; }
 	};
-	const destinations = () => ({
-		deep: resolveMemoryReceiver(settings.memoryV2?.deep?.model),
-		extract: resolveMemoryReceiver(settings.memoryV2?.background?.extractModel),
-		consolidate: resolveMemoryReceiver(settings.memoryV2?.background?.consolidateModel),
+	const destinations = (options=settings.memoryV2) => ({
+		deep: resolveMemoryReceiver(options?.deep?.model),
+		extract: resolveMemoryReceiver(options?.background?.model),
+		consolidate: resolveMemoryReceiver(options?.background?.model),
 	});
 	let memoryV2: MemoryV2Service | undefined;
 	// 技能建议必须经既有人工审核；技能库在记忆服务之后装配，这里延迟解析。
@@ -262,8 +262,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 				resolveLimits: () => settings.memoryV2?.deep,
 			},
 			background: {
-				resolveExtractReceiver: () => lifetime.available('extract') ? resolveMemoryReceiver(settings.memoryV2?.background?.extractModel) : undefined,
-				resolveConsolidateReceiver: () => lifetime.available('consolidate') ? resolveMemoryReceiver(settings.memoryV2?.background?.consolidateModel) : undefined,
+				resolveReceiver: () => lifetime.available('extract') && lifetime.available('consolidate') ? resolveMemoryReceiver(settings.memoryV2?.background?.model) : undefined,
 				send: (request, onUsage) => {
 					const dispatch = request.usageKind === 'memory-extract' || request.usageKind === 'memory-reconcile'
 						? sendExtract : sendConsolidate;
@@ -273,22 +272,8 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 				paused: () => !lifetime.active('v2') || settings.memoryV2?.background?.paused === true,
 				skillsEnabled: () => lifetime.available('consolidate') && settings.memoryV2?.background?.skillsEnabled === true,
 				resolveSkillPort: () => memorySkillPort,
-				// 限额每次派发前重读当前配置，服务装配后修改立即生效。
-				resolveLimits: () => ({
-					...(settings.memoryV2?.background?.dailyLimit !== undefined ? { dailyLimit: settings.memoryV2.background.dailyLimit } : {}),
-					...(settings.memoryV2?.background?.monthlyLimit !== undefined ? { monthlyLimit: settings.memoryV2.background.monthlyLimit } : {}),
-					...(settings.memoryV2?.background?.maxInputBytes !== undefined ? { maxInputBytes: settings.memoryV2.background.maxInputBytes } : {}),
-					...(settings.memoryV2?.background?.maxOutputTokens !== undefined ? { maxOutputTokens: settings.memoryV2.background.maxOutputTokens } : {}),
-					...(settings.memoryV2?.background?.timeoutMs !== undefined ? { timeoutMs: settings.memoryV2.background.timeoutMs } : {}),
-				}),
 				embedder,
-				limits: {
-					...(settings.memoryV2?.background?.dailyLimit !== undefined ? { dailyLimit: settings.memoryV2.background.dailyLimit } : {}),
-					...(settings.memoryV2?.background?.monthlyLimit !== undefined ? { monthlyLimit: settings.memoryV2.background.monthlyLimit } : {}),
-					...(settings.memoryV2?.background?.maxInputBytes !== undefined ? { maxInputBytes: settings.memoryV2.background.maxInputBytes } : {}),
-					...(settings.memoryV2?.background?.maxOutputTokens !== undefined ? { maxOutputTokens: settings.memoryV2.background.maxOutputTokens } : {}),
-					...(settings.memoryV2?.background?.timeoutMs !== undefined ? { timeoutMs: settings.memoryV2.background.timeoutMs } : {}),
-				},
+				contextWindow: receiver => modelService.contextLimits?.(receiver)?.contextWindow,
 			},
 			quick: { embedder },
 		});

@@ -18,7 +18,7 @@ async function runChildScenario(vault: string): Promise<void> {
 	const { createMemoryV2Service } = await import('../service');
 	const { DatabaseSync } = await import('node:sqlite');
 	const path = await import('node:path');
-	const dbPath = path.join(vault, '.scribe-ai', 'memory-v2', 'memory.sqlite');
+	const dbPath = path.join(vault, '.scribe-ai', 'memory-v2', 'archive.sqlite');
 	const raw = conversationStore(vault);
 	const service = createMemoryV2Service({
 		vaultRoot: vault, ownerContext: TEST_OWNER, deviceBinding: TEST_DEVICE, conversations: raw,
@@ -33,7 +33,7 @@ async function runChildScenario(vault: string): Promise<void> {
 			return { allowed: true };
 		},
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			send: async request => {
 				await request.beforeSend?.(ADDRESS);
 				await request.onDispatch?.(ADDRESS, 0);
@@ -44,7 +44,7 @@ async function runChildScenario(vault: string): Promise<void> {
 			},
 		},
 	});
-	await service.updateLibrarySettings({ actor: TEST_OWNER }, { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await service.updateLibrarySettings({ actor: TEST_OWNER }, { masterEnabled: true,   });
 	const grant = await captureTaskGrant(service, {
 		ownerContext: TEST_OWNER,
 		request: { conversationId: 'conv-partial', instruction: '以后周报先列风险，再列进展。', refs: [], workspace: { mode: 'vault', path: vault } } as never,
@@ -129,42 +129,39 @@ void maybeTest('S5-FIX2-Q02 取消尚未领取的排队任务：不得归还其�
 	assert.equal(after.month, 1);
 });
 
-void maybeTest('S5-FIX2-Q03 关闭提取后处理已排队项：未派发不得占用额度', async t => {
+void maybeTest('S5-FIX2-Q03 关闭总开关取消已排队项', async t => {
 	const h = await harness(t, { send: stageResponder({ calls: [] }) });
 	await commitTask(h, { extractRecipient: R });
 	await h.service.backgroundFlush();
-	await h.service.updateLibrarySettings(ownerContext(), { extractEnabled: false, extractAuthorized: false });
+	await h.service.updateLibrarySettings(ownerContext(), {masterEnabled:false});
 	await h.service.backgroundDrain();
 	assert.equal(h.dispatches, 0);
 	const counts = await quotaCounts(h.service.dbPath);
 	assert.equal(counts.day, 0, '未派发的等待授权任务占用额度');
 	assert.equal(counts.month, 0);
 	const jobs = await h.service.backgroundListJobs(ownerContext());
-	assert.equal(jobs[0]!.status, 'waiting-auth');
+	assert.ok(jobs.every(j=>j.status==='cancelled'));
 });
 
-void maybeTest('S5-FIX2-Q04 全部材料超长未发生派发：不得占用额度', async t => {
+void maybeTest('S5-FIX2-Q04 长原话完整发送', async t => {
 	const h = await harness(t, { send: stageResponder({ calls: [] }) });
 	const long = '以后周报先列风险，再列进展。' + '补充说明。'.repeat(120);
 	const messages: Message[] = [{ role: 'user', content: long }, { role: 'assistant', content: '已完成。' }];
 	await commitTask(h, { instruction: long, messages, extractRecipient: R });
 	await h.service.backgroundFlush();
 	await h.service.backgroundDrain();
-	assert.equal(h.dispatches, 0);
-	const counts = await quotaCounts(h.service.dbPath);
-	assert.equal(counts.day, 0, '未发生派发仍占额度');
-	const jobs = await h.service.backgroundListJobs(ownerContext());
-	assert.equal(jobs[0]!.error, 'input-budget');
+	assert.equal(h.dispatches,1);
+	assert.ok(h.calls[0]!.messages[0]!.content.includes(long));
 });
 
-void maybeTest('S5-FIX2-Q05 整理仅一项无需请求：成功但不占额度；同一请求两次实际派发分别计次', async t => {
+void maybeTest('S5-FIX2-Q05 整理手工主题仅一项可以请求：成功但不占额度；同一请求两次实际派发分别计次', async t => {
 	const h = await harness(t, { consolidate: true, send: stageResponder({ calls: [] }) });
 	await h.service.createRecord(h.ctx, { summary: '唯一规则。', subject: '整理', topic: '整理', kind: 'cognition', scopeType: 'workspace' });
 	await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace' });
 	await h.service.backgroundDrain();
-	assert.equal(h.dispatches, 0, '仅一项整理不应发起模型请求');
+	assert.equal(h.dispatches,1,'手动要求重建主题会处理单项');
 	const counts = await quotaCounts(h.service.dbPath);
-	assert.equal(counts.day, 0, '无需请求的整理占用额度');
+	assert.equal(counts.day,1);
 	// 同一请求收到两次实际派发通知：两次真实尝试分别计入上限。
 	const h2 = await harness(t, {
 		send: async request => {
@@ -191,12 +188,8 @@ void maybeTest('S5-FIX2-Q06 裁决额度不足：任务等待额度，人工重�
 	await h.service.backgroundDrain();
 	const jobs = await h.service.backgroundListJobs(ownerContext());
 	const b = jobs.find(job => job.conversationId === 'conv-b')!;
-	assert.equal(b.status, 'waiting-quota', '裁决额度不足被记作候选失败');
-	h.state.limits = { dailyLimit: 10, monthlyLimit: 10 };
-	assert.equal(await h.service.backgroundRetry(b.id, ownerContext()), true, '额度不足后人工重试返回拒绝');
-	await h.service.backgroundDrain();
-	const after = await h.service.backgroundListJobs(ownerContext());
-	assert.equal(after.find(job => job.id === b.id)!.status, 'success');
+	assert.equal(b.status,'success');
+	assert.equal(await h.service.backgroundRetry(b.id,ownerContext()),false);
 	const extractCalls = h.calls.filter(request => request.system === EXTRACT_SYSTEM_PROMPT).length;
 	assert.equal(extractCalls, 2, '重试重复提取');
 	const records = await h.service.listRecords(h.ctx, {});
@@ -241,7 +234,7 @@ void maybeTest('S5-FIX2-Q08 多候选部分提交后中断：恢复按候选续�
 	const service = makeService(t, vault, {
 		conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000,
+			resolveReceiver: () => R,  idleDelayMs: 60_000,
 			send: async request => {
 				await request.beforeSend?.(ADDRESS);
 				if (request.system === EXTRACT_SYSTEM_PROMPT) extractCalls++;

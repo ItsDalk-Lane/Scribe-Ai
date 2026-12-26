@@ -49,19 +49,19 @@ void test('S5-FIX1-W01 真实提交入口必须绑定后台提取与整理接收
 	const vault = await tempVault(t);
 	const service = makeService(t, vault, {
 		conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
-		background: { resolveExtractReceiver: () => BG, resolveConsolidateReceiver: () => BG },
+		background: { resolveReceiver: () => BG, },
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,     });
 	const settings = normalizeSettings(null);
-	settings.memoryV2 = { runtime: 'v2', background: { extractModel: { providerId: BG.providerId, model: BG.model }, consolidateModel: { providerId: BG.providerId, model: BG.model } } };
+	settings.memoryV2 = { runtime: 'v2', background: { model: { providerId: BG.providerId, model: BG.model } } };
 	const plugin = { services: { settings, memoryV2: service, localState: { memoryScope: TEST_OWNER }, retrieval: undefined } } as never;
 	const request: TaskRequest = { conversationId: 'conv-w01', instruction: '以后周报先列风险，再列进展。', refs: [], workspace: { mode: 'vault', path: vault } };
 	await captureMemoryGrant(plugin, request, { providerId: CHAT.providerId, model: CHAT.model, baseUrl: CHAT.baseUrl, api: 'openai-completions', fingerprint: CHAT.fingerprint });
 	const grant = request.memoryV2Grant;
 	assert.ok(grant, '提交入口未捕获授权');
 	assert.equal(grant.purposes['auto-extract'].decision, 'allowed');
-	assert.deepEqual(grant.purposes['auto-extract'].recipient, BG, '提交保存的是主聊天接收方，后台实际发往另一个提取模型');
-	assert.deepEqual(grant.purposes.consolidate.recipient, BG, '整理用途缺少对应接收方绑定');
+	assert.deepEqual(grant.purposes['auto-extract'].recipient,undefined,'整理接收方在执行时统一解析');
+	assert.deepEqual(grant.purposes.consolidate.recipient,undefined);
 	assert.deepEqual(grant.recipient, CHAT);
 });
 
@@ -73,7 +73,7 @@ void test('S5-FIX1-W02 真实服务装配：落盘事件自动驱动后台，启
 	const providerId='custom-fix',model='bg-test-model';
 	settings.providerModels[providerId]=[model];
 	settings.customProviders[providerId]={label:'Fixture',baseUrl:'https://fixture.invalid/v1',protocol:'openai-completions'};
-	settings.memoryV2 = { runtime:'v2',background:{extractModel:{providerId,model},consolidateModel:null} };
+	settings.memoryV2 = { runtime:'v2',background:{model:{providerId,model}} };
 	settings.memory = { enabled: false };
 	const store = createConversationStore(join(f.cwd, 'conversations-w02'));
 	// 启动前已存在的旧会话不得被自动扫描入队。
@@ -87,7 +87,7 @@ void test('S5-FIX1-W02 真实服务装配：落盘事件自动驱动后台，启
 	t.after(() => { void services.memoryV2?.dispose(); });
 	assert.ok(services.memoryV2);
 	assert.equal(services.longTermMemory, undefined);
-	await services.memoryV2.updateLibrarySettings({ actor: TEST_DEVICE }, { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await services.memoryV2.updateLibrarySettings({ actor: TEST_DEVICE }, { masterEnabled: true,   });
 	const jobsBefore = await services.memoryV2.backgroundListJobs({ actor: TEST_DEVICE });
 	assert.equal(jobsBefore.length, 0, '启动扫描了旧会话');
 	// 真实产品落盘观察器：新任务完成后必须自动入队，无需手动调用处理方法。
@@ -116,7 +116,7 @@ void test('S5-FIX1-W03 从 V2 回退：不得隐式恢复旧写入与旧模型�
 	const settings = normalizeSettings(null);
 	// 旧开关与旧复盘授权原本开启。
 	settings.memory = { enabled: true, retrospective: { enabled: true, authorized: true, model: { providerId: 'old-provider', model: 'old-model' } } } as never;
-	settings.memoryV2 = { runtime: 'v2', originalTextAuthorized: true, deep: { model: null }, background: { extractModel: { providerId: 'bg-provider', model: 'bg-model' }, consolidateModel: null } };
+	settings.memoryV2 = { runtime: 'v2', originalTextAuthorized: true, deep: { model: null }, background: { model: { providerId: 'bg-provider', model: 'bg-model' } } };
 	const store = createConversationStore(join(f.cwd, 'conversations-w03'));
 	const services = createServices(f.app, settings, manifest, store, localStateFixture(), join(f.cwd, 'cache-w03'),
 		async () => {}, {} as never, async () => {}, async () => {});
@@ -133,7 +133,7 @@ void test('S5-FIX1-W03 从 V2 回退：不得隐式恢复旧写入与旧模型�
 	assert.equal(saved.memoryV2?.runtime, 'legacy');
 	// V2 配置不得只剩运行时选择。
 	assert.equal(saved.memoryV2?.originalTextAuthorized, true, 'V2 设置只剩运行时选择');
-	assert.deepEqual(saved.memoryV2?.background?.extractModel, { providerId: 'bg-provider', model: 'bg-model' });
+	assert.deepEqual(saved.memoryV2?.background?.model, { providerId: 'bg-provider', model: 'bg-model' });
 	// 回退后旧管线不得恢复写入与旧模型授权。
 	const normalized = normalizeMemoryV2Settings(saved.memoryV2);
 	assert.equal((normalized as unknown as { rolledBackFromV2?: boolean }).rolledBackFromV2, true, '未区分原本使用旧管线与从 V2 回退');
@@ -173,7 +173,7 @@ void test('S5-FIX1-W05 M23 数据库不可用时其他产品功能仍正常：�
 	await mkdir(dbDir, { recursive: true });
 	const sqlite = await import('../../knowledge/sqlite');
 	const Sqlite = await sqlite.loadNodeSqlite();
-	const raw = new Sqlite!.DatabaseSync(join(dbDir, 'memory.sqlite'));
+	const raw = new Sqlite!.DatabaseSync(join(dbDir, 'archive.sqlite'));
 	raw.exec('CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);');
 	raw.exec("INSERT INTO meta(key, value) VALUES ('owner_context', 'device-fixture');");
 	raw.exec('PRAGMA user_version = 999');
@@ -186,7 +186,7 @@ void test('S5-FIX1-W05 M23 数据库不可用时其他产品功能仍正常：�
 	t.after(() => { void services.memoryV2?.dispose(); services.knowledge.dispose(); });
 	const status = await services.memoryV2!.status();
 	assert.equal(status.available, false);
-	assert.equal(status.reason, 'too-new');
+	assert.equal(status.reason, 'corrupt');
 	const ctx: MemoryV2Context = { actor: TEST_DEVICE, workspace: { mode: 'vault', path: f.cwd } };
 	await assert.rejects(() => services.memoryV2!.createRecord(ctx, { summary: '不能假保存', scopeType: 'workspace' }), '数据库不可用时假保存');
 	// 知识库独立可用。

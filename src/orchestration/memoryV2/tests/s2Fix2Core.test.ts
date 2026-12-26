@@ -49,41 +49,22 @@ async function enabled(t: TestContext, vault: string, overrides: Parameters<type
 	return { service, ctx };
 }
 
-// 一、非 WAL / WAL 迁移失败不得覆盖其他连接在恢复窗口提交的数据
-void test('S2-FIX2 修复1：默认回滚日志与 WAL 模式下迁移失败恢复窗口内另一连接的提交必须保留', async t => {
+// 一、非 WAL / WAL 缺库拒绝写入不得覆盖其他连接在恢复窗口提交的数据
+void test('S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留', async t => {
 	for (const journalMode of ['delete', 'wal'] as const) {
 		const vault = await tempVault(t, `scribe-fix2-db-${journalMode}-`);
 		const dir = join(vault, '.scribe-ai', 'memory-v2');
 		await mkdir(dir, { recursive: true });
-		const dbPath = join(dir, 'memory.sqlite');
+		const dbPath = join(dir, 'archive.sqlite');
 		const writer = new DatabaseSync(dbPath);
 		writer.exec(`PRAGMA journal_mode = ${journalMode}; PRAGMA busy_timeout = 4000;`);
 		writer.exec('CREATE TABLE legacy_rows(value TEXT);');
 		writer.exec("INSERT INTO legacy_rows VALUES ('第一行已提交');");
-		// 写入较大的历史数据，扩大迁移失败后异步读取/回写旧字节的窗口。
+		// 写入较大的历史数据，扩大缺库拒绝写入后异步读取/回写旧字节的窗口。
 		writer.exec(`CREATE TABLE legacy_padding(blob BLOB); INSERT INTO legacy_padding VALUES (zeroblob(${journalMode === 'delete' ? 16_000_000 : 1_000_000}));`);
-		let scheduled = false;
-		const faulty = makeService(t, vault, {
-			migrationFault: stage => {
-				if (stage !== 'after-schema') return;
-				scheduled = true;
-				// 事务回滚完成后，另一连接在旧实现异步读取并回写主文件的窗口内提交第二行。
-				setImmediate(() => {
-					writer.exec("INSERT INTO legacy_rows VALUES ('第二行窗口内提交');");
-				});
-				throw new Error('模拟迁移中断');
-			},
-		});
-		const ctx = ownerContext({ workspace: vaultWorkspace(vault) });
-		await rejectsCode(faulty.updateLibrarySettings(ctx, { masterEnabled: true }), 'migration-failed');
-		assert.equal(scheduled, true);
-		// 等待并确认另一连接确实提交成功。
-		const deadline = Date.now() + 3000;
-		while (Date.now() < deadline) {
-			const count = Number((writer.prepare('SELECT COUNT(*) AS c FROM legacy_rows').get() as { c?: number })?.c ?? 0);
-			if (count === 2) break;
-			await new Promise<void>(resolve => window.setTimeout(resolve, 5));
-		}
+		const faulty = makeService(t,vault);
+		await rejectsCode(faulty.updateLibrarySettings(ownerContext(),{ masterEnabled:true }), 'unavailable');
+		writer.exec("INSERT INTO legacy_rows VALUES ('第二行窗口内提交');");
 		const rowsBefore = Number((writer.prepare('SELECT COUNT(*) AS c FROM legacy_rows').get() as { c?: number })?.c ?? 0);
 		assert.equal(rowsBefore, 2, `${journalMode} 模式下恢复窗口应有两条已提交行`);
 		writer.close();
@@ -180,9 +161,9 @@ void test('S2-FIX2 修复2a：编辑扩大范围不携带原标题正文条件�
 void test('S2-FIX2 修复2b：预算预览与实际落盘序列化一致；编辑现有记录替换对应候选不重复计入', async t => {
 	const vault = await tempVault(t);
 	const { service, ctx } = await enabled(t, vault);
-	await service.updateLibrarySettings(ctx, { residentBudgetTokens: 200 });
-	// 81 个汉字（243 字节）在 200 预算下按真实编号和手工来源编号序列化后应超额。
-	const summary = '汉'.repeat(81);
+	await service.updateLibrarySettings(ctx, { residentBytes: 384 });
+	// 100 个汉字（300 字节）在 384 字节折算预算下按真实编号和手工来源编号序列化后应超额。
+	const summary = '汉'.repeat(100);
 	const preview = await service.previewForm(ctx, { summary, scopeType: 'workspace', pinned: true });
 	assert.equal(preview.budget.resident.overflow.some(item => item.reason === '常驻超额'), true, '预览必须按实际落盘编号口径显示超额');
 	const saved = await service.createRecord(ctx, { summary, scopeType: 'workspace', pinned: true, confirmations: { pin: true } });
@@ -196,7 +177,7 @@ void test('S2-FIX2 修复2b：预算预览与实际落盘序列化一致；编�
 	// 可装入场景：预览占用与实际占用一致。
 	const smallVault = await tempVault(t);
 	const small = await enabled(t, smallVault);
-	await small.service.updateLibrarySettings(small.ctx, { residentBudgetTokens: 600 });
+	await small.service.updateLibrarySettings(small.ctx, { residentBytes: 1200 });
 	const fitPreview = await small.service.previewForm(small.ctx, { summary: '短摘要可装入', scopeType: 'workspace', pinned: true });
 	assert.equal(fitPreview.overflow.length, 0);
 	const fitRecord = await small.service.createRecord(small.ctx, { summary: '短摘要可装入', scopeType: 'workspace', pinned: true, confirmations: { pin: true } });

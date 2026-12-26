@@ -1,3 +1,4 @@
+import { residentPath } from '../orchestration/memoryV2/resident';
 import { confirmNoteEvidence, hasNoteEvidence } from './noteEvidence';
 import { readNoteSource } from './noteSources';
 import { dialogAttachmentLabel, dialogAttachmentList } from '../orchestration/context/dialogAttachments';
@@ -45,6 +46,7 @@ type ReadInput = InferSchema<typeof readInput>;
 
 function classifyRead(args: ReadInput, ctx: Pick<ToolContext, 'task' | 'dialogAttachments'>): ToolBehaviorHint | undefined {
 	const file = nonEmptyText(args.file_path, 'file_path');
+	if (file === residentPath) return {parallel:false,effects:['history-read']};
 	if (args.annotations_only) return { parallel: false, effects: ['file-read'] };
 	if (file === 'note-source:list' || /^note-source:[a-f0-9]{64}$/u.test(file) || /^attachment-report:\d+$/u.test(file)
 		|| (ctx.dialogAttachments && file === dialogAttachmentList)) return { parallel: false, effects: ['history-read'] };
@@ -87,6 +89,17 @@ async function prepareRead(args: ReadInput, ctx: ToolContext, localReadOnly = fa
 	const { offset = 1, limit } = args;
 	if (!Number.isSafeInteger(offset)) throw new Error(fileFieldError('offset'));
 	if (limit !== undefined && !Number.isSafeInteger(limit)) throw new Error(fileFieldError('limit'));
+	if (file === residentPath) {
+		const memory=ctx.memoryV2;
+		if(offset<0 || (limit!==undefined && limit<1) || !memory || !ctx.memoryV2Access?.query || ctx.task.request.memoryV2Disabled || args.file_path!==residentPath
+			|| args.annotations_only!==undefined || ctx.programmaticRead || localReadOnly
+			|| (ctx.toolAllowList&&!ctx.toolAllowList.has('Read'))) throw new Error('当前任务不能续读记忆。');
+		return {resourceKeys:['memory:resident-view'],effects:['history-read'],async run(){
+			ctx.signal.throwIfAborted();
+			return memory.service.residentPage(memory.context,{offset,limit,instruction:ctx.task.request.instruction,
+				steeringTexts:ctx.memoryV2Access?.steeringTexts,grant:ctx.task.request.memoryV2Grant});
+		}};
+	}
 	if (args.annotations_only) {
 		if (!ctx.readNoteAnnotations) throw new Error('No readable note annotations for this task.');
 		const target = await resolveToolPath(ctx, file, 'read');

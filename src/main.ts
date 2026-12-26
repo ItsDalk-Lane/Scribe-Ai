@@ -631,7 +631,7 @@ export default class ScribeAiPlugin extends Plugin {
 				const current = normalizeMemoryV2Settings(settings.memoryV2);
 				const update = scope === 'pause' ? {
 					...current,
-					background: { extractModel: null, consolidateModel: null, ...current.background, paused: snapshot.background?.paused === true },
+					background: { model:null, ...current.background, paused: snapshot.background?.paused === true },
 				} : reservation!.options;
 				await runtime.saveOptions(update, async options => {
 					await this.writeSettings({ ...settings, memoryV2: options });

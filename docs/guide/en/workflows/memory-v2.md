@@ -2,16 +2,28 @@
 
 # Memory
 
-The current memory loads by default in new vaults and upgrades without a version selection. Vault memory starts off. After an explicit legacy selection or rollback, open memory settings from **Personalization**, choose **Memory (isolated)** under **Memory runtime** and reload the plugin. Old files and permissions are never imported automatically. See [legacy data](memory.md).
+Memory starts off in a new vault. It starts with empty databases and learns from eligible tasks completed after you enable it. Existing databases, caches, and Markdown files stay untouched. Scribe does not scan older chats automatically. See [legacy data](memory.md).
 
 ## Memory settings and your first project rule
 
 Suppose you want the Agent to put conclusions before evidence in weekly reports for just one project.
 
 1. Open the memory center from that project's chat, Personalization in Settings, or the command palette. Check the workspace at the top. Other workspaces open read-only. Return to the relevant workspace to edit its records.
-2. Open **Settings → Memory · entire vault**, choose **Enable memory**, and confirm. If **Prior permissions** appears, review and clear those permissions first. Wait for memory settings to show **On** before adding a memory or resident entry or enabling chat search.
-3. Choose **New memory**, select this workspace, enter the rule, and set its condition to “when drafting a weekly report.” Review the short text the model can receive and its estimated size. Saving manually makes no model call.
-4. Leave **Make resident** unchecked for on-demand retrieval. To give the rule priority on each eligible request, check that option or use **New resident**. When space runs short, earlier entries take priority.
+2. Enable memory under **Settings → Memory · entire vault**. To enable automatic learning, choose a memory organization model. Manual editing and local search work without one.
+3. Add a memory in the current workspace. Enter your rule and set its condition to “when writing weekly reports”. Review the summary and save. Manual entry requires no model call.
+4. Open **Topics and archives** to check the scope, facts, and sources. Scribe can recall the rule for future questions about this project.
+
+## Personal rules and the topic directory
+
+Use **Personal rules** for preferences that apply across tasks and stable background information. Include conditions and exceptions in a single line of up to 80 characters. You can edit a rule, move it to the top, remove it, or restore it. Manual edits are protected. Explicit general preferences and stable first-person background can qualify directly. Observed preferences need evidence from at least two independent tasks. Keep one-off requests, project rules, and quotes out of personal rules.
+
+For example, you might say “For weekly client reports, always list risks before progress.” After an eligible task succeeds, the organization model can extract that preference. Once the plugin verifies your wording and promotes the rule, other workspaces in this vault with permission to read personal memory can use the rule text. The original records, directory entries, and sources keep their existing scope. State any project restrictions explicitly. Retrying a task adds no independent support. Withdrawing evidence triggers a fresh eligibility check.
+
+Two independent tasks in different workspaces of the same vault can support one personal preference. For example, you might approve putting the outcome first in client updates in both workspaces. The context, action, order, and exceptions must match. Reworking the same draft or continuing a branch does not provide independent support. “Use a green cover for this project’s handbook” stays local even if you repeat it in several workspaces. An automatically promoted preference is withdrawn when fewer than two independent confirmations remain valid.
+
+To change the default order for weekly reports, state the new order and the same conditions explicitly. The organizer can replace the rule when it can verify your wording, the previous version, and which instruction came later. Edit the personal rule directly for an immediate change. Correcting an automatic record withdraws a rule it no longer supports. Renaming the record alone keeps the rule in place.
+
+**Topics and archives** shows a directory and an opening preview. Each line includes a title, a lookup cue, a date, and a topic ID. The archive holds facts and evidence. Topics outside the opening remain searchable. Cold archiving removes the directory entry. You can restore the topic manually or by using its contents again.
 
 Regular and note chats can use personal and conversation memories only. They never inherit the most recent Agent workspace. Sharing a personal entry makes it available to other eligible conversations in this vault. Review the short text before confirming. Plan mode has read-only access. A side chat loads the same memory as its parent chat: personal, this workspace, and the parent chat’s conversation memories. It can query them but cannot write or use deep recall. If the parent chat currently has no memory permission, the side chat loads nothing. Whether a subagent uses memory is decided by the main model when it spawns the subagent; the default is off. Once enabled, the subagent reads the same scope as the spawning task, also read-only.
 
@@ -31,30 +43,24 @@ Each result identifies its source so the model can distinguish your words, an as
 
 Click the counts by a reply or choose an individual request in the delivery view. Tool calls and retries can produce several requests in one task. Pinned text follows history, recalled text goes near the end, and memory tool results are listed separately. When there is no confirmed send, the view shows a preview or an explanation. Changes to permissions, sources, versions, or the recipient can hide old content. The record shows what went into a request. It cannot establish whether the model used it.
 
-Tokens measure input length. A new store allows 1,200 tokens for pins and 800 tokens for up to three recalled entries. Each budget includes headings, references, and formatting. If the whole request is too large, lower-priority recalled entries are removed first, followed by lower-priority pins. Shorten the text, reorder entries, or adjust budgets. Workspaces can override limits or return to vault defaults. Regular chats use vault settings.
+The opening defaults to 200 lines and 25,000 UTF-8 bytes. Reading stops at whichever limit is reached first. Both limits include headings, tags, escapes, and the notice about unread lines. Neither limits storage. Personal rules get about a third of the space. The directory can use the rest. Automatic recall has a separate internal budget of about 800 tokens and up to three entries. A workspace can override the two switches.
+
+When the opening is incomplete and Read is available, the model can continue at the first unread line of `.scribe-ai/memory-v2/resident.sqlite`. Only visible rules and directory entries have logical line numbers. Read returns those lines for the current task. SearchMemory can look up a topic ID in detail mode. Permissions and evidence are checked again before reusing a page.
 
 ## Control what leaves the device
 
 - Fast retrieval runs locally. Text search works without a local embedding model. The selected text travels with the request to the chat model.
 - Side chats and subagents with memory enabled may use a different model than the main chat. Memory is sent to the model each of them actually uses.
-- Automatic extraction, model-assisted consolidation, and deep recall each require permission. Check the model, endpoint, limits, and permission to share excerpts. Extraction and update decisions share one authorization. Consolidation and topic rebuilds share another. Sharing original excerpts with the chat model and with the deep model requires separate choices.
-- Review pending entries, changes, selected history, and background jobs in the memory center. Check the source and scope before accepting a suggestion. A missing permission and an exhausted quota require different actions. See [usage](../reference/usage.md) for costs.
+- Learning, reconciliation, consolidation, and topic updates share one memory organization model. The selected provider can receive eligible user excerpts, verified tool results, and relevant records. Background work has no separate authorization step, request quota, or spending cap. Check the endpoint and pricing before selecting a model. Deep recall, source excerpts, and skill suggestions have separate controls.
+- **Organize & history** shows suggestions and background work. You can also start a manual run. Only one stage runs at a time per database pair. Updates become due after five changes to a topic or ten idle minutes in a scope. A periodic review is due after a day with evidence from five independent tasks, or after seven days for less active scopes. No changes means no model request. Choose older material separately for a manual history batch. See [usage](../reference/usage.md).
 - To turn repeated, verified actions into a proposed new skill, enable **Skill suggestions** separately. Saving requires human review. See [troubleshooting](../reference/troubleshooting.md) for evidence requirements.
 
 ## Turn off memory and manage records
 
 Memory is controlled only by the master switch in settings; the chat input has no per-message off switch. In **Settings → Memory · entire vault**, choose **Disable & revoke**. Confirming stops automatic reads and writes for the vault and revokes permissions. Saved memories and budgets stay in place. Content already sent to a model cannot be recalled.
 
-Unpinning returns an entry to on-demand loading. Disabling retains the entry and stops automatic use. Forgetting removes it from active memory. An undo action appears where available. Review affected versions and links before purging. Purging is permanent. Chats have their own storage and remain intact.
+Disabling keeps the record and stops automatic use. Forgetting removes it from active memory. Check any undo options and affected versions before permanent removal. Deleting a memory leaves the original chat intact.
 
 ## Rebind after moving a vault or changing your local identity
 
-Choose **Preview rebinding** to check the current and target database versions, the number of entries kept and the grants to revoke. Cancel to leave the database unchanged. On confirmation, Scribe upgrades the database if needed and binds it to this vault and local identity. Prior grants and unfinished jobs expire. An interrupted upgrade rolls back. Reopen the library to preview and confirm again. Check which permissions you want to grant after rebinding.
-
-## Import legacy memories
-
-With memory enabled, choose **Preview** under **Organize & history → Import legacy**. Check the source, workspace mapping, pending entries and skipped items. Select the records you need and confirm the import. The original files stay unchanged.
-
-Only memory content is imported. The old master switch, budgets, model permissions and background state do not carry over. To adjust capacity, open **Settings → Memory budgets**. If the service is unavailable, check the selected version and reload status. Keep the data directories intact.
-
-See [data storage and sharing](../reference/data.md).
+Back up all of `.scribe-ai/memory-v2/` with the plugin closed. Keep `resident.sqlite` and `archive.sqlite` together. If Scribe requests rebinding after a move, check that the databases match, review the preview, and confirm. Previous permissions and incomplete jobs expire. A single database cannot restore the pair.

@@ -74,6 +74,8 @@ export interface MemoryV2QuickCache {
 }
 
 export interface MemoryV2QuickPrepareInput {
+	readAvailable?: boolean;
+	queryAvailable?: boolean;
 	instruction: string;
 	steeringTexts?: string[];
 	/** 最近已提交对话的非隐藏文本，仅用于活动对象、状态与关联判断，不落盘。 */
@@ -136,6 +138,7 @@ export interface MemoryV2QuickResult {
 	reason?: string;
 	selection: MemoryV2QuickSelection | null;
 	residentCards: MemoryV2QuickCard[];
+	residentSheet?: import('./resident').ResidentSheet;
 	recallCards: MemoryV2QuickCard[];
 	/** 实际渲染给模型的正文（已转义、无外标签），用于一致性校验与脱敏诊断；不落盘。 */
 	cardsPayload: string;

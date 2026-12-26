@@ -21,7 +21,7 @@ void test('S5-FIX2-C01 第一实例等待派发时第二实例启动恢复：不
 	// 第二实例：同一数据库，独立引擎。
 	const second = makeService(t, h.vault, {
 		conversations: conversationStore(h.vault), authorizeSource: () => ({ allowed: true }),
-		background: { resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000 },
+		background: { resolveReceiver: () => R,  idleDelayMs: 60_000 },
 	});
 	const recovered = await second.backgroundRecover();
 	assert.equal(recovered.recovered, 0, '第二实例把存活执行者的运行中任务重新领取');
@@ -50,14 +50,19 @@ void test('S5-FIX2-C02 执行者租约过期后第二实例恢复：迟到结果
 	const second = makeService(t, h.vault, {
 		conversations: conversationStore(h.vault), authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000, leaseMs: 0,
+			resolveReceiver: () => R,  idleDelayMs: 60_000, leaseMs: 0,
 			send: async (request: import('../../../types').ModelRequest) => { await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 		},
 	});
 	const recovered = await second.backgroundRecover();
-	assert.equal(recovered.recovered, 1, '真正中断的任务未被恢复');
+	assert.equal(recovered.recovered, 0, '活跃的执行者不能被抢占');
+	const raw = await openDb(h.service.dbPath,false);
+	raw.exec('UPDATE executor SET cancelled=1');
+	raw.close();
 	release!();
 	await draining;
+	assert.equal((await h.service.listRecords(h.ctx, {})).length,0);
+	await second.backgroundRecover();
 	await second.backgroundDrain();
 	const records = await h.service.listRecords(h.ctx, {});
 	assert.equal(records.filter(record => record.summary === BELIEF.summary).length, 1, '迟到结果与恢复结果重复写入');
@@ -127,7 +132,7 @@ void test('S5-FIX2-C04 主题请求期间暂停：不得写成有效主题页', 
 	assert.equal(jobs.filter(job => job.kind === 'wiki' && job.status === 'success').length, 0);
 });
 
-void test('S5-FIX2-C05 派发前取消后迟到的实际派发通知：不得标为已派发，额度保持为零', async t => {
+void test('S5-FIX2-C05 派发前取消后迟到的实际派发通知：不得标为已派发，派发记录保持为零', async t => {
 	const h = await harness(t, {
 		send: async request => {
 			await request.beforeSend?.(ADDRESS);

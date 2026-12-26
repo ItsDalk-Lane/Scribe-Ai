@@ -60,7 +60,7 @@ async function harness(t: Parameters<typeof makeService>[0], options: {
 		...(options.verifyWorkspace ? { verifyWorkspace: options.verifyWorkspace } : {}),
 		...(options.now ? { now: options.now } : {}),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			idleDelayMs: 60_000,
 			send: async request => {
 				calls.push(request);
@@ -71,7 +71,7 @@ async function harness(t: Parameters<typeof makeService>[0], options: {
 			},
 		},
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,     });
 	const ctx: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: { mode: 'vault', path: vault } };
 	return { vault, service, ctx, calls };
 }
@@ -149,7 +149,7 @@ void test('S5-FIX1-C02 目录工作区排程保留设备与签名版本；启用
 	const modelJobs = jobs.filter(job => job.kind === 'dream' || job.kind === 'wiki');
 	assert.equal(modelJobs.length >= 2, true);
 	assert.equal(modelJobs.every(job => job.status === 'success'), true, '目录工作区模型任务未成功');
-	assert.equal(h.calls.length >= 2, true);
+	assert.equal(h.calls.length,1,'手工档案只有主题维护需要请求');
 });
 
 void test('S5-FIX1-C03 跨工作区待办隔离：工作区 B 不得列出工作区 A 的待办', async t => {
@@ -157,7 +157,7 @@ void test('S5-FIX1-C03 跨工作区待办隔离：工作区 B 不得列出工作
 	const dirA = await tempDirectory(t);
 	const dirB = await tempDirectory(t);
 	const service = makeService(t, vault, { conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }) });
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,   });
 	const ctxA: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: workspaceObject(dirA) };
 	const ctxB: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: workspaceObject(dirB) };
 	await service.createRecord(ctxA, { summary: '甲区规则一。', subject: '甲', kind: 'cognition', scopeType: 'workspace' });
@@ -297,7 +297,7 @@ void test('S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题
 	const service = makeService(t, vault, {
 		conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			idleDelayMs: 60_000,
 			send: async request => {
 				calls.push(request);
@@ -310,7 +310,7 @@ void test('S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题
 			},
 		},
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,   });
 	const ctxA: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: workspaceObject(dirA) };
 	const ctxB: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: workspaceObject(dirB) };
 	const recordB = await service.createRecord(ctxB, { summary: '乙区周报规则。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-03' });

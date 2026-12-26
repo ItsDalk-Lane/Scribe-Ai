@@ -77,9 +77,11 @@ export async function harness(t: TestContext, options: {
 	consolidate?: boolean;
 	embedder?: MemoryV2QuickEmbedder;
 	idleDelayMs?: number;
+	contextWindow?: number;
 	now?: () => number;
 	leaseMs?: number;
 	ownerContext?: string;
+	deviceBinding?: string;
 	verifyWorkspace?: (workspace: import('../../workspace').Workspace) => Promise<boolean> | boolean;
 	authorizeSource?: (ref: { kind?: string; ordinal?: number; taskId?: string; conversationId?: string }, snapshot: unknown) => { allowed: boolean; reason?: string };
 } = {}): Promise<Fix2Harness> {
@@ -94,6 +96,7 @@ export async function harness(t: TestContext, options: {
 	const service = makeService(t, vault, {
 		conversations: raw,
 		ownerContext: options.ownerContext ?? TEST_OWNER,
+		...(options.deviceBinding ? { deviceBinding: options.deviceBinding } : {}),
 		authorizeSource: (ref: { kind?: string; ordinal?: number }, snapshot: unknown) => {
 			if (options.authorizeSource) return options.authorizeSource(ref, snapshot);
 			if (authorize.blockOrdinal !== undefined && (ref as { ordinal?: number }).ordinal === authorize.blockOrdinal && ref.kind === 'message') {
@@ -104,9 +107,10 @@ export async function harness(t: TestContext, options: {
 		...(options.now ? { now: options.now } : {}),
 		...(options.verifyWorkspace ? { verifyWorkspace: options.verifyWorkspace } : {}),
 		background: {
-			resolveExtractReceiver: () => state.extract,
-			resolveConsolidateReceiver: () => state.consolidate,
-			resolveLimits: () => state.limits,
+			resolveReceiver: () => state.extract,
+			contextWindow: () => options.contextWindow,
+
+
 			idleDelayMs: options.idleDelayMs ?? 60_000,
 			...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
 			send: async (request: ModelRequest) => {
@@ -127,8 +131,8 @@ export async function harness(t: TestContext, options: {
 	});
 	h.service = service;
 	await service.updateLibrarySettings(ownerContext(), {
-		masterEnabled: true, extractEnabled: true, extractAuthorized: true,
-		...(options.consolidate ? { consolidateEnabled: true, consolidateAuthorized: true } : {}),
+		masterEnabled: true,
+
 	});
 	h.ctx = { actor: options.ownerContext ?? TEST_OWNER, entry: 'agent', workspace: { mode: 'vault', path: vault } };
 	h.store = withBackgroundCommitObserver(raw, {
@@ -144,15 +148,15 @@ export async function harness(t: TestContext, options: {
 export async function commitTask(h: Fix2Harness, options: {
 	id?: string; taskId?: string; instruction?: string; status?: 'done' | 'file-changes-done';
 	messages?: Message[]; extractRecipient?: MemoryV2RecipientBinding; extra?: Record<string, unknown>;
-	finishedAt?: number; createdAt?: number; store?: ConversationStore;
+	finishedAt?: number; createdAt?: number; store?: ConversationStore; workspace?: import('../../workspace').Workspace;
 } = {}) {
 	const id = options.id ?? 'conv-fix2';
 	const taskId = options.taskId ?? 'task-fix2';
 	const instruction = options.instruction ?? '以后周报先列风险，再列进展。';
-	const request = { conversationId: id, instruction, refs: [], workspace: { mode: 'vault' as const, path: h.vault }, ...(options.extra ?? {}) };
+	const request = { conversationId: id, instruction, refs: [], workspace: options.workspace ?? { mode: 'vault' as const, path: h.vault }, ...(options.extra ?? {}) };
 	const grant = await captureTaskGrant(h.service, {
 		ownerContext: TEST_OWNER, request, capturedBy: 'submit',
-		recipient: CHAT, workspace: { mode: 'vault', path: h.vault }, taskId,
+		recipient: CHAT, workspace: request.workspace, taskId,
 		...(options.extractRecipient ? { extractRecipient: options.extractRecipient } : {}),
 	});
 	const store = options.store ?? h.store;
@@ -183,14 +187,7 @@ export async function openDb(dbPath: string, readOnly = true): Promise<import('.
 
 export async function quotaCounts(dbPath: string): Promise<{ day: number; month: number }> {
 	const handle = await openDb(dbPath);
-	const rows = handle.prepare("SELECT key, value FROM meta WHERE key LIKE 'bg_calls:%'").all() as { key: string; value: string }[];
+	const count=Number(handle.prepare('SELECT COUNT(*) AS n FROM background_requests WHERE dispatched=1').get()?.n);
 	handle.close();
-	const today = new Date();
-	const pad = (value: number) => (value < 10 ? '0' + value : String(value));
-	const dayKey = `bg_calls:day:${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
-	const monthKey = `bg_calls:month:${today.getFullYear()}-${pad(today.getMonth() + 1)}`;
-	return {
-		day: Number(rows.find(row => row.key === dayKey)?.value ?? 0),
-		month: Number(rows.find(row => row.key === monthKey)?.value ?? 0),
-	};
+	return {day:count,month:count};
 }

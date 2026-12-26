@@ -86,8 +86,6 @@ export interface CaptureTaskGrantInput {
 	parentGrant?: MemoryV2TaskGrant;
 	parentGrantId?: string;
 	narrowGrantIds?: string[];
-	extractAuthorized?: boolean;
-	consolidateAuthorized?: boolean;
 	deepAuthorized?: boolean;
 	deepRecipient?: MemoryV2RecipientInput;
 	extractRecipient?: MemoryV2RecipientInput;
@@ -124,8 +122,6 @@ export async function captureTaskGrant(service: MemoryV2Service, input: CaptureT
 			...(input.parentGrant ? { parentGrant: input.parentGrant } : {}),
 			...(input.parentGrantId ? { parentGrantId: input.parentGrantId } : {}),
 			...(input.narrowGrantIds?.length ? { narrowGrantIds: input.narrowGrantIds } : {}),
-			...(input.extractAuthorized !== undefined ? { extractAuthorized: input.extractAuthorized } : {}),
-			...(input.consolidateAuthorized !== undefined ? { consolidateAuthorized: input.consolidateAuthorized } : {}),
 			...(input.deepAuthorized !== undefined ? { deepAuthorized: input.deepAuthorized } : {}),
 			...(input.deepRecipient ? { deepRecipient: input.deepRecipient } : {}),
 			...(input.extractRecipient ? { extractRecipient: input.extractRecipient } : {}),

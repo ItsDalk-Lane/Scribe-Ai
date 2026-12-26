@@ -8,7 +8,6 @@ import { pendingContexts } from './dispatchView';
 import { memoryWorkspaceRoot } from '../memory/memoryCommon';
 import { MemoryHistoryTab } from '../memory/MemoryHistoryTab';
 import { CenterQueue } from './CenterQueue';
-import { CenterImport } from './CenterImport';
 import { CenterExtraction } from './CenterExtraction';
 import { CenterSuggestions, CenterTopics } from './CenterTopics';
 
@@ -19,14 +18,12 @@ function changeLabel(value:string) {
 		case 'unpin':return t('Unpinned','取消常驻','取消常駐');
 		case 'reorder':return t('Pin order','常驻调序','常駐調序');
 		case 'auto-create':return t('Background extraction','自动提取','自動擷取');
-		case 'import-update':return t('Import update','更新导入','更新匯入');
 		case 'merge':return t('Merge','合并','合併');
 		case 'correct':return t('Correction','更正','更正');
 		case 'supersede':return t('Replacement','取代','取代');
 		case 'disable':return tr('memory-v2-disable');
 		case 'restore':return tr('memory-v2-restore');
 		case 'forget':return tr('memory-v2-forget');
-		case 'import-create':return t('Legacy import','旧版导入','舊版匯入');
 		case 'undo':return t('Undo','撤销','復原');
 		default:return t('Memory change','记忆变更','記憶變更');
 	}
@@ -62,9 +59,7 @@ function PendingWrite({data,preview}:{data:CenterData;preview:MemoryV2WritePrevi
 				{preview.text && <div><strong>{tr('memory-v2-short-label')}</strong><p className="mvc-text">{preview.text}</p></div>}
 			</div>
 			{preview.estimatedTokens!=null && <small>≈ {preview.estimatedTokens} Token</small>}
-			{preview.residentBudgetTokens!=null && preview.residentUsedTokens!=null &&
-				<small>{tr('memory-v2-preview-budget',{used:preview.residentUsedTokens,cap:preview.residentBudgetTokens})}</small>}
-			{preview.wouldExceedBudget && <small>{reasonText('常驻超额')}</small>}
+			{preview.pin && preview.ruleBytes!=null && <small>{t('Personal rule','个人铁律','個人鐵律')} · {preview.ruleBytes} B (UTF-8)</small>}
 			{preview.pin && <Check checked={pin} onChange={setPin} disabled={busy} label={tr('memory-v2-confirm-pin')}/>}
 			{preview.scope==='personal' && <Check checked={share} onChange={setShare} disabled={busy} label={tr('memory-v2-confirm-share')}/>}
 		</>}
@@ -191,7 +186,6 @@ export function CenterHistory({data}:{data:CenterData}) {
 			? [['history-search',t('Chat originals','聊天原话','聊天原文')] as [string,string]] : []),
 		...(!data.readOnly ? [
 			['extract',t('History extraction','历史提炼','歷程提煉')],
-			['import',t('Import legacy','导入旧版','匯入舊版')],
 		] as [string,string][]:[]),
 		['jobs',t('Jobs & usage','任务与用量','任務與用量')],
 		['changes',t('Changes','变更记录','變更記錄')],
@@ -217,7 +211,6 @@ export function CenterHistory({data}:{data:CenterData}) {
 				<Records data={data} records={data.records.filter(r=>r.sourceIds.length && r.status!=='forgotten' && r.status!=='purged')}/>
 			</section>}
 			{page==='extract' && <CenterExtraction data={data}/>}
-			{page==='import' && <CenterImport data={data}/>}
 			{page==='jobs' && <CenterQueue data={data}/>}
 			{page==='changes' && <Changes data={data}/>}
 			{page==='removed' && <section className="mvc-stack">

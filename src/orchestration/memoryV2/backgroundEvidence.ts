@@ -1,7 +1,8 @@
 import type { ConversationSnapshot, Message } from '../../types';
 import type { BackgroundCandidate, BackgroundEvidence } from './backgroundContract';
-import { candidateSupported } from './backgroundContract';
+import { candidateSupported, renderBackgroundUserMessage, serializeBackgroundPayload, backgroundSystemPrompt } from './backgroundContract';
 import { attributedQuote, invocationOf, quotedFact, receiptProof, userProof } from './backgroundGrounding';
+import { personalChannel } from './habits';
 import { reportedEvent, assertions, laterInvalidates, distinctTarget } from './backgroundStatements';
 import { canTransferText, restrictedMemoryText, retentionDenied } from './materialPolicy';
 import type { MemoryV2SourceQuery } from './types';
@@ -31,8 +32,6 @@ export interface EvidenceProjection {
 	usableUserPresent: boolean;
 }
 
-const MAX_EVIDENCE_CHARS = 480;
-const MAX_EVIDENCE_ITEMS = 16;
 
 function dateOf(ms: number | undefined): string | undefined {
 	if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return undefined;
@@ -41,9 +40,6 @@ function dateOf(ms: number | undefined): string | undefined {
 	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function chars(text: string): number {
-	return Array.from(text).length;
-}
 
 /** 单条消息级明确拒绝学习：只识别直接要求不记住本段内容，不误伤含否定条件的业务规则。 */
 export function messageDeniesLearning(text: string): boolean {
@@ -66,6 +62,7 @@ function originalUserMessage(message: Message): boolean {
 function usableUserMessage(message: Message): boolean {
 	if (!originalUserMessage(message) || message.memoryGrant?.allowed === false || message.memoryV2Disabled) return false;
 	if (messageDeniesLearning(message.content)) return false;
+	if (/^(?:你好|您好|早上好|晚上好|谢谢(?:你)?|多谢|辛苦了|hello|hi|thank you|thanks)[\s!！。,.，～~]*$/iu.test(message.content.trim())) return false;
 	const text = message.content.trim();
 	if (restrictedMemoryText(text) || !canTransferText(text)) return false;
 	return true;
@@ -183,6 +180,44 @@ export interface CandidateAdmission {
 	reason: string;
 }
 
+/**
+ * 短小的个人声明只有一个完全可定位的用户原句时，丢弃模型补出的用途、标签和日期。
+ * 无引文、跨包引用、多句、相反方向、缩短例外都不能走这条路径。返回值仍需通过完整上下文准入。
+ */
+export function originalStatement(c: BackgroundCandidate, packet: readonly BackgroundEvidence[]): BackgroundCandidate {
+	if(c.kind!=='belief' || c.refs.length!==1 || !candidateSupported(c,packet)) return c;
+	const item=packet.find(e=>e.id===c.refs[0] && e.kind==='user');
+	const text=item?.text.trim();
+	if(!text || (c.when && !text.includes(c.when) && c.when!==item?.at)) return c;
+	if(!/^[^。！!?？；;\n]{4,80}[。！!]?$/u.test(text)
+		|| text.replace(/[。！!]$/u,'')!==c.quote.replace(/[。！!]$/u,'')
+		|| fabricatedHardFacts([c.subject,c.topic,c.summary].join('。'),[text]) || contradictsQuote(c.summary,text) || orderContradicts(c.summary,text)
+		|| incompleteConditions(c.summary,c.when,text)) return c;
+	// 主题只是检索标签。用户明确给出的规则在全文、对象和条件均可核验时直接采用原对象。
+	if(c.summary===text && c.subject && text.startsWith(c.subject) && (c.subject.endsWith('规则') || c.subject.includes('项目')) && !text.includes(c.topic)) {
+		const grounded={...c,topic:c.subject};
+		if(userProof(grounded,text)==='direct') return grounded;
+	}
+	const channel=personalChannel(text,text);
+	if(!channel || (!quotedFact(c.summary,text) && c.when!==item?.at)) return c;
+	const statement=text.replace(/^(?:以后|今后|从现在起|默认|请)+[，,]?/u,'');
+	const scene=statement.match(/^([^，,。]{2,30}?)时[，,]?(?=先|再|默认|必须|应|请|要|优先|不要|一律|用|把)/u);
+	// 同一句场景在两次请求中可能得到不同标签。只用原文中完整的场景归组。
+	if(!scene && (c.when!==item?.at || userProof(c,text)==='direct')) return c;
+	const subject=scene?.[1] ?? (channel==='identity'
+		? statement.match(/^我是(?:一名|个|一位)?([^，,。]{2,20})/u)?.[1]
+		: statement.match(/^([^，,。]{2,24}?)(?:先|默认|优先|一律|必须|应当|用)/u)?.[1]);
+	if(!subject) return c;
+	const object=subject.replace(/^(?:给|为)客户(?:撰写|写)/u,'');
+	if(!c.summary.includes(subject) && (object.length<2 || !c.summary.includes(object))) return c;
+	if(channel!=='identity' && !quotedFact(c.summary,text)) {
+		const action=statement.slice(subject.length).replace(/^时?[，,]?(默认)?/u,'').split(/[，,]?(?:这样|因为|便于|方便|我很喜欢)/u)[0]!;
+		if(normalized(action).length<3 || !normalized(c.summary).includes(normalized(action))) return c;
+	}
+	const grounded={...c,subject,topic:subject,when:scene?.[1]??'',summary:text,quote:text,limit:'',result:''};
+	return userProof(grounded,text)==='direct'?grounded:c;
+}
+
 /** 候选准入：受限材料、临时要求、伪造引文、相反判断、无关实证与缺证据项一律拒绝或降级待核。 */
 export function admitCandidate(candidate: BackgroundCandidate, evidence: readonly BackgroundEvidence[], map?: ReadonlyMap<string, EvidenceEntry>): CandidateAdmission {
 	if (restrictedMemoryText(candidate.summary) || restrictedMemoryText(candidate.when) || restrictedMemoryText(candidate.limit)) {
@@ -266,7 +301,7 @@ export async function projectEvidence(
 		// 真实用户原话存在（即使随后因超长/预算未发送）；被屏蔽的来源不计为可用。
 		usableUserPresent = true;
 		const text = message.content.trim();
-		if (!userAt || chars(text) > MAX_EVIDENCE_CHARS) { uncovered++; continue; }
+		if (!userAt) { uncovered++; continue; }
 		const id = 'U' + (++userIndex);
 		candidates.push({
 			priority: 1,
@@ -292,7 +327,7 @@ export async function projectEvidence(
 			rememberLocal(at, 'failed',result.content);
 			if (result.skipped || result.truncated || result.incomplete || result.execution?.truncated) { uncovered++; continue; }
 			const text = result.content.trim();
-			if (!receiptAt || chars(text) > MAX_EVIDENCE_CHARS) { uncovered++; continue; }
+			if (!receiptAt) { uncovered++; continue; }
 			// 受限或禁止外发的回执不得作为已验证证据发送。
 			if (restrictedMemoryText(text) || !canTransferText(text)) { uncovered++; continue; }
 			const exit = result.execution?.exitCode;
@@ -310,13 +345,12 @@ export async function projectEvidence(
 			}
 		}
 	}
-	// 预算内优先保留直接验证、真实更正与稳定要求；放不下时登记未覆盖数量，不拆成多次未获批准请求。
+	// 优先保留直接验证、真实更正与稳定要求。只有手动历史批次带有用户确认的范围上限。
 	const chronological = [...local].sort(([a],[b])=>a-b);
 	for (const {entry} of candidates) entry.following=()=>chronological.filter(([ordinal])=>ordinal>entry.ordinal!).map(([,value])=>value);
 	let used = options.systemBytes;
 	candidates.sort((a, b) => a.priority - b.priority || a.entry.ordinal! - b.entry.ordinal!);
 	for (const item of candidates) {
-		if (evidence.length >= MAX_EVIDENCE_ITEMS) { uncovered++; budgetUncovered++; continue; }
 		const bytes = Buffer.byteLength(JSON.stringify(item.entry.evidence), 'utf8') + 2;
 		if (used + bytes > options.maxInputBytes) { uncovered++; budgetUncovered++; continue; }
 		used += bytes;
@@ -337,4 +371,51 @@ export async function projectEvidence(
 		renamed.set(id, { ...original, evidence: next });
 	}
 	return { evidence: renumbered, map: renamed, uncovered, budgetUncovered, usableUserPresent };
+}
+
+/** 同一来源分段时保留原编号，分别派发。本地写入判断仍核对完整来源和后文。 */
+export function extractionPackets(evidence: BackgroundEvidence[], windowSize?: number): BackgroundEvidence[][] {
+	if (!windowSize || !Number.isFinite(windowSize)) return [evidence];
+	// 沿用上下文每词元约两字节的估算，先扣除系统消息和传输包装。
+	const room = windowSize * 2 - Buffer.byteLength(backgroundSystemPrompt('extract')) - 64;
+	const size = (items: BackgroundEvidence[]) => Buffer.byteLength(renderBackgroundUserMessage({evidence: items}));
+	if (size(evidence) <= room) return [evidence];
+	const packets: BackgroundEvidence[][] = [];
+	let current: BackgroundEvidence[] = [];
+	for (const source of evidence) {
+		if (current.length && size([...current,source]) > room) {
+			packets.push(current);
+			current = [];
+		}
+		if (size([source]) <= room) {
+			current.push(source);
+			continue;
+		}
+		const capacity = room - size([{...source,text:''}]);
+		if (capacity < 6) return [];
+		let start = 0, end = 0, boundary = 0, used = 0, carry = 0;
+		for (const char of source.text) {
+			const bytes = Buffer.byteLength(serializeBackgroundPayload(char)) - 2;
+			if (used + bytes > capacity) {
+				// 优先在句末换包。没有句界时保留整个 Unicode 码点。
+				const cut = boundary > start && carry + bytes <= capacity ? boundary : end;
+				const text = source.text.slice(start,cut);
+				if (text.trim()) packets.push([{...source,text}]);
+				used = cut === end ? 0 : carry;
+				start = cut;
+				boundary = start;
+			}
+			end += char.length;
+			used += bytes;
+			carry += bytes;
+			if (/[。！？!?\n]/u.test(char)) {
+				boundary = end;
+				carry = 0;
+			}
+		}
+		const text = source.text.slice(start);
+		if (text.trim()) current.push({...source,text});
+	}
+	if (current.length) packets.push(current);
+	return packets;
 }

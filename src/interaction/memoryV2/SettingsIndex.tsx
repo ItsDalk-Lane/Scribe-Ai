@@ -9,8 +9,7 @@ function jobState(status: BackgroundJobStatus) {
 	const labels: Record<BackgroundJobStatus, string> = {
 		queued: ui('Queued', '排队中', '排隊中'),
 		running: ui('Running', '进行中', '進行中'),
-		'waiting-auth': ui('Awaiting permission', '等待授权', '等候授權'),
-		'waiting-quota': ui('Awaiting quota', '等待额度', '等候額度'),
+		'waiting-model': ui('Waiting for model','等待模型','等待模型'),
 		success: ui('Completed', '已完成', '已完成'),
 		failed: ui('Failed', '失败', '失敗'),
 		cancelled: ui('Cancelled', '已取消', '已取消'),

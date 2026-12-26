@@ -50,7 +50,7 @@ for (const mode of ['off','unproven','withdraw','decline','accept','parse-draft'
 	await pair(h);
 	await h.service.dispose();
 	h.service = makeService(t,h.vault,{conversations:h.raw,authorizeSource:()=>({allowed:true}),background:{
-		resolveConsolidateReceiver:()=>R,skillsEnabled:()=>enabled,idleDelayMs:60000,
+		resolveReceiver:()=>R,skillsEnabled:()=>enabled,idleDelayMs:60000,
 		resolveSkillPort:()=>({
 			list:async()=>[],read:async()=>undefined,destinations:()=>[],validateDestination:async()=>{},
 			reviewAndSave:async request=>{

@@ -47,7 +47,7 @@ void test('S5-FIX2-H02 派发后真实替换同编号原文：旧结论不得落
 	assert.equal((await h.service.listRecords(h.ctx, {})).length, 0, '派发后替换原文，旧结论仍成为有效记录');
 });
 
-void test('S5-FIX2-H03 预览费用按真实证据投影与实际限额估算，不是指令长度加固定常数', async t => {
+void test('S5-FIX2-H03 历史预览按真实证据投影统计输入', async t => {
 	const h = await harness(t, {
 		limits: { maxOutputTokens: 800 },
 		send: async request => { await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [] })); },
@@ -63,11 +63,9 @@ void test('S5-FIX2-H03 预览费用按真实证据投影与实际限额估算，
 	const actualBytes = Buffer.byteLength(request.system ?? '', 'utf8') + Buffer.byteLength(request.messages[0]!.content, 'utf8');
 	assert.equal(preview.estimatedInputBytes >= actualBytes, true,
 		`预览估算 ${preview.estimatedInputBytes} 字节小于实际两段消息 ${actualBytes} 字节`);
-	assert.equal(preview.maxOutputTokens, 800, '输出预算固定 1500，未按实际限额估算');
-	const counts = (preview as unknown as { requestCount?: { extract: number; reconcileMax: number } }).requestCount;
-	assert.ok(counts, '预览缺少按任务数与可能裁决的请求数估算');
-	assert.equal(counts.extract, 1);
-	assert.equal(counts.reconcileMax >= 1, true);
+	assert.equal('maxOutputTokens' in preview,false);
+	assert.deepEqual(preview.requestCount,{extract:1});
+	assert.equal(preview.costEstimate.known,false);
 });
 
 void test('S5-FIX2-H04 历史提炼支持日期筛选输入：范围外任务不进入可用集合', async t => {

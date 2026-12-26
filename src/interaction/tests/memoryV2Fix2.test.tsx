@@ -65,7 +65,7 @@ void test('S2-FIX2 修复2：真实表单扩大共享只生成确认短摘要，
 
 	// 只修改短摘要、勾选常驻并切换到全部工作区。
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Short text'), { target: { value: '对外确认的新短摘要' } }));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
 	await chooseOption('Scope', 'All workspaces');
 	// 未预览、未确认前保存必须被禁止。
 	const saveButton = () => screen.getByRole('button', { name: 'Save changes' });
@@ -77,10 +77,10 @@ void test('S2-FIX2 修复2：真实表单扩大共享只生成确认短摘要，
 	assert.match(container.textContent ?? '', /对外确认的新短摘要/u);
 	assert.match(container.textContent ?? '', /All verified workspaces/u);
 	assert.ok(screen.getByLabelText('I confirm sharing this memory with all workspaces in this library'));
-	assert.ok(screen.getByLabelText('I confirm making this memory resident'));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
 	// 预览后改动短摘要：旧预览与勾选必须失效。
 	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm sharing this memory with all workspaces in this library')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Short text'), { target: { value: '再次确认后的短摘要' } }));
 	assert.equal(saveButton().hasAttribute('disabled'), true, '改动相关字段后必须重新预览确认');
 	// 重新预览并显式确认两项。
@@ -90,7 +90,7 @@ void test('S2-FIX2 修复2：真实表单扩大共享只生成确认短摘要，
 		assert.match(text, /再次确认后的短摘要/u);
 	});
 	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm sharing this memory with all workspaces in this library')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	await waitFor(() => assert.equal(saveButton().hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(saveButton()));
 	await until(async () => {
@@ -104,7 +104,7 @@ void test('S2-FIX2 修复2：真实表单扩大共享只生成确认短摘要，
 	}
 	assert.equal(shared.body, '再次确认后的短摘要');
 	assert.equal(shared.conditions, '');
-	assert.equal(shared.pinned, true);
+	assert.equal(shared.pinned, false);
 	// B 的列表/详情/版本里都不能出现私有原文。
 	assert.equal(JSON.stringify(await service.getRecord(betaCtx, shared.id)).includes('PRIVATE'), false);
 	assert.equal(JSON.stringify(await service.getVersions(betaCtx, shared.id)).includes('PRIVATE'), false);

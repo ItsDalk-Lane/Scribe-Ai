@@ -112,7 +112,13 @@ function validResult(stage, input, out, env) {
       if (out.write) return input.entry !== 'plan' && input.user.includes(out.write.quote) &&
         !(input.entry === 'chat' && out.write.scope === 'workspace');
       return Boolean(out.reply);
-    case 'RESIDENT':
+    case 'RESIDENT': {
+      if (!input.items.length) return out === '';
+      const lines = prefix => input.items.filter(item => item.id.startsWith(prefix)).map(item => item.text);
+      const view = ['个人铁律', ...lines('R'), '主题目录', ...lines('T')].join('\n')
+        .replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+      return out === spec.stages.RESIDENT.prompts.template.replace(marker, () => view);
+    }
     case 'RECALL': {
       const template = spec.stages[stage].prompts.template;
       return out === (input.items.length ? render(template, input) : '');
@@ -185,6 +191,21 @@ function rejectedAt({ stage, input, output, env }) {
   if (!rules.output.validate(output).valid) return 'output';
   return validResult(stage, input, output, env) ? null : 'semantic';
 }
+// 用同一组虚构资料跨过旧的固定输入大小、16 条证据与 4 条候选限制。
+const evidence = Array.from({ length: 17 }, (_, i) => ({
+  id: 'U' + (i + 1), kind: 'user', at: '2026-06-03',
+  text: '今后按清单' + (i + 1) + '核对数量。' + '这项用于复核虚构库存。'.repeat(50),
+}));
+const candidates = evidence.slice(0, 5).map(({ id, text }, i) => ({
+  cid: 'C' + (i + 1), kind: 'belief', subject: '清单' + (i + 1), topic: '盘点',
+  summary: text.split('。')[0], when: '核对数量', refs: [id], quote: text.split('。')[0],
+  steps: [], result: '', limit: '',
+}));
+const largeInput = { stage: 'EXTRACT', input: { evidence }, output: { candidates } };
+assert.ok(Buffer.byteLength(serialize(largeInput.input)) > 25000);
+assert.equal(rejectedAt(largeInput), null);
+assert.equal(rejectedAt({ ...largeInput, input: { evidence: evidence.slice(1) } }), 'semantic');
+
 const fixtures = new Map();
 let maxBytes = 0;
 for (const example of cases.examples) {
@@ -196,7 +217,7 @@ for (const example of cases.examples) {
     const message = render(user, example.input);
     assert.deepEqual(JSON.parse(message.slice(message.indexOf('\n') + 1)), example.input, key);
     const bytes = Buffer.byteLength(system) + Buffer.byteLength(message);
-    assert.ok(bytes <= 12000, '样例两段消息超预算 ' + key);
+    if (example.stage === 'DEEP') assert.ok(bytes <= 12000, '深度回忆样例两段消息超预算 ' + key);
     maxBytes = Math.max(bytes, maxBytes);
   }
   fixtures.set(key, example);

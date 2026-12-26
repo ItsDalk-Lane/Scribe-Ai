@@ -72,9 +72,9 @@ export async function harness3(t: TestContext, options: {
 		...(options.now ? { now: options.now } : {}),
 		...(options.verifyWorkspace ? { verifyWorkspace: options.verifyWorkspace } : {}),
 		background: {
-			resolveExtractReceiver: () => state.extract,
-			resolveConsolidateReceiver: () => state.consolidate,
-			resolveLimits: () => state.limits,
+			resolveReceiver: () => state.extract,
+
+
 			idleDelayMs: options.idleDelayMs ?? 60_000,
 			...(options.leaseMs !== undefined ? { leaseMs: options.leaseMs } : {}),
 			...(options.vectorCachePath ? { vectorCachePath: options.vectorCachePath } : {}),
@@ -96,8 +96,8 @@ export async function harness3(t: TestContext, options: {
 	});
 	h.service = service;
 	await service.updateLibrarySettings(ownerContext(), {
-		masterEnabled: true, extractEnabled: true, extractAuthorized: true,
-		...(options.consolidate ? { consolidateEnabled: true, consolidateAuthorized: true } : {}),
+		masterEnabled: true,
+
 	});
 	h.ctx = { actor: options.ownerContext ?? TEST_OWNER, entry: 'agent', workspace: { mode: 'vault', path: vault } };
 	h.store = withBackgroundCommitObserver(raw, {

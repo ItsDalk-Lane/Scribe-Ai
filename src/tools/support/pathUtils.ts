@@ -103,6 +103,10 @@ export async function resolveToolPath(
 	};
 	let requiresApproval = false;
 	const checkPermission = (target: string) => {
+		// 数据库、日志和向量索引都不是普通资料。请求路径和解析链接后的路径都检查。
+		if (/(?:^|[\\/])\.scribe-ai[\\/]memory-v2(?:[\\/]|$)/iu.test(target)) {
+			throw new Error('Memory storage is not a file tool resource.');
+		}
 		const allowed = operation === 'read' ? ctx.permissions.canRead(target) : ctx.permissions.canWrite(target);
 		if (allowed) return;
 		if ((options?.requestApproval || (options?.approvedRoot && isWithinPath(options.approvedRoot, target)))
