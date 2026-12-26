@@ -6,6 +6,9 @@ import type ScribeAiPlugin from '../../main';
 import type { ScribeSettings } from '../../types';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
 import { testWindow } from '../../ui/tests/domWindow';
+import { EditorView } from '@codemirror/view';
+import type { Extension } from '@codemirror/state';
+import { mockModalHost } from './modalHost';
 import { registerSmoothCaret } from '../smoothCaret';
 
 const document = testWindow.document as unknown as Document;
@@ -79,8 +82,10 @@ function fixture(t: TestContext, smoothCaret = true) {
 	const settings = normalizeSettings({ smoothCaret });
 	const listeners = new Set<() => void>();
 	const cleanups: Array<() => void> = [];
+	const extensions: Extension[] = [];
 	const plugin = {
 		services: { settings },
+		registerEditorExtension: (extension: Extension) => extensions.push(extension),
 		subscribeSettings: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
 		register: (cleanup: () => void) => { cleanups.push(cleanup); },
 	} as unknown as ScribeAiPlugin;
@@ -88,21 +93,29 @@ function fixture(t: TestContext, smoothCaret = true) {
 	const unload = () => { for (const cleanup of cleanups) cleanup(); };
 	t.after(() => { unload(); surface.remove(); });
 	return {
-		plugin, settings, host: surface, unload, listeners,
+		plugin, settings, host: surface, unload, listeners, extensions,
 		notify: () => { for (const listener of [...listeners]) listener(); },
 	};
+}
+
+function editorContent(parent: HTMLElement) {
+	const scroller = parent.createDiv({ cls: 'cm-editor' }).createDiv({ cls: 'cm-scroller' });
+	const content = scroller.createDiv({ cls: 'cm-content', attr: { contenteditable: 'true' } });
+	content.focus();
+	return content;
 }
 
 const frame = () => new Promise<void>(resolve => { testWindow.requestAnimationFrame(() => resolve()); });
 const caret = () => document.querySelector<HTMLElement>('.scribe-caret');
 const shown = () => caret()?.classList.contains('scribe-caret-visible') ?? false;
 const select = (node: Node, from: number, to = from) => {
-	const selection = testWindow.getSelection();
+	const doc = node.ownerDocument!;
+	const selection = doc.getSelection();
 	selection?.removeAllRanges();
-	const range = document.createRange();
+	const range = doc.createRange();
 	range.setStart(node, from);
 	range.setEnd(node, to);
-	selection?.addRange(range as unknown as Parameters<NonNullable<typeof selection>['addRange']>[0]);
+	selection?.addRange(range);
 };
 const signal = (type: string, target: EventTarget = document, bubbles = false) => {
 	target.dispatchEvent(new testWindow.Event(type, { bubbles }) as unknown as Event);
@@ -132,7 +145,7 @@ void test('开关关闭时不装光标，打开后装上，关掉和卸载都拆
 	settings.smoothCaret = true;
 	notify();
 	assert.ok(caret(), '打开后立刻装上覆盖层');
-	assert.equal(document.body.classList.contains('scribe-caret-on'), true);
+	assert.equal(document.querySelector('.scribe-caret-target'), null, '尚未定位时没有输入区交出光标');
 
 	settings.smoothCaret = false;
 	notify();
@@ -154,7 +167,7 @@ void test('开关关闭时不装光标，打开后装上，关掉和卸载都拆
 
 void test('编辑器里的光标按相邻字符边缘定位，并跟随所在行的文字色', async (t) => {
 	const { plugin, host } = fixture(t);
-	const line = host.createDiv({ cls: 'cm-content' }).createDiv({ cls: 'cm-line', text: 'hello world' });
+	const line = editorContent(host).createDiv({ cls: 'cm-line', text: 'hello world' });
 	registerSmoothCaret(plugin);
 	select(line.firstChild!, 3);
 	await signal('selectionchange');
@@ -168,7 +181,7 @@ void test('编辑器里的光标按相邻字符边缘定位，并跟随所在行
 
 void test('空行退回整行，vim 模式与非折叠选区都不画', async (t) => {
 	const { plugin, host } = fixture(t);
-	const content = host.createDiv({ cls: 'cm-content' });
+	const content = editorContent(host);
 	const empty = content.createDiv({ cls: 'cm-line' });
 	registerSmoothCaret(plugin);
 	select(empty, 0);
@@ -180,6 +193,7 @@ void test('空行退回整行，vim 模式与非折叠选区都不画', async (t
 	select(line.firstChild!, 1, 4);
 	await signal('selectionchange');
 	assert.equal(shown(), false, '有选区时不画竖条');
+	assert.equal(content.classList.contains('scribe-caret-target'), false);
 
 	select(line.firstChild!, 2);
 	await signal('selectionchange');
@@ -187,11 +201,12 @@ void test('空行退回整行，vim 模式与非折叠选区都不画', async (t
 	content.classList.add('cm-vimMode');
 	await signal('selectionchange');
 	assert.equal(shown(), false, 'vim 模式由宿主画光标');
+	assert.equal(content.classList.contains('scribe-caret-target'), false);
 });
 
 void test('远距离重新落点不滑行，邻近移动保留滑行', async (t) => {
 	const { plugin, host } = fixture(t);
-	const line = host.createDiv({ cls: 'cm-content' }).createDiv({ cls: 'cm-line', text: 'hello world' });
+	const line = editorContent(host).createDiv({ cls: 'cm-line', text: 'hello world' });
 	registerSmoothCaret(plugin);
 	select(line.firstChild!, 0);
 	await signal('selectionchange');
@@ -204,16 +219,16 @@ void test('远距离重新落点不滑行，邻近移动保留滑行', async (t)
 	assert.equal(el.style.transform, 'translate3d(58px, 100px, 0)');
 	assert.equal(jumped(), false, '移动一个字仍然滑行');
 
-	layout.line = rect(50, 1000, 200, LINE);
+	layout.line = rect(50, 730, 200, LINE);
 	await signal('selectionchange');
-	assert.equal(el.style.transform, 'translate3d(58px, 1000px, 0)');
-	assert.equal(jumped(), true, '纵向跳过 900 像素时直接到位');
+	assert.equal(el.style.transform, 'translate3d(58px, 730px, 0)');
+	assert.equal(jumped(), true, '纵向跳过 630 像素时直接到位');
 	assert.equal(el.classList.contains('scribe-caret-jump'), false, '落位后收回抑制');
 });
 
-void test('量不到位置时只藏一帧，落点保留下来', async (t) => {
+void test('量不到位置时恢复原生光标，重新定位后从原落点滑行', async (t) => {
 	const { plugin, host } = fixture(t);
-	const line = host.createDiv({ cls: 'cm-content' }).createDiv({ cls: 'cm-line', text: 'hello world' });
+	const line = editorContent(host).createDiv({ cls: 'cm-line', text: 'hello world' });
 	registerSmoothCaret(plugin);
 	select(line.firstChild!, 4);
 	await signal('selectionchange');
@@ -224,6 +239,7 @@ void test('量不到位置时只藏一帧，落点保留下来', async (t) => {
 	layout.measurable = false;
 	await signal('selectionchange');
 	assert.equal(shown(), false);
+	assert.equal(document.querySelector('.scribe-caret-target'), null, '量不到位置时保留原生光标');
 	assert.equal(el.style.transform, 'translate3d(82px, 100px, 0)', '藏起来时不移动');
 
 	const jumped = watchJump(t, el);
@@ -232,11 +248,16 @@ void test('量不到位置时只藏一帧，落点保留下来', async (t) => {
 	await signal('selectionchange');
 	assert.equal(shown(), true);
 	assert.equal(jumped(), false, '恢复后仍从原落点滑行，不当成首次定位');
+
+	layout.line = rect(50, testWindow.innerHeight + 1, 200, LINE);
+	await signal('scroll');
+	assert.equal(shown(), false, '坐标落在视口之外时不接管');
+	assert.equal(document.querySelector('.scribe-caret-target'), null);
 });
 
 void test('窗口失焦时藏起光标', async (t) => {
 	const { plugin, host } = fixture(t);
-	const line = host.createDiv({ cls: 'cm-content' }).createDiv({ cls: 'cm-line', text: 'hello world' });
+	const line = editorContent(host).createDiv({ cls: 'cm-line', text: 'hello world' });
 	registerSmoothCaret(plugin);
 	select(line.firstChild!, 2);
 	await signal('selectionchange');
@@ -246,6 +267,84 @@ void test('窗口失焦时藏起光标', async (t) => {
 	t.after(() => { document.hasFocus = focus; });
 	await signal('selectionchange');
 	assert.equal(shown(), false);
+	assert.equal(document.querySelector('.scribe-caret-target'), null);
+});
+
+void test('覆盖层隐藏、颜色全透明或编辑器在浏览器顶层时不隐藏原生光标', async (t) => {
+	const { plugin, host } = fixture(t);
+	const content = editorContent(host);
+	const line = content.createDiv({ cls: 'cm-line', text: '正文' });
+	registerSmoothCaret(plugin);
+	select(line.firstChild!, 1);
+	await signal('selectionchange');
+	const el = caret()!;
+	assert.ok(shown());
+	const hiddenStyles = { display: 'none', visibility: 'hidden', opacity: '0', width: '0px', 'background-color': 'rgba(10, 20, 30, 0)' };
+	for (const [property, value] of Object.entries(hiddenStyles)) {
+		el.style.setProperty(property, value);
+		await signal('selectionchange');
+		assert.equal(content.classList.contains('scribe-caret-target'), false, property);
+		assert.equal(shown(), false);
+		el.style.removeProperty(property);
+		await signal('selectionchange');
+		assert.ok(shown());
+	}
+	const dialog = append(host, 'dialog', { attr: { open: '' } }) as HTMLDialogElement;
+	const inDialog = editorContent(dialog);
+	const other = inDialog.createDiv({ cls: 'cm-line', text: '对话框' });
+	select(other.firstChild!, 1);
+	await signal('selectionchange');
+	assert.equal(shown(), false);
+	assert.equal(document.querySelector('.scribe-caret-target'), null);
+});
+
+void test('嵌套编辑器只接管焦点与选区一致的输入区，其他视图和旧选区不接管', async (t) => {
+	const { plugin, host } = fixture(t);
+	const outer = editorContent(host);
+	const line = outer.createDiv({ cls: 'cm-line', text: '正文' });
+	const widget = outer.createDiv({ cls: 'cm-table-widget', attr: { contenteditable: 'false' } });
+	const cell = editorContent(widget);
+	const inner = cell.createDiv({ cls: 'cm-line', text: '表格' });
+	registerSmoothCaret(plugin);
+	select(line.firstChild!, 1);
+	await signal('selectionchange');
+	assert.equal(shown(), false, '焦点已经在单元格，不能沿用正文的旧选区');
+	select(inner.firstChild!, 1);
+	await signal('selectionchange');
+	assert.ok(cell.classList.contains('scribe-caret-target'));
+	assert.equal(outer.classList.contains('scribe-caret-target'), false);
+
+	cell.setAttribute('aria-readonly', 'true');
+	await signal('selectionchange');
+	assert.equal(shown(), false);
+	assert.equal(cell.classList.contains('scribe-caret-target'), false);
+	outer.focus();
+	select(line.firstChild!, 1);
+	await signal('selectionchange');
+	assert.ok(outer.classList.contains('scribe-caret-target'));
+	const search = append(host, 'input') as HTMLInputElement;
+	search.focus();
+	await signal('keyup', search, true);
+	assert.equal(shown(), false, '搜索框不借用正文的光标');
+	assert.equal(document.querySelector('.scribe-caret-target'), null);
+});
+
+void test('输入法组字期间即使选区和输入有更新也保留原生光标，上屏后重新定位', async (t) => {
+	const { plugin, host } = fixture(t);
+	const content = editorContent(host);
+	const line = content.createDiv({ cls: 'cm-line', text: '白板' });
+	registerSmoothCaret(plugin);
+	select(line.firstChild!, 0);
+	await signal('selectionchange');
+	assert.ok(shown());
+	await signal('compositionstart', content, true);
+	select(line.firstChild!, 2);
+	await signal('input', content, true);
+	assert.equal(shown(), false);
+	assert.equal(content.classList.contains('scribe-caret-target'), false);
+	await signal('compositionend', content, true);
+	assert.equal(caret()?.style.transform, 'translate3d(66px, 100px, 0)');
+	assert.ok(content.classList.contains('scribe-caret-target'));
 });
 
 void test('聊天输入框用镜像量光标，并减去输入框自己的滚动量', async (t) => {
@@ -265,7 +364,13 @@ void test('聊天输入框用镜像量光标，并减去输入框自己的滚动
 	assert.equal(el.style.height, LINE + 'px');
 	assert.equal(el.style.getPropertyValue('--scribe-caret-tone'), '', '输入框沿用样式表给的光标色');
 	assert.equal(shown(), true);
+	assert.equal(document.querySelector('.scribe-caret-target'), field);
 	assert.ok(document.querySelector('.scribe-caret-mirror'), '镜像留在页面上复用');
+
+	layout.measurable = false;
+	await signal('keyup', field, true);
+	assert.equal(field.classList.contains('scribe-caret-target'), false, '镜像量不到时还原光标');
+	layout.measurable = true;
 
 	field.setSelectionRange(4, 8);
 	await signal('select', field);
@@ -275,6 +380,7 @@ void test('聊天输入框用镜像量光标，并减去输入框自己的滚动
 	field.readOnly = true;
 	await signal('select', field);
 	assert.equal(shown(), false, '只读输入框没有光标');
+	assert.equal(field.classList.contains('scribe-caret-target'), false);
 });
 
 void test('批注输入框同样生效，关掉后连镜像一起拆掉', async (t) => {
@@ -292,6 +398,7 @@ void test('批注输入框同样生效，关掉后连镜像一起拆掉', async 
 
 	settings.smoothCaret = false;
 	notify();
+	assert.equal(field.classList.contains('scribe-caret-target'), false);
 	assert.equal(document.querySelector('.scribe-caret-mirror'), null, '关掉后镜像不留在页面上');
 	assert.equal(caret(), null);
 });
@@ -326,7 +433,7 @@ void test('光标层高于弹层与提示：批注输入框就在弹层里，光
 	assert.ok(caretLayer > layer(declared('scribe-layer-tooltip')), '光标要在提示之上');
 });
 
-void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切换和插件卸载时拆干净', async (t) => {
+function secondaryWindow(t: TestContext) {
 	const popout = new Window();
 	t.after(() => popout.happyDOM.close());
 	const popoutDoc = popout.document as unknown as Document;
@@ -343,7 +450,76 @@ void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切
 	popoutEl.createDiv = element.createDiv;
 	popoutEl.createSpan = element.createSpan;
 	popoutEl.toggleClass = element.toggleClass;
+	return { popout, popoutDoc };
+}
 
+void test('白板编辑器移入内嵌页面后使用本页选区和光标，关掉或移出时恢复原生光标', async (t) => {
+	mockModalHost(t);
+	await import('obsidian');
+	const { plugin, settings, notify, host, extensions } = fixture(t);
+	const { popout: child, popoutDoc: doc } = secondaryWindow(t);
+	Object.defineProperty(child, 'frameElement', { value: append(host, 'iframe') });
+	const migrations = new Map<HTMLElement, (win: WindowProxy) => void>();
+	t.mock.method(HTMLElement.prototype, 'onWindowMigrated', function (this: HTMLElement, listener: (win: WindowProxy) => void) {
+		migrations.set(this, listener);
+		return () => migrations.delete(this);
+	});
+	registerSmoothCaret(plugin);
+	// 使用真实 CodeMirror 扩展生命周期。宿主先在主窗口创建，再迁入卡片。
+	const view = new EditorView({ parent: host, doc: '卡片正文', extensions });
+	t.after(() => view.destroy());
+	const move = (into: HTMLElement, editor = view) => {
+		into.appendChild(editor.dom);
+		migrations.get(editor.dom)!(into.ownerDocument.defaultView!);
+	};
+	const nextFrame = () => new Promise<void>(resolve => { child.requestAnimationFrame(() => resolve()); });
+	const style = append(doc.head, 'style');
+	style.textContent = '.cm-content { caret-color: blue; }' + await readFile(process.cwd() + '/styles.css', 'utf8');
+	doc.body.className = document.body.className;
+	const nativeColor = () => doc.defaultView!.getComputedStyle(view.contentDOM).caretColor;
+	const layers = () => doc.querySelectorAll('.scribe-caret').length;
+	assert.equal(layers(), 0);
+	const unmanaged = editorContent(doc.body);
+	assert.equal(doc.defaultView!.getComputedStyle(unmanaged).caretColor, 'blue', '未接入插件的编辑器保留原生光标');
+	move(doc.body);
+	view.contentDOM.focus();
+	select(view.contentDOM.querySelector('.cm-line')!.firstChild!, 2);
+	assert.equal(nativeColor(), 'blue', '第一帧尚未量出位置，宿主复制的 body 样式不能隐藏光标');
+	await nextFrame();
+	assert.equal(layers(), 1);
+	assert.equal(doc.querySelector<HTMLElement>('.scribe-caret-visible')?.style.transform, 'translate3d(66px, 100px, 0)');
+	assert.equal(nativeColor(), 'transparent');
+	assert.equal(shown(), false, '主窗口不画卡片的光标');
+
+	settings.smoothCaret = false;
+	notify();
+	assert.equal(layers(), 0);
+	assert.equal(nativeColor(), 'blue');
+	settings.smoothCaret = true;
+	notify();
+	await nextFrame();
+	assert.equal(nativeColor(), 'transparent');
+	doc.querySelector('.scribe-caret')?.remove();
+	doc.dispatchEvent(new child.Event('selectionchange') as unknown as Event);
+	await nextFrame();
+	assert.equal(nativeColor(), 'blue', '覆盖层被移除后不再接管');
+	move(host);
+	assert.equal(view.contentDOM.classList.contains('scribe-caret-target'), false);
+	move(doc.body);
+	assert.equal(layers(), 1);
+	const second = new EditorView({ parent: host, doc: '单元格', extensions });
+	move(doc.body, second);
+	assert.equal(layers(), 1, '同一页面里的多个编辑器共用一层');
+	view.destroy();
+	assert.equal(layers(), 1, '仍有编辑器时不提前拆掉覆盖层');
+	second.destroy();
+	assert.equal(migrations.size, 0);
+	assert.equal(layers(), 0);
+	assert.ok(caret());
+});
+
+void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切换和插件卸载时拆干净', async (t) => {
+	const { popout, popoutDoc } = secondaryWindow(t);
 	const settings = normalizeSettings({ smoothCaret: true });
 	const settingsListeners = new Set<() => void>();
 	const cleanups: Array<() => void> = [];
@@ -367,6 +543,7 @@ void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切
 			},
 		},
 		services: { settings },
+		registerEditorExtension: () => {},
 		subscribeSettings: (listener: () => void) => { settingsListeners.add(listener); return () => { settingsListeners.delete(listener); }; },
 		register: (cleanup: () => void) => { cleanups.push(cleanup); },
 		registerEvent: (ref: { name: string; cb: (...args: unknown[]) => void }) => {
@@ -382,23 +559,19 @@ void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切
 
 	// 新打开的独立窗口自动挂载平滑光标，并在编辑器和批注输入框里分别生效。
 	const popoutSurface = popoutDoc.body.createDiv({ cls: 'scribe-ui' });
-	const popoutLine = popoutSurface.createDiv({ cls: 'cm-content' }).createDiv({ cls: 'cm-line', text: 'hello world' });
+	const popoutLine = editorContent(popoutSurface).createDiv({ cls: 'cm-line', text: 'hello world' });
 	emit('window-open', {}, popout);
-	assert.equal(popoutDoc.body.classList.contains('scribe-caret-on'), true);
+	assert.equal(popoutDoc.querySelector('.scribe-caret-target'), null);
 	const popoutCaret = () => popoutDoc.querySelector<HTMLElement>('.scribe-caret');
 	assert.ok(popoutCaret(), '独立窗口装上独立的光标覆盖层');
 
 	const popoutFrame = () => new Promise<void>(resolve => { popout.requestAnimationFrame(() => resolve()); });
-	const popoutSelection = popout.getSelection();
-	popoutSelection?.removeAllRanges();
-	const range = popoutDoc.createRange();
-	range.setStart(popoutLine.firstChild!, 3);
-	range.setEnd(popoutLine.firstChild!, 3);
-	popoutSelection?.addRange(range as unknown as Parameters<NonNullable<typeof popoutSelection>['addRange']>[0]);
+	select(popoutLine.firstChild!, 3);
 	popoutDoc.dispatchEvent(new popout.Event('selectionchange') as unknown as Event);
 	await popoutFrame();
 	assert.equal(popoutCaret()?.style.transform, 'translate3d(74px, 100px, 0)');
 	assert.equal(popoutCaret()?.classList.contains('scribe-caret-visible'), true);
+	assert.ok(popoutLine.parentElement?.classList.contains('scribe-caret-target'));
 
 	// 独立窗口内的批注输入框同样用独立窗口镜像测量光标。
 	const popover = popoutSurface.createDiv({ cls: 'scribe-ui-popover scribe-annotation-composer' });
@@ -411,14 +584,16 @@ void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切
 	await popoutFrame();
 	assert.equal(popoutCaret()?.style.transform, 'translate3d(224px, 300px, 0)');
 	assert.ok(popoutDoc.querySelector('.scribe-caret-mirror'));
+	assert.equal(popoutLine.parentElement?.classList.contains('scribe-caret-target'), false);
+	assert.ok(field.classList.contains('scribe-caret-target'));
 
-	// 关闭平滑光标时，主窗口与独立窗口同步拆除覆盖层、镜像和 body 抑制类。
+	// 关闭平滑光标时，主窗口与独立窗口同步拆除覆盖层、镜像和输入区标记。
 	settings.smoothCaret = false;
 	notify();
 	assert.equal(caret(), null);
 	assert.equal(popoutCaret(), null);
 	assert.equal(popoutDoc.querySelector('.scribe-caret-mirror'), null);
-	assert.equal(popoutDoc.body.classList.contains('scribe-caret-on'), false);
+	assert.equal(popoutDoc.querySelector('.scribe-caret-target'), null);
 
 	// 重新打开并模拟独立窗口关闭：只拆独立窗口，不影响主窗口。
 	settings.smoothCaret = true;
@@ -426,7 +601,7 @@ void test('独立窗口同样启用平滑光标，并在窗口关闭、开关切
 	assert.ok(popoutCaret());
 	emit('window-close', {}, popout);
 	assert.equal(popoutCaret(), null);
-	assert.equal(popoutDoc.body.classList.contains('scribe-caret-on'), false);
+	assert.equal(popoutDoc.querySelector('.scribe-caret-target'), null);
 	assert.ok(caret(), '主窗口平滑光标保持有效');
 
 	// 启动时已恢复在布局里的独立窗口，在 onLayoutReady 后也能自动挂上。

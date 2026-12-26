@@ -1,10 +1,11 @@
+import { ViewPlugin } from '@codemirror/view';
 import type ScribeAiPlugin from '../main';
 
 /** 两次定位超过这个距离视为重新落点：直接到位，不滑行。 */
 const JUMP_DISTANCE = 600;
 
-/** 聊天与批注输入框是原生 textarea，选区 API 取不到框内光标，只能靠镜像量。与样式表里的抑制规则同一批表面。 */
-const CARET_FIELDS = '.scribe-composer-skill-field > .scribe-ui-textarea, .scribe-annotation-composer .scribe-annotation-input';
+/** 聊天与批注输入框是原生 textarea，选区 API 取不到框内光标，只能靠镜像量。 */
+const CARET_FIELDS = '.scribe-composer-skill-field > textarea.scribe-ui-textarea, .scribe-annotation-composer textarea.scribe-annotation-input';
 
 /** 镜像要复刻的实测值：少一项换行位置就和输入框不一致。 */
 const MIRRORED = ['boxSizing', 'width', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft',
@@ -38,15 +39,17 @@ function adjacentRect(doc: Document, range: Range): CaretGeometry | undefined {
 	return;
 }
 
-function editorCaret(win: Window): CaretGeometry | undefined {
+function editorCaret(win: Window, active: Element): CaretGeometry | undefined {
+	if (!active.matches('.cm-content[contenteditable="true"]') || active.getAttribute('aria-readonly') === 'true') return;
 	const selection = win.getSelection();
-	if (!selection?.rangeCount || !selection.isCollapsed) return;
+	if (selection?.rangeCount !== 1 || !selection.isCollapsed) return;
 	const range = selection.getRangeAt(0);
 	const node = range.startContainer;
 	const element = node.nodeType === 1 ? node as Element : node.parentElement;
 	const line = element?.closest('.cm-line');
-	// vim 模式由宿主自己画光标，再画一个会重叠。
-	if (!line || !element?.closest('.cm-content') || line.closest('.cm-vimMode')) return;
+	// 表格等嵌套编辑器各自持有焦点。旧选区、不可编辑的组件和 Vim 光标都交还宿主。
+	if (!line || line.closest('.cm-content') !== active || element?.closest('[contenteditable]') !== active
+		|| line.closest('.cm-vimMode')) return;
 	const style = win.getComputedStyle(line);
 	const color = style.color;
 	const text = adjacentRect(win.document, range);
@@ -86,48 +89,75 @@ function fieldCaret(win: Window, field: HTMLTextAreaElement, mirror: HTMLElement
 	};
 }
 
+/** 主题可能隐藏覆盖层，或让它继承完全透明的行文字色。检查实际样式再交接光标。 */
+function canPaint(win: Window, el: HTMLElement): boolean {
+	if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+	const { width, height, backgroundColor } = win.getComputedStyle(el);
+	if (width === '0px' || height === '0px') return false;
+	// 浏览器将完全透明的颜色序列化成 rgba(..., 0) 或现代颜色格式的 ... / 0)。
+	return backgroundColor !== 'transparent' && !/^rgba\(.+,\s*0\)$|\/\s*0\)$/u.test(backgroundColor);
+}
+
 /** 在指定窗口装上光标覆盖层，返回拆干净的入口。 */
 function installCaret(win: Window): () => void {
 	const doc = win.document;
 	const body = doc.body;
 	const el = body.createDiv({ cls: 'scribe-caret', attr: { 'aria-hidden': 'true' } });
-	body.toggleClass('scribe-caret-on', true);
+	let target: Element | undefined;
+	let composing = false;
 	let mirror: HTMLElement | undefined;
 	let frame: number | undefined;
 	let last: { x: number; y: number } | undefined;
 	let stopped = false;
 
-	const hide = () => el.toggleClass('scribe-caret-visible', false);
-	const geometry = (): CaretGeometry | undefined => {
-		const active = doc.activeElement;
-		if (!active?.matches(CARET_FIELDS)) return editorCaret(win);
+	const hide = () => {
+		target?.classList.remove('scribe-caret-target');
+		target = undefined;
+		el.toggleClass('scribe-caret-visible', false);
+	};
+	const geometry = (active: Element): CaretGeometry | undefined => {
+		if (!active.matches(CARET_FIELDS)) return editorCaret(win, active);
 		mirror ??= body.createDiv({ cls: 'scribe-caret-mirror', attr: { 'aria-hidden': 'true' } });
 		return fieldCaret(win, active as HTMLTextAreaElement, mirror);
 	};
 
 	const update = () => {
-		if (!doc.hasFocus()) { hide(); return; }
-		const found = geometry();
-		// 重绘的瞬间可能量不到：只藏一帧，保留落点，下次出现仍能滑行。
-		if (!found) { hide(); return; }
+		const active = doc.activeElement;
+		if (!active || composing || doc.hidden || !doc.hasFocus() || !el.isConnected) { hide(); return; }
+		// 浏览器顶层的对话框、弹窗和全屏元素会盖住挂在 body 的光标。
+		if (active.closest('dialog[open], [popover]') || (doc.fullscreenElement && !doc.fullscreenElement.contains(el))) {
+			hide();
+			return;
+		}
+		const found = geometry(active);
+		// 重绘或滚动时，无法在本页绘制就立即恢复原生光标，保留上次落点。
+		if (!found || !Number.isFinite(found.height) || found.height <= 0) { hide(); return; }
 		const x = Math.round(found.left);
 		const y = Math.round(found.top);
+		if (!(x >= 0 && x < win.innerWidth && y < win.innerHeight && y + found.height > 0)) { hide(); return; }
+		if (target && target !== active) hide();
 		const jump = !last || Math.abs(x - last.x) > JUMP_DISTANCE || Math.abs(y - last.y) > JUMP_DISTANCE;
 		el.style.height = `${Math.max(1, found.height)}px`;
 		if (found.color) el.style.setProperty('--scribe-caret-tone', found.color);
 		else el.style.removeProperty('--scribe-caret-tone');
+		el.toggleClass('scribe-caret-visible', true);
+		if (!canPaint(win, el)) { hide(); return; }
 		el.toggleClass('scribe-caret-jump', jump);
 		el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
 		// 落位后才收回抑制，下一次移动重新滑行。
 		if (jump) { void el.offsetWidth; el.toggleClass('scribe-caret-jump', false); }
 		last = { x, y };
-		el.toggleClass('scribe-caret-visible', true);
+		target = active;
+		target.classList.toggle('scribe-caret-target', true);
 	};
 
 	const schedule = () => {
 		if (stopped || frame !== undefined) return;
 		frame = win.requestAnimationFrame(() => { frame = undefined; update(); });
 	};
+	const startComposition = () => { composing = true; hide(); };
+	const endComposition = () => { composing = false; schedule(); };
+	const blur = () => { composing = false; last = undefined; hide(); };
 
 	doc.addEventListener('selectionchange', schedule);
 	doc.addEventListener('input', schedule, true);
@@ -135,14 +165,15 @@ function installCaret(win: Window): () => void {
 	doc.addEventListener('select', schedule, true);
 	doc.addEventListener('keyup', schedule, true);
 	doc.addEventListener('focusin', schedule);
-	doc.addEventListener('focusout', hide);
+	doc.addEventListener('focusout', blur);
 	// 输入法上屏后重新量一次，中间不接管光标。
-	doc.addEventListener('compositionend', schedule, true);
+	doc.addEventListener('compositionstart', startComposition, true);
+	doc.addEventListener('compositionend', endComposition, true);
 	doc.addEventListener('visibilitychange', schedule);
 	win.addEventListener('resize', schedule);
 	win.addEventListener('scroll', schedule, true);
 	win.addEventListener('focus', schedule);
-	win.addEventListener('blur', hide);
+	win.addEventListener('blur', blur);
 	schedule();
 
 	return () => {
@@ -154,83 +185,90 @@ function installCaret(win: Window): () => void {
 		doc.removeEventListener('select', schedule, true);
 		doc.removeEventListener('keyup', schedule, true);
 		doc.removeEventListener('focusin', schedule);
-		doc.removeEventListener('focusout', hide);
-		doc.removeEventListener('compositionend', schedule, true);
+		doc.removeEventListener('focusout', blur);
+		doc.removeEventListener('compositionstart', startComposition, true);
+		doc.removeEventListener('compositionend', endComposition, true);
 		doc.removeEventListener('visibilitychange', schedule);
 		win.removeEventListener('resize', schedule);
 		win.removeEventListener('scroll', schedule, true);
 		win.removeEventListener('focus', schedule);
-		win.removeEventListener('blur', hide);
-		body.toggleClass('scribe-caret-on', false);
+		win.removeEventListener('blur', blur);
+		hide();
 		mirror?.remove();
 		el.remove();
 	};
 }
 
-/** 平滑光标：移动时滑行，停下后呼吸。主窗口与独立窗口同步生效，开关随设置即时切换，卸载时拆掉监听与元素。 */
+/** 每个文档有独立的焦点、选区和坐标系。同页编辑器共享一层光标，最后一个嵌入编辑器离开时拆除。 */
 export function registerSmoothCaret(plugin: ScribeAiPlugin): void {
 	const workspace = plugin.app?.workspace;
 	const windows = new Set<Window>([window]);
-	const mounted = new Map<Window, () => void>();
+	const embedded = new Set<HTMLElement>();
+	const mounted = new Map<Document, () => void>();
 	let unloaded = false;
 
+	const sync = () => {
+		const documents = new Set<Document>();
+		if (!unloaded && plugin.services.settings.smoothCaret) {
+			for (const win of windows) if (!win.closed) documents.add(win.document);
+			for (const dom of embedded) documents.add(dom.ownerDocument);
+		}
+		for (const [doc, dispose] of mounted) {
+			if (documents.has(doc)) continue;
+			dispose();
+			mounted.delete(doc);
+		}
+		for (const doc of documents) {
+			const win = doc.defaultView;
+			if (win && !win.closed && doc.body && !mounted.has(doc)) mounted.set(doc, installCaret(win));
+		}
+	};
+
 	const collectWindows = () => {
-		windows.add(window);
+		if (unloaded) return;
 		workspace?.iterateAllLeaves?.((leaf) => {
 			const win = leaf.view?.containerEl?.ownerDocument?.defaultView;
 			if (win && !win.closed) windows.add(win);
 		});
+		sync();
 	};
 
-	const attach = (win: Window) => {
-		if (unloaded || !plugin.services.settings.smoothCaret || mounted.has(win) || win.closed || !win.document?.body) return;
-		mounted.set(win, installCaret(win));
-	};
-
-	const detach = (win: Window) => {
-		const dispose = mounted.get(win);
-		if (!dispose) return;
-		mounted.delete(win);
-		dispose();
-	};
-
-	const detachAll = () => {
-		for (const dispose of mounted.values()) dispose();
-		mounted.clear();
-	};
-
-	const sync = () => {
-		if (unloaded) return;
-		collectWindows();
-		if (plugin.services.settings.smoothCaret) {
-			for (const win of windows) attach(win);
-		} else {
-			detachAll();
-			// 宿主可能已把主窗口 body 上的类同步到独立窗口，关闭时一并清掉。
-			for (const win of windows) {
-				if (!win.closed) win.document?.body?.toggleClass?.('scribe-caret-on', false);
-			}
-		}
-	};
+	// 白板先创建编辑器，再把它移进内嵌页面。跟随宿主编辑器迁移，无需扫描或访问其他 iframe。
+	plugin.registerEditorExtension(ViewPlugin.define(({ dom }) => {
+		const bind = () => {
+			if (unloaded) return;
+			if (dom.ownerDocument.defaultView?.frameElement) embedded.add(dom);
+			else if (!embedded.delete(dom)) return;
+			sync();
+		};
+		const off = dom.onWindowMigrated(bind);
+		bind();
+		return {
+			destroy() {
+				off();
+				if (embedded.delete(dom)) sync();
+			},
+		};
+	}));
 
 	if (workspace?.on) {
 		plugin.registerEvent(workspace.on('window-open', (_, win) => {
 			if (unloaded || win.closed) return;
 			windows.add(win);
-			if (plugin.services.settings.smoothCaret) attach(win);
-			else win.document?.body?.toggleClass?.('scribe-caret-on', false);
+			sync();
 		}));
 		plugin.registerEvent(workspace.on('window-close', (_, win) => {
-			detach(win);
 			windows.delete(win);
+			sync();
 		}));
 	}
-	workspace?.onLayoutReady?.(() => { if (!unloaded) sync(); });
-	plugin.register(plugin.subscribeSettings(sync));
+	workspace?.onLayoutReady?.(collectWindows);
+	plugin.register(plugin.subscribeSettings(collectWindows));
 	plugin.register(() => {
 		unloaded = true;
-		detachAll();
+		embedded.clear();
 		windows.clear();
+		sync();
 	});
-	sync();
+	collectWindows();
 }
