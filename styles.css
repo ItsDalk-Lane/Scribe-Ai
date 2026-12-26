@@ -13650,14 +13650,8 @@ button.scribe-annotation-icon:focus-visible {
 }
 
 /* ---------- 平滑光标：移动时滑行，停下后呼吸 ---------- */
-/* 宿主的 .markdown-source-view.mod-cm6 .cm-content 是三个类，这里四个类压住它，不用 !important。 */
-body.scribe-caret-on .cm-editor .cm-scroller .cm-content {
-	caret-color: transparent;
-}
-
-/* 聊天与批注输入框各自的 caret-color 规则带四个类，这里五个类压住它们。选择器与 smoothCaret.ts 的 CARET_FIELDS 对应。 */
-body.scribe-caret-on .scribe-ui .scribe-composer-skill-field > .scribe-ui-textarea.scribe-input,
-body.scribe-caret-on .scribe-ui .scribe-ui-popover.scribe-annotation-composer .scribe-annotation-input {
+/* 宿主会把 body 类复制到白板等内嵌页面。仅当本页有可见的替代光标时，才隐藏已定位且仍有焦点的输入区光标。 */
+body:has(> .scribe-caret.scribe-caret-visible) .scribe-caret-target:focus {
 	caret-color: transparent;
 }
 
