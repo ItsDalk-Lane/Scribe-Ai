@@ -1,10 +1,11 @@
 import type { BackgroundCandidate, BackgroundCard, BackgroundEvidence, DreamProposal } from './backgroundContract';
 import { assertions, compact, nonAffirmative } from './backgroundStatements';
 import { canonical, receiptBasis } from './backgroundReceiptProof';
+import { feedbackMeaning } from './feedbackMeaning';
 export { invocationOf, receiptProof } from './backgroundReceiptProof';
 
 const persistent = /(?:很好|很棒|对了|没错|非常好|做得对|容易抓重点|更清楚|更容易|便于|方便|这样更|应该改为|我是|我的(?:母语|工作语言|职业)是|永远|以后|今后|往后|从现在起|一律|默认|长期|每次|始终|一直|通常|平时|习惯|偏好|喜欢|固定|约定|决定|规则|规范|改为|改用|更正|纠正|每[天周月季年])/u;
-const temporary = /(?:(?:^|[\s。，、：,;；:或在自到至从仅为供按限于])(?:今|明)[天晚早日]|本[次周月轮期版回届]|[这那此](?:一|两|几)?(?:次|份|版|回|个(?!项目)|轮|篇|周|期|张|封|场|天)|临时|暂时|仅供|限于本|只在本|就这|先试)/u;
+const temporary = /(?:(?:^|[\s。，、：,;；:或在自到至从仅为供按限于])(?:今|明)[天晚早日]|本[次周月轮期版回届]|[这那此](?:一|两|几)?(?:次|份|版|回|个(?!项目)|轮|篇|周|期|张|封|场|天)|临时|暂时|仅供(?![\p{L}\d]{0,12}(?:团队|项目|专案)使用)|限于本|只在本|就这|先试)/u;
 const uncertain = /[?？]|(?:是否|能否|要不要|合不合适|不确定|假[如设]|比如说|打个比方|试想|或许|也许|不妨|有没有可能|请问|怎么样|如何看)/u;
 const attributed = /(?:原文|示例|转[述发]|摘[引录]|引文|引用|来信|节选|范例|[他她]说|[^\s，。！？]{1,10}(?:称|提到|写道|说过|说[：:]|让我|要求我|给我的要求|的意见是|的要求是))/u;
 const transform = /(?:翻[译成为]|译[成为]|转写|改写|润色|解释|转述|复述|概括|分析这[句段]|写.{0,4}回复)/u;
@@ -19,7 +20,10 @@ export function attributedQuote(text:string, quote:string):boolean {
 	if (/(?:这|那|上述|以上|前文|前面|刚才|上面|上一?句|前一?句|我说的|我写的|刚说的).{0,14}(?:是|为|来自|转述|引用|当作|作为).{0,14}(?:.{1,10}(?:说的|所言|提出的|的要求|的原话)|原话|原文|例句|例子|示例|样例|范例|举例|假设|虚构|转述|引文|摘录|别人的话|他人的话|他人|别人|同事|客户|对方|他[的说]|她[的说])|(?:这|那|前文|以上|上述|上一?句|刚才).{0,10}(?:并非|不是|不代表|不算).{0,8}(?:我|本人|事实|真实)|(?:只是|仅是|仅为|仅作)(?:一?个)?(?:例句|示例|例子|假设|举例)|(?:说错|写错|收回前言|撤回上句)/u.test(tail)) return true;
 	const statement = text.slice(Math.max(before.lastIndexOf('\n'),before.lastIndexOf('。'))+1,start+quote.length);
 	if (/^\s*(?:>|```)/mu.test(statement) || /[“‘「『《"']/u.test(statement)) return true;
-	if (attributed.test(before + quote) || transform.test(text)) return true;
+	// 整句在说明“先讲定义，再给示例”时，示例是动作对象。引用标题、附言或截取的半句仍走常规归属检查。
+	const feedback = text===quote && /示例|解释技术/u.test(quote) && feedbackMeaning(quote);
+	const statementText = feedback ? quote.replace(/示例/gu,'例子').replace(/解释技术/gu,'讲解技术') : quote;
+	if (attributed.test(before + statementText) || transform.test(feedback ? statementText : text)) return true;
 	// 不接受把任意材料标题、发言人和冒号后的正文当作本人的要求。
 	const header = before.match(/([^。！？\n：:]+)[:：]\s*[^。！？\n]*$/u)?.[1];
 	return Boolean(header && !/^(?:请)?(?:我(?:的)?|记住|记下|要求|偏好|规则|决定|以后|今后)/u.test(header.trim()));

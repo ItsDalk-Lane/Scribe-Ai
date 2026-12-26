@@ -33,8 +33,12 @@ export async function libraryView(rt:MemoryV2Internal,ctx:MemoryV2Context) {
 			summary:page?.summary?.map(s=>s.text)??[],states:JSON.parse(rowString(row,'states')||'[]') as {kind:string;text:string}[],
 			members:members.map(m=>allowed.get(String(m.record_id))!)}];
 	});
+	// 同一场景可能另有一条顺序相反的反馈，只有实际参与晋升的候选才从观察列表移除。
 	const candidates=db.prepare(`SELECT h.* FROM habits h LEFT JOIN resident.rules r ON r.rule_key=h.rule_key
-		WHERE r.id IS NULL AND h.channel='observed' AND h.supports>0`).all().flatMap(row=>{
+		WHERE h.channel='observed' AND h.supports>0 AND (r.id IS NULL OR
+			(r.channel='observed' AND r.deleted=0 AND r.locked=0 AND NOT EXISTS (
+				SELECT 1 FROM habit_proofs p JOIN json_each(r.evidence) e ON e.value=p.source_id WHERE p.record_id=h.record_id
+			)))`).all().flatMap(row=>{
 		const record=allowed.get(String(row.record_id));
 		return record?[{id:record.id,summary:record.summary,supports:Number(row.supports),demoted:row.demoted!=null}]:[];
 	});

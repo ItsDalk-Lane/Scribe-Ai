@@ -1,7 +1,7 @@
 import { completeMaintenance, maintenancePlan, topicStates } from './maintenance';
 import { refreshDirectory, repairTopics } from './topics';
 import { publish } from './pair';
-import { branchGroup, demoteRules, noteHabit, personalChannel, reconcileObservations } from './habits';
+import { branchGroup, demoteRules, noteHabit, personalChannel, reconcileObservations, scopedFeedback } from './habits';
 import { organizerKey } from './recipientConsent';
 import { takeExecutor } from './executor';
 import { randomUUID } from 'node:crypto';
@@ -802,7 +802,12 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const exact = related.find(row => sameFact(row,candidate));
 		const userRefs=sourceIds.filter((_,i)=>map.get(refs[i]!)?.evidence.kind==='user' && map.get(refs[i]!)!.evidence.text.includes(candidate.quote));
 		const userText=evidence.find(e=>e.kind==='user' && refs.includes(e.id) && e.text.includes(candidate.quote))?.text ?? '';
-		const remember=(tx:Db,id:string)=>noteHabit(tx,id,candidate,userRefs,userText,rt.now(),claim.feedbackGroup);
+		// 范围可能写在同一任务的另一条消息里。提取器只引用肯定句也不能消除这个限定。
+		const scoped = candidate.kind==='belief' && evidence.some(e=>e.kind==='user' && scopedFeedback(e.text));
+		const remember=(tx:Db,id:string)=>{
+			if(scoped && !/(?:全局|跨任务|所有任务|任何任务|每个任务)/u.test(candidate.quote)) return;
+			noteHabit(tx,id,candidate,userRefs,userText,rt.now(),claim.feedbackGroup);
+		};
 		// 同一任务里用户已确认的同文结论也不应再生成一份待核实副本。
 		if (exact && (exact.manual_locked || exact.explicit_write || exact.status!=='active')) return {applied:false,action:'ignore'};
 		if (db && exact && !reviewOnly) {

@@ -3,6 +3,7 @@ import type { BackgroundCandidate, BackgroundEvidence } from './backgroundContra
 import { candidateSupported, renderBackgroundUserMessage, serializeBackgroundPayload, backgroundSystemPrompt } from './backgroundContract';
 import { attributedQuote, invocationOf, quotedFact, receiptProof, userProof } from './backgroundGrounding';
 import { personalChannel } from './habits';
+import { feedbackMeaning } from './feedbackMeaning';
 import { reportedEvent, assertions, laterInvalidates, distinctTarget } from './backgroundStatements';
 import { canTransferText, restrictedMemoryText, retentionDenied } from './materialPolicy';
 import type { MemoryV2SourceQuery } from './types';
@@ -199,6 +200,15 @@ export function originalStatement(c: BackgroundCandidate, packet: readonly Backg
 		if(userProof(grounded,text)==='direct') return grounded;
 	}
 	const channel=personalChannel(text,text);
+	// 模型有时会把主题名改写成非原文。只有整句已逐字核实且对象可定位时才重建标签。
+	if(c.summary===text && c.quote===text && userProof(c,text)==='review') {
+		const scoped=text.match(/^(仅供[\p{L}\d]{0,12}(?:团队|项目|专案)使用|[\p{L}\d]{1,12}(?:团队|项目|专案))的/u)?.[1];
+		const label=scoped ?? (channel==='observed' ? feedbackMeaning(text)?.subject : undefined);
+		if(label && text.includes(label)) {
+			const grounded={...c,subject:label,topic:label};
+			if(userProof(grounded,text)==='direct') return grounded;
+		}
+	}
 	if(!channel || (!quotedFact(c.summary,text) && c.when!==item?.at)) return c;
 	const statement=text.replace(/^(?:以后|今后|从现在起|默认|请)+[，,]?/u,'');
 	const scene=statement.match(/^([^，,。]{2,30}?)时[，,]?(?=先|再|默认|必须|应|请|要|优先|不要|一律|用|把)/u);

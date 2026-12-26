@@ -7,6 +7,8 @@ import { sha256 } from './scope';
 import { topicKey,day } from './topics';
 import { isEffectiveRecord } from './rules';
 import type { BackgroundCandidate } from './backgroundContract';
+import { feedbackMeaning } from './feedbackMeaning';
+import { instructionFingerprintOf } from './sources';
 
 const local=/(?:本次|这次|本轮|今天|这篇|这份|当前|此项目|项目内|项目组|团队|仅限|仅对|本项目|项目要求|项目规定|这个客户|该客户|这家客户|客户要求|这位客户|这项任务|this (?:project|time|client)|for today)/iu;
 const generic=/(?:回答|回复|内容|信息)(?:一定|务必|请|必须|应该|要|应当|更)*(?:准确|正确|有用|清晰|高质量|专业|可靠)[。！.!]?$/u;
@@ -14,15 +16,21 @@ const direct=/(?:以后|今后|默认|永远|始终|一律|每次|从现在起|a
 const identity=/(?:我是(?:一名|个|一位)?[^，。]{0,24}(?:工程师|开发者|程序员|设计师|教师|学生|作者|编辑|医生|律师|研究员|经理|译员)|我的(?:职业|母语|工作语言)是|我(?:一直|长期|平时|通常|习惯)(?:都)?(?:使用|用|习惯)|我不会(?:编程|写代码)|my native language|I work as)/iu;
 const praise=/(?:很好|很棒|对了|没错|非常好|做得对|这样就好|这样(?:更|很)|容易抓重点|更清楚|我(?:很|非常)?喜欢|请改成|应该改为|纠正|不对|改为|更合适|更好|便于|方便|更容易|good job|works better)/iu;
 const indirect=/(?:引用|原文|文档说|同事建议|别人建议|对方要求|如果我是|假设|别人说|转述|项目|专用|代写|[“”「」]|甲方|乙方|工作区|交付物|[该这那此](?:个|位|家|份|篇)?(?:报告|文件|客户|任务)|(?:给|为|对)[^，。！？\s]{1,12}客户|客户[甲乙丙丁A-Z]|(?:文件|资料|文档)(?:中|里|规定)|[?？])/u;
-const restrictedScope=/(?:仅在|只在|仅供|仅用于|只适用于|仅适用于|专属|指定客户|本仓库|这个仓库|本库|该库|本组|本部门|本团队|这份材料|此文档|\b(?:project|workspace|repository|repo|team|client-specific|this customer|only for)\b)/iu;
+const restrictedScope=/(?:仅在|只在|仅供|仅用于|只适用于|仅适用于|专属|专案|工作组|课题组|指定客户|本仓库|这个仓库|本库|该库|本组|本部门|本团队|这份材料|此文档|\b(?:project|workspace|repository|repo|team|client-specific|this customer|only for)\b)/iu;
 const invalid=/[\p{Cc}\p{Zl}\p{Zp}｜|]/u;
+export function scopedFeedback(text:string) {
+	return restrictedScope.test(text) || /项目|团队|工作区|本次|仅限|只限|专用|交付物|这个客户|该客户|甲方|乙方/u.test(text);
+}
 export function validRule(text:string) {
 	return !!text.trim() && Array.from(text).length<=80 && !invalid.test(text) && !local.test(text) && !generic.test(text) && canTransferText(text);
 }
 
 export function personalChannel(quote:string,source:string) {
-	if(local.test(source) || indirect.test(source) || restrictedScope.test(source) || !validRule(quote) || !canTransferText(source)) return;
-	return identity.test(quote)?'identity':direct.test(quote)?'direct':praise.test(quote)?'observed':undefined;
+	if(local.test(source) || indirect.test(source) || scopedFeedback(source) || !validRule(quote) || !canTransferText(source)) return;
+	if(identity.test(quote)) return 'identity';
+	if(direct.test(quote)) return 'direct';
+	if(praise.test(quote) || (/我(?:个人)?(?:更|比较)?(?:喜欢|偏好)/u.test(quote) && feedbackMeaning(quote))) return 'observed';
+	return undefined;
 }
 
 export interface RuleRow {
@@ -58,7 +66,13 @@ export function noteHabit(db:Db,id:string,c:BackgroundCandidate,sourceIds:string
 	if(c.kind!=='belief' || !c.quote || !source.includes(c.quote) || generic.test(c.summary)) return;
 	const channel=personalChannel(c.quote,source);
 	if(!channel) return;
-	const key=sha256(topicKey([c.subject,c.when].join('/')));
+	const literal=sha256(topicKey([c.subject,c.when].join('/')));
+	// 同一场景下观测到的偏好不能另建一行，绕过用户亲口指定的默认顺序。
+	const complete=source.trim()===c.quote.trim();
+	const meaning=channel!=='identity' ? feedbackMeaning(c.quote) : undefined;
+	// 截取一句不能丢掉消息其他位置的限定，更不能替这个工作区贡献个人证据。
+	if(channel==='observed' && !complete && meaning) return;
+	const key=complete && meaning ? sceneKey(db,meaning.scene,literal) : literal;
 	const rationale=/(?:因为|为了|便于|方便|这样|所以|容易|以便|原因)/u.test(c.quote)?'':'（遵循用户明确约定）';
 	const text=c.quote+rationale;
 	if(!validRule(text)) return;
@@ -99,9 +113,22 @@ function reconcileConfirmed(db:Db,id:string) {
 	}
 }
 
-// 场景键只用来找候选。保留动作、顺序、否定和例外，只去掉句尾的肯定语。
-function behavior(text:string) {
-	return topicKey(text.replace(/（遵循用户明确约定）$/u,'').replace(/(?:[，,]\s*(?:我(?:很|非常)?喜欢|很好|很棒|这样(?:更清楚|更容易理解|容易理解|很好|更好|容易抓重点)))+[。！.!]?$/u,''));
+const originalQuote=(text:string)=>text.replace(/（遵循用户明确约定）$/u,'');
+const sceneDigest=(scene:string)=>sha256('feedback-scene/'+scene);
+
+// 已发布或删除的行保留原有归属。这里只登记场景摘要，不复制工作区内容。
+function sceneKey(db:Db,scene:string,literal:string) {
+	const key=sceneDigest(scene);
+	const alias=db.prepare('SELECT value FROM meta WHERE key=?').get('feedback/'+key);
+	return alias ? rowString(alias,'value') || literal : key;
+}
+
+// 只有完整解析才允许按含义比较。其余场景仍按原话，只消除有限的句末肯定语。
+function behavior(db:Db,key:string,text:string) {
+	const quote=originalQuote(text);
+	const meaning=feedbackMeaning(quote);
+	if(meaning && sceneKey(db,meaning.scene,'')===key) return JSON.stringify([meaning.scene,meaning.action]);
+	return topicKey(quote.replace(/(?:[，,]\s*(?:我(?:很|非常)?喜欢|很好|很棒|这样(?:更清楚|更容易理解|容易理解|很好|更好|容易抓重点)))+[。！.!]?$/u,''));
 }
 
 function corrected(db:Db, r:import('./types').MemoryV2Record) {
@@ -168,13 +195,13 @@ function observationGroups(db:Db,key:string,now:number) {
 	for(const row of candidates) {
 		const id=String(row.record_id), text=String(row.evidence), r=loadRecord(db,id);
 		const valid=r && r.scope.type==='workspace' && isEffectiveRecord(r,now) && !corrected(db,r)
-			&& personalChannel(text,text)==='observed';
+			&& personalChannel(originalQuote(text),originalQuote(text))==='observed';
 		const proofs=valid ? sources.all(r.version,id,r.scope.key) as Proof[] : [];
 		if(!proofs.length) {
 			if(row.supports) db.prepare('UPDATE habits SET supports=0 WHERE record_id=?').run(id);
 			continue;
 		}
-		const label=behavior(text), group=groups.get(label)??[];
+		const label=behavior(db,key,text), group=groups.get(label)??[];
 		group.push({id,text,demoted:row.demoted as number|null,proofs});
 		groups.set(label,group);
 	}
@@ -209,9 +236,40 @@ function refreshObserved(db:Db,key:string,now:number) {
 		.run('R'+randomUUID(),key,anchor.text,now,anchor.id,evidence,now,proofs.at(-1)!.at);
 }
 
+// 只校验新双库中已留存的候选。原话必须能和整条任务指令对上，不能用旧摘句推断个人范围。
+function indexFeedback(db:Db) {
+	const rows = db.prepare(`SELECT h.record_id,h.rule_key,h.evidence,h.channel,r.id AS published
+		FROM habits h LEFT JOIN resident.rules r ON r.rule_key=h.rule_key
+		WHERE h.channel='observed' OR (h.channel='direct' AND r.id IS NOT NULL)`).all();
+	const check = db.prepare(`SELECT 1 FROM habit_proofs p JOIN sources s ON s.id=p.source_id
+		WHERE p.record_id=? AND p.channel='observed' AND
+		(s.kind<>'message' OR s.ordinal IS NOT 0 OR s.instruction_fingerprint IS NOT ?) LIMIT 1`);
+	const scenes = new Map<string,{published:Set<string>;candidates:string[]}>();
+	for(const row of rows) {
+		const text=originalQuote(String(row.evidence));
+		const meaning=feedbackMeaning(text);
+		if(!meaning || personalChannel(text,text)!==row.channel) continue;
+		const key=sceneDigest(meaning.scene);
+		const group=scenes.get(key)??{published:new Set<string>(),candidates:[]};
+		if(row.published) group.published.add(String(row.rule_key));
+		else if(!check.get(String(row.record_id),instructionFingerprintOf(text))) group.candidates.push(String(row.record_id));
+		scenes.set(key,group);
+	}
+	const assign=db.prepare('UPDATE habits SET rule_key=? WHERE record_id=? AND rule_key<>?');
+	for(const [key,{published,candidates}] of scenes) {
+		// 已有多个发布版本时不猜测应当保留哪条，仍走原有逐字匹配。
+		const target=published.size>1?'':published.values().next().value??key;
+		if(published.size) db.prepare('INSERT OR IGNORE INTO meta VALUES(?,?)').run('feedback/'+key,target);
+		if(target) for(const id of candidates) assign.run(target,id,target);
+	}
+}
+
 // 升级后首次取得后台执行权时，仅重算本库已经核验过的候选。无需读取旧文件或重放历史任务。
 export function reconcileObservations(db:Db,now:number) {
-	if(!db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('observations_joined','1')").run().changes) return false;
+	const join=db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('observations_joined','1')").run().changes;
+	const index=db.prepare("INSERT OR IGNORE INTO meta(key,value) VALUES('feedback_scenes','1')").run().changes;
+	if(!join && !index) return false;
+	if(index) indexFeedback(db);
 	const groups=db.prepare(`SELECT rule_key FROM habits WHERE channel='observed'
 		GROUP BY rule_key HAVING COUNT(*)>1`).all();
 	for(const row of groups) refreshObserved(db,String(row.rule_key),now);

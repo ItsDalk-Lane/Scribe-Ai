@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { day } from '../topics';
 import { conditionsMatch } from '../quickSelect';
+import { attributedQuote } from '../backgroundGrounding';
 import assert from 'node:assert/strict';
 import {test,type TestContext} from 'node:test';
 import {workspaceObject,tempDirectory,ownerContext} from './fixtures';
@@ -16,7 +17,7 @@ function proofCount(evidence:string) {
 	return ids.length;
 }
 
-async function sample(t:TestContext) {
+async function sample(t:TestContext,extract?:(text:string)=>Partial<typeof BELIEF>) {
 	const denied=new Set<string>();
 	let now=Date.parse('2026-06-03T10:01:00Z');
 	const device='1'.repeat(64);
@@ -29,7 +30,7 @@ async function sample(t:TestContext) {
 			const quote=(data.evidence as {kind:string;text:string}[]).find(e=>e.kind==='user')!.text;
 			const subject=quote===project?'这个项目的手册':'给客户写进展说明';
 			return response(JSON.stringify({candidates:[{...BELIEF,summary:quote,quote,subject,topic:subject,
-				when:quote===project?'以后默认':'给客户写进展说明时'}]}));
+				when:quote===project?'以后默认':'给客户写进展说明时',...extract?.(quote)}]}));
 		}});
 	const location=async()=>ownerContext({entry:'agent',workspace:workspaceObject(await tempDirectory(t),device)});
 	const a=await location(), b=await location(), c=await location();
@@ -49,6 +50,195 @@ async function sample(t:TestContext) {
 	};
 	return {s:h.service,a,b,c,give,prepare,denied,h,advance:(days:number)=>{now+=days*day;}};
 }
+
+const weekly='写周报时先写结论，再列过程，这样更清楚，我很喜欢。';
+const recap='每周工作汇报把最终结果放在开头，随后交代经过，读起来很棒。';
+const alternate='撰写每周报告时，先给出结论，然后说明经过，我很喜欢。';
+const table='比较方案时用表格列出差异，这样更清楚，我很喜欢。';
+const tabulate='对比不同选项时，把区别整理成一张表，读起来很棒。';
+const definition='讲解技术概念时先给定义，再举例子，这样更清楚。';
+const example='我更喜欢介绍技术术语时把概念定义放在首位，随后给出示例。';
+
+function distinctLabels(text:string) {
+	const subject=['写周报','每周工作汇报','撰写每周报告','比较方案','对比不同选项','月报','技术概念','技术术语'].find(item=>text.includes(item))!;
+	return {subject,topic:subject,when:subject};
+}
+
+for(const [label,left,right] of [
+	['不同场景措辞和前后顺序句式',weekly,recap],
+	['比较方案的展示方式',table,tabulate],
+	['定义与示例',definition,example],
+] as const) void test('A08 A19 同义反馈跨工作区累计，保留两份原文且不跨区发包 '+label,async t=>{
+	const {a,b,c,s,give,h,prepare}=await sample(t,distinctLabels);
+	await give(a,'left',left);
+	assert.equal((await s.libraryView(a)).candidates[0]?.supports,1);
+	await give(b,'right',right);
+	assert.equal(h.calls.length,2);
+	assert.ok(!JSON.stringify(payloadOf(h.calls[1]!)).includes(left));
+	const rules=await s.listRules(c);
+	assert.equal(rules.length,1);
+	assert.equal(proofCount(rules[0]!.evidence),2);
+	assert.ok(rules[0]!.text.startsWith(left));
+	assert.deepEqual((await s.listRecords(b)).map(r=>r.summary),[right]);
+	const p=await prepare(c);
+	assert.deepEqual(p.residentCards.map(r=>r.text),[rules[0]!.text]);
+	assert.equal(p.recallCards.length,0);
+	assert.ok(await p.valid());
+	await s.blockSource(b,{sourceId:(await s.listRecords(b))[0]!.sourceIds[0]});
+	assert.equal(await p.valid(),false);
+	assert.equal((await s.listRules(c)).length,0);
+	assert.equal((await s.libraryView(a)).candidates[0]?.supports,1);
+});
+
+void test('A09 对示例位置的偏好与作为示例引用的话要分开',()=>{
+	assert.equal(attributedQuote(example,example),false);
+	assert.equal(attributedQuote('下面是示例。'+example,example),true);
+	assert.equal(attributedQuote('请解释这句话。'+example,example),true);
+	assert.equal(attributedQuote(example+'这只是一个示例。',example),true);
+	assert.equal(attributedQuote('原文：'+example,example),true);
+});
+
+for(const [label,second] of [
+	['仅限项目','这个项目的'+recap],
+	['工作组','仅供云帆团队使用的'+recap],
+	['专案','青岚专案的'+recap],
+	['特定受众','发给客户的'+recap],
+	['频率不同',recap.replace('每周工作汇报','月报')],
+	['相反顺序','每周工作汇报把经过放在开头，随后交代最终结果，读起来很棒。'],
+	['缺少第二个动作','每周工作汇报把最终结果放在开头，读起来很棒。'],
+	['否定','每周工作汇报不要把最终结果放在开头，随后交代经过，读起来很棒。'],
+	['另有例外','每周工作汇报把最终结果放在开头，随后交代经过，除非是内部版，这样更清楚。'],
+] as const) void test('A09 同义归组不得丢弃边界 '+label,async t=>{
+	const {a,b,c,s,give}=await sample(t,distinctLabels);
+	await give(a,'left',weekly);
+	await give(b,'right',second);
+	assert.equal((await s.listRules(c)).length,0);
+	assert.equal((await s.libraryView(a)).candidates[0]?.supports,1);
+	if(['仅限项目','工作组','专案'].includes(label)) assert.equal((await s.libraryView(b)).candidates.length,0);
+});
+
+void test('A08 同一交付物的同义重写不增加独立性，人工删除后第三种表述也不能复活',async t=>{
+	const {a,b,c,s,give}=await sample(t,distinctLabels);
+	const refs=[{path:'同稿.md'}];
+	await give(a,'first',weekly,refs);
+	await give(b,'again',recap,refs);
+	assert.equal((await s.listRules(c)).length,0);
+	await give(b,'separate',recap);
+	const [rule]=await s.listRules(c);
+	assert.ok(rule);
+	await s.changeRule(c,{...rule,deleted:true});
+	await give(c,'reworded',alternate);
+	await give(c,'repeated',alternate);
+	assert.deepEqual((await s.listRules(c)).map(r=>[r.id,r.deleted]),[[rule.id,1]]);
+});
+
+void test('A08 同场景的相反反馈仍留在原工作区的观察列表，两个方向都达到门槛时不自动选边',async t=>{
+	const {a,b,c,s,give}=await sample(t,distinctLabels);
+	await give(a,'first',weekly);
+	await give(b,'second',recap);
+	const opposite='撰写每周报告时先列经过，再给出结论，我很喜欢。';
+	await give(c,'opposite',opposite);
+	const v=await s.libraryView(c);
+	assert.deepEqual(v.candidates.map(r=>[r.summary,r.supports]),[[opposite,1]]);
+	assert.equal(v.sheet.rules.length,1);
+	assert.equal((await s.libraryView(a)).candidates.length,0);
+	await give(c,'repeat-opposite',opposite);
+	assert.equal((await s.listRules(a)).length,0);
+});
+
+void test('A08 同义改写不得另起一条观察铁律，与用户直接指定的默认顺序竞争',async t=>{
+	const {a,b,c,s,give}=await sample(t,distinctLabels);
+	const direct='以后写周报时，默认先写过程，再写结论。';
+	await give(c,'specified',direct);
+	await give(a,'first',weekly);
+	await give(b,'second',recap);
+	const rules=await s.listRules(c);
+	assert.deepEqual(rules.map(r=>r.channel),['direct']);
+	assert.ok(rules[0]!.text.startsWith(direct));
+});
+
+void test('A08 既有手改或删除行保留原键，升级后换说法也不能绕过用户保护',async t=>{
+	const {a,b,c,s,give}=await sample(t,distinctLabels);
+	await give(a,'first',weekly);
+	await give(b,'second',weekly);
+	const [rule]=await s.listRules(c);
+	assert.ok(rule);
+	await s.changeRule(c,{...rule,deleted:true});
+	const db=new DatabaseSync(s.dbPath);
+	t.after(()=>db.close());
+	db.prepare('ATTACH DATABASE ? AS resident').run(s.dbPath.replace(/archive[.]sqlite$/u,'resident.sqlite'));
+	db.exec("UPDATE resident.rules SET rule_key='old'; UPDATE habits SET rule_key='old'; DELETE FROM meta WHERE key='feedback_scenes'");
+	await s.backgroundDrain();
+	await give(c,'paraphrase',recap);
+	await give(c,'repeat',recap);
+	assert.deepEqual((await s.listRules(c)).map(r=>[r.id,r.deleted]),[[rule.id,1]]);
+});
+
+void test('A08 一次性重算只合并可核实完整任务原话的候选，重算与再次启动都不发送材料',async t=>{
+	const {a,b,c,s,give,h}=await sample(t,distinctLabels);
+	await give(a,'first',weekly);
+	await give(b,'second',recap);
+	const db=new DatabaseSync(s.dbPath);
+	t.after(()=>db.close());
+	db.prepare('ATTACH DATABASE ? AS resident').run(s.dbPath.replace(/archive[.]sqlite$/u,'resident.sqlite'));
+	const calls=h.calls.length;
+	db.exec("DELETE FROM resident.rules; UPDATE habits SET rule_key=record_id,supports=1; DELETE FROM meta WHERE key='feedback_scenes'");
+	const fingerprint=String(db.prepare("SELECT instruction_fingerprint FROM sources WHERE task_id='first'").get()!.instruction_fingerprint);
+	db.exec("UPDATE sources SET instruction_fingerprint='incomplete' WHERE task_id='first'");
+	await s.backgroundDrain();
+	assert.equal((await s.listRules(c)).length,0);
+	db.prepare("UPDATE sources SET instruction_fingerprint=? WHERE task_id='first'").run(fingerprint);
+	db.exec("DELETE FROM meta WHERE key='feedback_scenes'");
+	await s.backgroundDrain();
+	const [rule]=await s.listRules(c);
+	assert.ok(rule);
+	assert.equal(proofCount(rule.evidence),2);
+	await s.backgroundDrain();
+	assert.deepEqual(await s.listRules(c),[rule]);
+	assert.equal(h.calls.length,calls);
+});
+
+void test('A09 仅供团队使用的习惯保留在工作区，模型改写的标题不改变归属',async t=>{
+	const text='仅供云帆团队使用的'+recap;
+	const {s,a,b,c,give}=await sample(t,()=>({subject:'云帆团队每周汇报',topic:'书写习惯',when:'仅供云帆团队使用的每周工作汇报'}));
+	await give(a,'first',text);
+	await give(b,'second',text);
+	for(const ctx of [a,b]) {
+		const view=await s.libraryView(ctx);
+		assert.equal(view.candidates.length,0);
+		assert.deepEqual(view.topics.map(t=>t.members[0]!.summary),[text]);
+	}
+	assert.deepEqual((await s.libraryView(c)).sheet,{rules:[],topics:[]});
+});
+
+for(const quoted of [recap,'以后写周报时默认先写结论，再列过程。']) void test('A09 另条消息已限制为项目使用，不能只引 '+quoted,async t=>{
+	const intro='下面的规则只对青岚项目有效。';
+	const {s,a,b,c,give,h}=await sample(t,text=>text===intro ?
+		{...distinctLabels(quoted),quote:quoted,summary:quoted,refs:['U2']} : distinctLabels(text));
+	await give(a,'first',weekly);
+	await commitTask(h,{id:'restricted',taskId:'restricted',workspace:b.workspace,instruction:intro,messages:[
+		{role:'user',content:intro},{role:'assistant',content:'收到。'},{role:'user',content:quoted},{role:'assistant',content:'了解。'},
+	]});
+	assert.equal((await s.backgroundDrain()).failed,0);
+	assert.equal((await s.listRecords(b)).length,1);
+	assert.equal((await s.libraryView(b)).candidates.length,0);
+	assert.equal((await s.listRules(c)).length,0);
+});
+
+void test('A09 两份不同措辞的专案月报都保留在工作区，不能晋升通用月报偏好',async t=>{
+	const first='这个项目的月报先列风险，再列进展，这样更清楚。';
+	const second='青岚专案的每月工作汇报把风险点放在首位，随后说明工作进度，我很喜欢。';
+	const {s,a,b,c,give}=await sample(t,text=>text===first?{subject:'月报',topic:'风险',when:'这个项目'}:
+		{subject:'青岚专案每月工作汇报',topic:'汇报顺序',when:'青岚专案的每月工作汇报'});
+	await give(a,'first',first);
+	await give(b,'second',second);
+	for(const ctx of [a,b]){
+		const v=await s.libraryView(ctx);
+		assert.equal(v.topics.length,1);
+		assert.equal(v.candidates.length,0);
+	}
+	assert.deepEqual((await s.libraryView(c)).sheet,{rules:[],topics:[]});
+});
 
 void test('A08 A19 两个工作区独立肯定后，第三个工作区仅得到个人铁律，任一来源撤权都使旧选择失效',async t=>{
 	const {s,a,b,c,give,prepare,denied,h}=await sample(t);

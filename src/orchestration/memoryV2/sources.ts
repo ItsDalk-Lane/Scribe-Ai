@@ -107,7 +107,7 @@ function messageDigest(message: Message): string {
 	]));
 }
 
-function instructionFingerprintOf(instruction: string): string {
+export function instructionFingerprintOf(instruction: string): string {
 	return sha256('scribe-memory-v2-instruction\0' + instruction.trim());
 }
 
