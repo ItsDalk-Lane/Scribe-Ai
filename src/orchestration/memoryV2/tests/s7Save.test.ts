@@ -13,7 +13,7 @@ import type { ScribeSettings } from '../../../types';
 
 const choice = { providerId: 'fictional', model: 'local' };
 const context = ownerContext();
-const policy = { masterEnabled: true, deepEnabled: true, deepAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true };
+const policy = { masterEnabled: true, deepEnabled: true, deepAuthorized: true,   };
 
 async function bounded(job: Promise<void>) {
 	let timer: ReturnType<typeof schedule> | undefined;
@@ -31,7 +31,7 @@ async function setup(t: TestContext) {
 	const vaultRoot = await tempVault(t);
 	let address = 'a';
 	let disk = normalizeSettings({ providerModels: { fictional: ['local'] }, memoryV2: {
-		runtime: 'v2', deep: { model: choice }, background: { consolidateModel: choice, extractModel: null },
+		runtime: 'v2', deep: { model: choice }, background: { model: choice },
 	} });
 	function mount() {
 		const settings = structuredClone(disk);
@@ -41,7 +41,7 @@ async function setup(t: TestContext) {
 		const host = Object.create(Plugin.prototype) as SettingsHost & { saveSettings(): Promise<void> };
 		const receiver = () => routeFor(host, choice);
 		const service = makeService(t, vaultRoot, { lifetime: lifetime.scope, deep: { resolveReceiver: receiver },
-			background: { idleDelayMs: 60000, resolveConsolidateReceiver: receiver } });
+			background: { idleDelayMs: 60000, resolveReceiver: receiver } });
 		Object.assign(host, { settingsSave: Promise.resolve(), settingsListeners: new Set(),
 			writeSettings: async (value: ScribeSettings) => { disk = structuredClone(value); },
 			services: { settings, memoryV2: service, communication: { models } } });
@@ -83,7 +83,7 @@ for (const mode of ['save', 'catalog', 'restart', 'both']) void test('S7 M05 设
 	await bounded(reopened.runtime.connectionsChanged());
 	const library = (await reopened.service.getSettings(context)).library;
 	assert.equal(library.deepAuthorized, false);
-	assert.equal(library.consolidateAuthorized, false);
+	assert.equal('consolidateAuthorized' in library, false);
 	await bounded(reopened.host.saveMemoryV2Runtime!('legacy'));
 	assert.equal(saved().rolledBackFromV2, true);
 });

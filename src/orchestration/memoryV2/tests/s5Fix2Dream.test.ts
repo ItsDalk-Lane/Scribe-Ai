@@ -1,35 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { BELIEF, R, ADDRESS, response, harness, commitTask, payloadOf } from './s5Fix2Harness';
 import { DREAM_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT, EXTRACT_SYSTEM_PROMPT, RECONCILE_SYSTEM_PROMPT } from '../backgroundContract';
-import { serializeMemoryMarkdown, type MemoryEntryContent } from '../../memory/markdown';
-import { DEFAULT_MEMORY_ROOT, memoryEntryPath, workspaceScopeId } from '../../memory/paths';
-import type { MemoryV2Context } from '../types';
+
 import { TEST_OWNER } from './fixtures';
 
 /** S5-FIX2 组 10：受限卡片不得进入任何派发；同任务证据不构成独立来源；事件日期、完整建议与分包覆盖。 */
-
-function oldEntry(id: string, summary: string, scope: MemoryEntryContent['scope'], category: MemoryEntryContent['category']): MemoryEntryContent {
-	return {
-		version: 1, status: 'active', title: id, summary, tags: [], conditions: [],
-		experience: { success: '', steps: [] }, failures: [], result: '', verification: '', evidence: [], supersedes: [],
-		notes: '', createdAt: 1, updatedAt: 1, category, scope, id,
-	};
-}
-
-async function importRestrictedCard(h: { vault: string; service: import('../service').MemoryV2Service; ctx: MemoryV2Context }) {
-	const wsId = workspaceScopeId('/tmp/fictional-workspace');
-	const binding = await h.service.resolveWorkspace({ mode: 'vault', path: h.vault });
-	const entry = oldEntry('restricted-card', '仅限本地处理，禁止外发的归档规则。', { kind: 'workspace', workspaceId: wsId }, 'decision');
-	const path = memoryEntryPath(DEFAULT_MEMORY_ROOT, entry.scope, entry.category, entry.id);
-	const absolute = join(h.vault, path);
-	await mkdir(join(absolute, '..'), { recursive: true });
-	await writeFile(absolute, serializeMemoryMarkdown(entry), 'utf8');
-	const preview = await h.service.previewLegacyImport(h.ctx, { workspaceMapping: { [wsId]: binding.key } });
-	await h.service.confirmLegacyImport(h.ctx, { token: preview.token, selectedKeys: preview.items.map(item => item.legacyKey), workspaceMapping: { [wsId]: binding.key } });
-}
 
 void test('S5-FIX2-M01 仅限本地处理的手写记录不得进入整理与主题实际请求', async t => {
 	const h = await harness(t, {
@@ -43,7 +19,7 @@ void test('S5-FIX2-M01 仅限本地处理的手写记录不得进入整理与主
 			return response(JSON.stringify({ proposals: [] }));
 		},
 	});
-	await importRestrictedCard(h);
+	await h.service.createRecord(h.ctx, { summary: '仅限本地处理，禁止外发的归档规则。', scopeType: 'workspace' });
 	await h.service.createRecord(h.ctx, { summary: '周报先列风险。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-03' });
 	await h.service.createRecord(h.ctx, { summary: '外发周报只列风险。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-08' });
 	await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace', topic: '周报' });
@@ -165,7 +141,7 @@ void test('S5-FIX2-M05 二十一条记录的整理完整覆盖而不是只处理
 		consolidate: true,
 		send: async request => {
 			await request.onDispatch?.(ADDRESS, 0);
-			return response(JSON.stringify({ proposals: [] }));
+			return response(JSON.stringify({summary:[],timeline:[],links:[],gaps:[]}));
 		},
 	});
 	for (let index = 0; index < 21; index++) {
@@ -173,7 +149,8 @@ void test('S5-FIX2-M05 二十一条记录的整理完整覆盖而不是只处理
 	}
 	await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace' });
 	await h.service.backgroundDrain();
-	const dreams = h.calls.filter(request => request.system === DREAM_SYSTEM_PROMPT);
+	assert.equal(h.calls.some(request=>request.system===DREAM_SYSTEM_PROMPT),false,'只有手工资料时不发空推断请求');
+	const dreams = h.calls.filter(request => request.system !== DREAM_SYSTEM_PROMPT);
 	const covered = new Set<string>();
 	for (const request of dreams) {
 		for (const item of (payloadOf(request) as { items: { id: string }[] }).items) covered.add(item.id);

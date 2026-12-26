@@ -7,11 +7,11 @@ import type { MemoryV2Context } from '../types';
 
 /** S5-FIX2 组 2：实际派发回调复核当前授权、提交时重新解析接收方、路径边界与身份重绑定作废旧待办。 */
 
-void test('S5-FIX2-A01 实际派发前关闭提取：发送前回调必须拒绝派发', async t => {
+void test('S5-FIX2-A01 实际派发前关闭记忆：发送前回调必须拒绝派发', async t => {
 	const h = await harness(t, {
 		send: async request => {
-			// 模拟适配器在真正派发前关闭提取，再执行实际发送前回调。
-			await h.service.updateLibrarySettings(ownerContext(), { extractEnabled: false, extractAuthorized: false });
+			// 模拟适配器在真正派发前关闭记忆，再执行实际发送前回调。
+			await h.service.updateLibrarySettings(ownerContext(), {masterEnabled:false});
 			await request.beforeSend?.(ADDRESS);
 			await request.onDispatch?.(ADDRESS, 0);
 			return response(JSON.stringify({ candidates: [BELIEF] }));
@@ -20,7 +20,7 @@ void test('S5-FIX2-A01 实际派发前关闭提取：发送前回调必须拒绝
 	await commitTask(h, { extractRecipient: R });
 	await h.service.backgroundFlush();
 	await h.service.backgroundDrain();
-	assert.equal(h.dispatches, 0, '关闭提取后发送前回调仍放行实际派发');
+	assert.equal(h.dispatches, 0, '关闭记忆后发送前回调仍放行实际派发');
 	assert.equal((await h.service.listRecords(h.ctx, {})).length, 0);
 });
 

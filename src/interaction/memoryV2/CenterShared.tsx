@@ -6,10 +6,10 @@ import { localizeUi, uiLanguage } from '../uiLanguage';
 import { tr } from '../locales/translate';
 import type { MemoryHost } from '../memory/memoryCommon';
 import { MemoryV2Error, type MemoryV2Context, type MemoryV2DerivedItem, type MemoryV2Relation, type MemoryV2Record, type MemoryV2ManagementView,
-	type MemoryV2BudgetPreview, type MemoryV2SettingsView, type MemoryV2ScopeType, type MemoryV2Kind } from '../../orchestration/memoryV2/types';
+	type MemoryV2SettingsView, type MemoryV2ScopeType, type MemoryV2Kind } from '../../orchestration/memoryV2/types';
 import type { MemoryV2Service } from '../../orchestration/memoryV2/service';
 
-export type CenterTab = 'list'|'sent'|'history'|'settings';
+export type CenterTab = 'rules'|'directory'|'list'|'sent'|'history'|'settings';
 export interface CenterOptions {
 	tab?: CenterTab;
 	recordId?: string;
@@ -114,7 +114,7 @@ export function loadingMode(r: MemoryV2Record) {
 	const now = Date.now();
 	if (r.validity.from != null && r.validity.from > now) return t('Not yet active','尚未生效','尚未生效');
 	if (r.validity.until != null && r.validity.until <= now) return t('Expired','已过期','已過期');
-	return r.pinned ? t('Resident','常驻','常駐') : t('On demand','按需','按需');
+	return t('On demand','按需','按需');
 }
 
 export function reasonText(reason?: string) {
@@ -148,6 +148,8 @@ export function reasonText(reason?: string) {
 		case 'workspace-mapping-changed':return t('The destination changed. Preview the mapping again.','目标工作区已变化，请重新预览映射。','目標工作區已變更，請重新預覽對應。');
 		case 'recipient-missing': case 'receiver-unavailable': case 'receiver-changed': case 'recipient-changed':
 			return t('Check the model and recipient again.','请重新核对模型和接收方。','請重新核對模型與接收方。');
+		case 'model-window': return t('The model context is too small for the instructions and evidence.','当前模型的上下文放不下提示和证据。','目前模型的上下文放不下提示和證據。');
+		case 'window-changed': return t('The model context changed. The previous batch can no longer be resumed.','模型上下文已变化，无法继续原批次。','模型上下文已變更，無法繼續原批次。');
 		case 'input-budget': return t('The input exceeds the budget.','输入超出预算。','輸入超出預算。');
 		case 'daily-limit': case 'monthly-limit': return t('Call limit reached.','已达到调用限额。','已達呼叫限額。');
 		case 'unknown-dispatch': return t('Delivery is uncertain. Automatic retries are blocked.','派发结果不明，已阻止自动重发。','傳送結果不明，已阻止自動重送。');
@@ -210,16 +212,4 @@ export function Check({label,checked,onChange,disabled}: {
 }) {
 	return <label className="mvc-check"><Checkbox aria-label={label} checked={checked} disabled={disabled}
 		onChange={e=>onChange(e.currentTarget.checked)}/>{label}</label>;
-}
-
-export function Budget({block, data}: {block:'resident'|'recall'; data:MemoryV2BudgetPreview}) {
-	const label = block === 'resident' ? tr('memory-v2-preview-budget',{used:data.usedTokens,cap:data.capTokens})
-		: tr('memory-v2-preview-recall-budget',{used:data.usedTokens,cap:data.capTokens});
-	return <div className="mvc-budget">
-		<span>{label}</span>
-		<meter aria-label={label} min={0} max={data.capTokens} value={data.usedTokens}/>
-		<small>{!data.blockEnabled ? t('Off','已关闭','已關閉') :
-			t('Remaining','余量','剩餘') + ' ' + Math.max(data.capTokens-data.usedTokens,0)}
-			{' · '}{t('Omitted','未装入','未載入')} {data.overflow.length}</small>
-	</div>;
 }

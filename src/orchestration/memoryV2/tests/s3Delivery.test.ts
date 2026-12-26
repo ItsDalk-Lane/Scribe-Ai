@@ -63,8 +63,8 @@ void test('S3-DELIVERY 1：新格式交付只存编号、版本、来源指纹�
 	assert.equal(item.scope, 'workspace');
 	assert.equal(item.sourceFingerprints.length >= 1, true);
 	assert.equal(quick.selection.binding.recipient?.fingerprint, RECIPIENT.fingerprint);
-	assert.equal(quick.selection.templateVersion, '2.1.0');
-	assert.equal(quick.selection.budgetVersion, 'byte-estimate-v2');
+	assert.equal(quick.selection.templateVersion, '2.2.2');
+	assert.equal(quick.selection.budgetVersion, 'resident-lines-utf8-v1');
 	assert.equal(typeof quick.selection.configVersion, 'number');
 	assert.equal(typeof quick.selection.pinConfigVersion === 'number' || typeof (quick.selection as unknown as Record<string, unknown>).pinConfigVersion === 'number', true);
 	// 旧格式仍可解析，但不能当作 V2 自动记忆回放。
@@ -92,7 +92,7 @@ void test('S3-DELIVERY 2：超过 16 条常驻合法、分段校验原子恢复�
 	const quick = await service.quickPrepare(ctx, { instruction: '发布前检查', grant });
 	assert.equal(quick.selection!.resident.items.length, 20, '超过旧回执 16 条上限的常驻必须合法');
 	const single = serializeMemoryV2DeliveryParts(quick.selection!, 4);
-	assert.equal(single.length, 1);
+	assert.equal(single.length, 2,'目录与动态正文独立存储');
 	assert.equal(isSavedContextDelivery(single[0]), true);
 	const fragmented = serializeMemoryV2DeliveryParts(quick.selection!, 6, { maxPartBytes: 600 });
 	assert.ok(fragmented.length > 1, '超过单段容量时必须分段');
@@ -137,7 +137,7 @@ void test('S3-DELIVERY 3：同任务恢复按原版本核验；版本变化、�
 	const normal = await service.quickRestore(ctx, { selection: collected.selection!, instruction: '写外发周报，注意风险 回滚计划', grant });
 	assert.equal(normal.allowed, true);
 	assert.deepEqual(normal.recallCards.map(card => [card.recordId, card.version]).sort(), [a.record.id, b.record.id].map(id => [id, 1]).sort());
-	assert.equal(normal.residentCards.length, 0);
+	assert.equal(normal.residentCards.length, 1);
 	assert.deepEqual(normal.selection!.recall.items.map(item => item.version), [1, 1]);
 	assert.deepEqual(normal.selection!.recall.items.map(item => item.recordId), collected.selection!.recall.items.map(item => item.recordId), '恢复保持原顺序');
 	// 手工更正后旧版本失效：恢复时省略被更正的条目，不能用新版本悄悄替换。

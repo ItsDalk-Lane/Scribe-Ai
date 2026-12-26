@@ -119,7 +119,7 @@ async function runWorker(phase: 'warm' | 'cold', root: string): Promise<WorkerRe
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	let conversationId: string;
 	if (phase === 'warm') {
-		await memory.updateLibrarySettings({ actor: '' }, { masterEnabled: true, residentBudgetTokens: 20_000, recallBudgetTokens: 20_000, recallLimit: 10 });
+		await memory.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 		const ctx = {
 			actor: '', entry: 'agent' as const, workspace: { mode: 'vault' as const, path: cwd },
 			conversationId: 'setup', taskId: 'setup', targetVersion: 'setup',
@@ -133,7 +133,8 @@ async function runWorker(phase: 'warm' | 'cold', root: string): Promise<WorkerRe
 		assert.equal(first.status, 'done', first.error);
 		const second = await sessions.submit({ conversationId, instruction: '继续写外发周报，注意风险', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 		assert.equal(second.status, 'done', second.error);
-		// 复制前两轮结束后的会话快照给重开进程，共享同一笔记库与记忆数据库。
+		// 以同一份两轮快照做对照。第三次发送会改变热度，不能把热进程的第三次使用算入冷进程。
+		await cp(join(cwd,'.scribe-ai','memory-v2'),join(root,'before-third'),{recursive:true});
 		await mkdir(join(root, 'transcripts-cold'), { recursive: true });
 		await cp(join(transcripts, conversationId), join(root, 'transcripts-cold', conversationId), { recursive: true });
 	} else {
@@ -145,6 +146,7 @@ async function runWorker(phase: 'warm' | 'cold', root: string): Promise<WorkerRe
 	const produced = wire.slice(before);
 	sessions.dispose();
 	await memory.dispose();
+	if(phase==='warm') await cp(join(root,'before-third'),join(cwd,'.scribe-ai','memory-v2'),{recursive:true,force:true});
 	return {
 		conversationId,
 		turns: produced.map(body => ({ canonical: canonicalBody(body), messageCount: Array.isArray(body.messages) ? body.messages.length : 0 })),

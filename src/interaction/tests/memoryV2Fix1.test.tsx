@@ -84,12 +84,12 @@ void test('修复9（重建）：预览后改内容或作用域必须重新预�
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Full content'), { target: { value: '完整编辑正文与说明。' } }));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Conditions'), { target: { value: '仅在整理时' } }));
 	await chooseOption('Category', 'Episode');
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Valid from'), { target: { value: '2026-06-01' } }));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Valid until'), { target: { value: '2026-07-01' } }));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await waitFor(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('checkbox', { name: /I confirm making this memory resident/u })));
+
 	await waitFor(() => assert.equal(screen.getByRole<HTMLButtonElement>('button', { name: 'Save changes' }).disabled, false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
 	await until(async () => {
@@ -101,7 +101,7 @@ void test('修复9（重建）：预览后改内容或作用域必须重新预�
 	assert.equal(edited.body, '完整编辑正文与说明。');
 	assert.equal(edited.conditions, '仅在整理时');
 	assert.equal(edited.kind, 'episode');
-	assert.equal(edited.pinned, true);
+	assert.equal(edited.pinned, false);
 	assert.equal(edited.validity.from, Date.parse('2026-06-01T00:00:00Z'));
 	assert.equal(edited.validity.until, Date.parse('2026-07-01T00:00:00Z'));
 

@@ -22,17 +22,9 @@ export interface MemoryV2DeepSettings {
 	originalTextRecipient?: string;
 }
 
-/** 第五阶段后台提取/整理的可选接收模型与限额；未配置时对应模型路径明确不可用，不回退其他模型。
- *  提取与更新裁决共用提取接收方；整理与主题重建共用整理接收方。后台四项共用日月限额，深度独立。 */
 export interface MemoryV2BackgroundSettings {
-	extractModel: { providerId: string; model: string } | null;
-	consolidateModel: { providerId: string; model: string } | null;
-	paused?: boolean;
-	dailyLimit?: number;
-	monthlyLimit?: number;
-	maxInputBytes?: number;
-	maxOutputTokens?: number;
-	timeoutMs?: number;
+	model: {providerId:string;model:string}|null;
+	paused?:boolean;
 	/** 技能建议默认关闭；只有另行开启且具备独立实证时才进入既有人工审核。 */
 	skillsEnabled?: boolean;
 	skillsRecipient?: string;
@@ -117,14 +109,8 @@ export function normalizeBackgroundSettings(raw: unknown): MemoryV2BackgroundSet
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
 	const source = raw as Record<string, unknown>;
 	return {
-		extractModel: modelChoice(source.extractModel),
-		consolidateModel: modelChoice(source.consolidateModel),
-		paused: source.paused === true,
-		dailyLimit: deepInt(source.dailyLimit, 12, 0, 1000),
-		monthlyLimit: deepInt(source.monthlyLimit, 120, 0, 100_000),
-		maxInputBytes: deepInt(source.maxInputBytes, 12_000, 64, 500_000),
-		maxOutputTokens: deepInt(source.maxOutputTokens, 1_500, 64, 100_000),
-		timeoutMs: deepInt(source.timeoutMs, 60_000, 1_000, 600_000),
+		model: modelChoice(source.model),
+		paused: source.paused===true,
 		skillsEnabled: source.skillsEnabled === true,
 		...(typeof source.skillsRecipient==='string' && /^[0-9a-f]{64}$/u.test(source.skillsRecipient) ? { skillsRecipient:source.skillsRecipient } : {}),
 	};
@@ -138,17 +124,13 @@ export const PASSIVE_SEARCH_LIMITS = { fastCandidates: 20, quickRecallDefault: 3
 export const DEFAULT_MEMORY_V2_LIBRARY_SETTINGS: MemoryV2LibrarySettings = {
 	masterEnabled: false,
 	residentEnabled: true,
-	residentBudgetTokens: 1_200,
+	residentLines: 200, residentBytes: 25_000, residentBudgetTokens: 12_516,
 	recallEnabled: true,
 	recallBudgetTokens: 800,
 	recallLimit: 3,
 	localSemantic: true,
 	historyEnabled: false,
 	historyArchived: false,
-	extractEnabled: false,
-	extractAuthorized: false,
-	consolidateEnabled: false,
-	consolidateAuthorized: false,
 	deepEnabled: false,
 	deepAuthorized: false,
 };
@@ -168,20 +150,18 @@ function booleanOr(value: unknown, fallback: boolean): boolean {
 export function normalizeLibrarySettings(raw: unknown): MemoryV2LibrarySettings {
 	const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
 	const d = DEFAULT_MEMORY_V2_LIBRARY_SETTINGS;
+	const residentBytes = integerIn(source.residentBytes, {min:384,max:Number.MAX_SAFE_INTEGER}) ?? d.residentBytes;
 	return {
 		masterEnabled: booleanOr(source.masterEnabled, d.masterEnabled),
 		residentEnabled: booleanOr(source.residentEnabled, d.residentEnabled),
-		residentBudgetTokens: integerIn(source.residentBudgetTokens, RESIDENT_BUDGET_RANGE) ?? d.residentBudgetTokens,
+		residentLines: integerIn(source.residentLines, {min:5,max:Number.MAX_SAFE_INTEGER}) ?? d.residentLines,
+		residentBytes, residentBudgetTokens: Math.ceil(residentBytes/2)+16,
 		recallEnabled: booleanOr(source.recallEnabled, d.recallEnabled),
-		recallBudgetTokens: integerIn(source.recallBudgetTokens, RECALL_BUDGET_RANGE) ?? d.recallBudgetTokens,
-		recallLimit: integerIn(source.recallLimit, RECALL_LIMIT_RANGE) ?? d.recallLimit,
+		recallBudgetTokens: d.recallBudgetTokens,
+		recallLimit: d.recallLimit,
 		localSemantic: booleanOr(source.localSemantic, d.localSemantic),
 		historyEnabled: source.historyEnabled === true,
 		historyArchived: source.historyArchived === true,
-		extractEnabled: booleanOr(source.extractEnabled, d.extractEnabled),
-		extractAuthorized: booleanOr(source.extractAuthorized, d.extractAuthorized),
-		consolidateEnabled: booleanOr(source.consolidateEnabled, d.consolidateEnabled),
-		consolidateAuthorized: booleanOr(source.consolidateAuthorized, d.consolidateAuthorized),
 		deepEnabled: booleanOr(source.deepEnabled, d.deepEnabled),
 		deepAuthorized: booleanOr(source.deepAuthorized, d.deepAuthorized),
 	};
@@ -194,19 +174,14 @@ export function validateLibraryPatch(patch: unknown): Partial<MemoryV2LibrarySet
 	if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw new MemoryV2Error('invalid', '设置格式无效。');
 	const result: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(patch as Record<string, unknown>)) {
+		if (/^(?:extract|consolidate)(?:Authorized|Enabled)$/u.test(key)) continue;
 		if (!libraryKeys.has(key)) throw new MemoryV2Error('invalid', `未知设置项：${key}`);
-		if (key === 'residentBudgetTokens') {
-			const parsed = integerIn(value, RESIDENT_BUDGET_RANGE);
-			if (parsed === undefined) throw new MemoryV2Error('invalid', '常驻预算必须是 200～20000 的整数。');
-			result[key] = parsed;
-		} else if (key === 'recallBudgetTokens') {
-			const parsed = integerIn(value, RECALL_BUDGET_RANGE);
-			if (parsed === undefined) throw new MemoryV2Error('invalid', '快速召回预算必须是 200～50000 的整数。');
-			result[key] = parsed;
-		} else if (key === 'recallLimit') {
-			const parsed = integerIn(value, RECALL_LIMIT_RANGE);
-			if (parsed === undefined) throw new MemoryV2Error('invalid', '快速召回条数必须是 1～10 的整数。');
-			result[key] = parsed;
+		if (key === 'residentBudgetTokens' || key === 'recallBudgetTokens' || key === 'recallLimit') continue;
+		if (key === 'residentLines' || key === 'residentBytes') {
+			const min = key === 'residentLines' ? 5 : 384;
+			if (integerIn(value, {min,max:Number.MAX_SAFE_INTEGER})===undefined)
+				throw new MemoryV2Error('invalid', `常驻上限必须为至少 ${min} 的安全整数。`);
+			result[key] = value;
 		} else {
 			const parsed = flag(value);
 			if (parsed === undefined) throw new MemoryV2Error('invalid', `设置项 ${key} 必须是布尔值。`);
@@ -223,19 +198,8 @@ export function validateWorkspacePatch(patch: unknown): MemoryV2WorkspaceOverrid
 		if (!overrideKeys.has(key)) {
 			throw new MemoryV2Error('invalid', key === 'masterEnabled' ? '工作区覆盖不能打开或关闭库级总开关。' : `未知覆盖项：${key}`);
 		}
-		if (key === 'residentBudgetTokens') {
-			const parsed = integerIn(value, RESIDENT_BUDGET_RANGE);
-			if (parsed === undefined) throw new MemoryV2Error('invalid', '常驻预算必须是 200～20000 的整数。');
-			result.residentBudgetTokens = parsed;
-		} else if (key === 'recallBudgetTokens') {
-			const parsed = integerIn(value, RECALL_BUDGET_RANGE);
-			if (parsed === undefined) throw new MemoryV2Error('invalid', '快速召回预算必须是 200～50000 的整数。');
-			result.recallBudgetTokens = parsed;
-		} else if (key === 'recallLimit') {
-			const parsed = integerIn(value, RECALL_LIMIT_RANGE);
-			if (parsed === undefined) throw new MemoryV2Error('invalid', '快速召回条数必须是 1～10 的整数。');
-			result.recallLimit = parsed;
-		} else {
+		if (key !== 'residentEnabled' && key !== 'recallEnabled') continue;
+		{
 			const parsed = flag(value);
 			if (parsed === undefined) throw new MemoryV2Error('invalid', `设置项 ${key} 必须是布尔值。`);
 			if (key === 'residentEnabled') result.residentEnabled = parsed;
@@ -252,12 +216,6 @@ export function normalizeWorkspaceOverride(raw: unknown): MemoryV2WorkspaceOverr
 		const value = flag(source[key]);
 		if (value !== undefined) result[key] = value;
 	}
-	const resident = integerIn(source.residentBudgetTokens, RESIDENT_BUDGET_RANGE);
-	if (resident !== undefined) result.residentBudgetTokens = resident;
-	const recall = integerIn(source.recallBudgetTokens, RECALL_BUDGET_RANGE);
-	if (recall !== undefined) result.recallBudgetTokens = recall;
-	const limit = integerIn(source.recallLimit, RECALL_LIMIT_RANGE);
-	if (limit !== undefined) result.recallLimit = limit;
 	return result;
 }
 
@@ -265,16 +223,9 @@ export function effectiveSettings(library: MemoryV2LibrarySettings, overrides: M
 	return {
 		...library,
 		...(overrides.residentEnabled !== undefined ? { residentEnabled: overrides.residentEnabled } : {}),
-		...(overrides.residentBudgetTokens !== undefined ? { residentBudgetTokens: overrides.residentBudgetTokens } : {}),
 		...(overrides.recallEnabled !== undefined ? { recallEnabled: overrides.recallEnabled } : {}),
-		...(overrides.recallBudgetTokens !== undefined ? { recallBudgetTokens: overrides.recallBudgetTokens } : {}),
-		...(overrides.recallLimit !== undefined ? { recallLimit: overrides.recallLimit } : {}),
 		// 工作区覆盖永远不能改变库级总开关与模型授权。
 		masterEnabled: library.masterEnabled,
-		extractEnabled: library.extractEnabled,
-		extractAuthorized: library.extractAuthorized,
-		consolidateEnabled: library.consolidateEnabled,
-		consolidateAuthorized: library.consolidateAuthorized,
 		deepEnabled: library.deepEnabled,
 		deepAuthorized: library.deepAuthorized,
 	};

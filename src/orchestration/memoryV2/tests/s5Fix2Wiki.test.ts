@@ -38,13 +38,14 @@ void test('S5-FIX2-W01 同一工作区同时存在周报与季报：指定重建
 	assert.ok(wiki);
 	assert.equal(wiki.status, 'success', `多主题工作区主题任务失效：${wiki.error ?? ''}`);
 	// 手工保存自动维护周报与季报两个主题页，指定重建周报成功且不影响另一主题。
-	assert.equal(await validWikiCount(h.service.dbPath), 2);
+	assert.equal(await validWikiCount(h.service.dbPath), 1,'仅重建请求的主题');
 });
 
 void test('S5-FIX2-W02 手工保存同主题记录自动安排主题维护', async t => {
-	const h = await harness(t, { consolidate: true, idleDelayMs: 30, send: wikiResponder() });
+	let now=100000;const h = await harness(t, {now:()=>now,consolidate: true,idleDelayMs:30,send:wikiResponder() });
 	await h.service.createRecord(h.ctx, { summary: '周报先列风险。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-03' });
 	await h.service.createRecord(h.ctx, { summary: '外发周报只列风险。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-08' });
+	now+=600000;await h.service.backgroundDrain();
 	const settled = await waitFor(async () => {
 		const jobs = await h.service.backgroundListJobs(ownerContext());
 		return jobs.some(job => job.kind === 'wiki' && job.status === 'success');
@@ -54,11 +55,13 @@ void test('S5-FIX2-W02 手工保存同主题记录自动安排主题维护', asy
 });
 
 void test('S5-FIX2-W03 编辑后原主题页失效必须自动生成替代页', async t => {
-	const h = await harness(t, { consolidate: true, idleDelayMs: 30, send: wikiResponder() });
+	let now=100000;const h = await harness(t, {now:()=>now,consolidate: true,idleDelayMs:30,send:wikiResponder() });
 	const first = await h.service.createRecord(h.ctx, { summary: '周报先列风险。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-03' });
 	await h.service.createRecord(h.ctx, { summary: '外发周报只列风险。', subject: '周报', topic: '周报', kind: 'cognition', scopeType: 'workspace', eventDate: '2026-06-08' });
+	now+=600000;await h.service.backgroundDrain();
 	await waitFor(async () => (await validWikiCount(h.service.dbPath)) === 1, 5000);
 	await h.service.correctRecord(h.ctx, { id: first.record.id, expectedVersion: 1, summary: '周报先列风险，再列进展。' });
+	now+=600000;await h.service.backgroundDrain();
 	const rebuilt = await waitFor(async () => {
 		if ((await validWikiCount(h.service.dbPath)) !== 1) return false;
 		const handle = await openDb(h.service.dbPath);

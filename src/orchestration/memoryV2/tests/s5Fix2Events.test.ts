@@ -28,7 +28,7 @@ async function runChildScenario(vault: string, scenario: string): Promise<void> 
 		vaultRoot: vault, ownerContext: TEST_OWNER, deviceBinding: TEST_DEVICE, conversations: raw,
 		authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			send: async request => {
 				await request.beforeSend?.(ADDRESS);
 				await request.onDispatch?.(ADDRESS, 0);
@@ -36,7 +36,7 @@ async function runChildScenario(vault: string, scenario: string): Promise<void> 
 			},
 		},
 	});
-	await service.updateLibrarySettings({ actor: TEST_OWNER }, { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await service.updateLibrarySettings({ actor: TEST_OWNER }, { masterEnabled: true,   });
 	const grant = await captureTaskGrant(service, {
 		ownerContext: TEST_OWNER,
 		request: { conversationId: 'conv-child', instruction: '以后周报先列风险，再列进展。', refs: [], workspace: { mode: 'vault', path: vault } } as never,
@@ -86,7 +86,7 @@ void maybeTest('S5-FIX2-E01 会话落盘完成、观察器登记前进程退出�
 	const service = makeService(t, vault, {
 		conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			send: async request => { await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 		},
 	});
@@ -108,7 +108,7 @@ void maybeTest('S5-FIX2-E02 对照：收件箱登记后退出，重开恢复一�
 	const service = makeService(t, vault, {
 		conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			send: async request => { await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 		},
 	});
@@ -129,11 +129,11 @@ void maybeTest('S5-FIX2-E03 会话读取临时失败：事件保留可恢复状�
 	const service = makeService(t, vault, {
 		conversations: flaky, authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000,
+			resolveReceiver: () => R,  idleDelayMs: 60_000,
 			send: async request => { await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 		},
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,   });
 	const grant = await captureTaskGrant(service, {
 		ownerContext: TEST_OWNER,
 		request: { conversationId: 'conv-flaky', instruction: '以后周报先列风险，再列进展。', refs: [], workspace: { mode: 'vault', path: vault } } as never,
@@ -211,7 +211,7 @@ void maybeTest('S5-FIX2-E05 真实服务装配：落盘内等待登记完成，�
 		async () => {}, {} as never, async () => {}, async () => {});
 	t.after(() => { void services.memoryV2?.dispose(); });
 	assert.ok(services.memoryV2);
-	// 不预先打开记忆库、不手动 flush：落盘观察器必须在本轮落盘内完成持久登记。
+	await services.memoryV2.updateLibrarySettings({actor:TEST_DEVICE},{masterEnabled:true});
 	const productStore = services.orchestration.conversations;
 	await productStore.append('conv-e05', [
 		startEntry('conv-e05', 'task-e05', '以后周报先列风险，再列进展。', { workspace: { mode: 'vault', path: f.cwd } }),

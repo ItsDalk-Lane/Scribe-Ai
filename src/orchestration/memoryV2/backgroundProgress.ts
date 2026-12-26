@@ -22,6 +22,8 @@ interface Locator {
 export interface ExtractCursor {
 	stage: 'extract';
 	evidence: string;
+	// 多包提取只保存下一包的位置和切分指纹，禁止持久化原文或模型正文。
+	remaining?: { next: number; layout: string };
 	locators: Locator[];
 	// 已验证的裁决只留枚举、目标版本和输入集合指纹，不保存模型理由或候选内容。
 	decision?: Pick<ReconcileOutput, 'action' | 'target'> & { index: number; related: string };

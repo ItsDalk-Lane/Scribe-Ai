@@ -60,6 +60,12 @@ export function renderBudgetCard(card: BudgetCard): string {
 
 /** 只序列化一次对象正文（不含外标签）；由渲染器按受控段落标签生成一层外包装。 */
 export function residentSectionText(items: readonly BudgetCard[]): string {
+	if (items.some(item=>item.recordId?.startsWith('view:'))) {
+		const lines=['个人铁律', ...items.filter(c=>c.recordId?.startsWith('view:R')).map(c=>c.text),
+			'主题目录', ...items.filter(c=>c.recordId?.startsWith('view:T')).map(c=>c.text),
+			...items.filter(c=>c.recordId==='view:notice').map(c=>c.text)];
+		return escapeSerializedJson(lines.join('\n'));
+	}
 	return escapeSerializedJson(JSON.stringify({ items: items.map(serializeCard) }));
 }
 

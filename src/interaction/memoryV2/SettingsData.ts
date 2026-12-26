@@ -84,7 +84,7 @@ export async function loadSettings({ service, context, host, readOnly }: Setting
 
 export function selectedModel(options: MemoryV2PluginSettings, purpose: Purpose): Model | null {
 	if (purpose === 'deep') return options.deep?.model ?? null;
-	return options.background?.[purpose === 'extract' ? 'extractModel' : 'consolidateModel'] ?? null;
+	return options.background?.model ?? null;
 }
 
 export function modelKey(choice: Model | null) {
@@ -134,8 +134,7 @@ export function assertRoute(expected: MemoryV2RecipientBinding | undefined, curr
 
 export function permission(purpose: Purpose, active: boolean): Partial<MemoryV2LibrarySettings> {
 	switch (purpose) {
-		case 'extract': return { extractEnabled: active, extractAuthorized: active };
-		case 'consolidate': return { consolidateEnabled: active, consolidateAuthorized: active };
+		case 'extract': case 'consolidate': return {};
 		case 'deep': return { deepEnabled: active, deepAuthorized: active };
 	}
 }
@@ -152,11 +151,7 @@ export function resetAuxiliary(options: MemoryV2PluginSettings, purpose?: Purpos
 export function replaceModel(options: MemoryV2PluginSettings, purpose: Purpose, choice: Model | null): MemoryV2PluginSettings {
 	const cleared = resetAuxiliary(options, purpose);
 	if (purpose === 'deep') return { ...cleared, deep: { ...cleared.deep, model: choice } };
-	const key = purpose === 'extract' ? 'extractModel' : 'consolidateModel';
-	return {
-		...cleared,
-		background: { extractModel: null, consolidateModel: null, ...cleared.background, [key]: choice },
-	};
+	return { ...cleared, background: { ...cleared.background, model: choice } };
 }
 
 export type Mutation = {

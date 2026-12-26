@@ -1,5 +1,5 @@
-import { actorOf, libraryIdOf, recordScopeAccess, workspaceKeyOf, type MemoryV2Internal } from './internal';
-import { loadRecord, mapRelation, parseOperation, rowNumber, rowString } from './rows';
+import { actorOf, recordScopeAccess, workspaceKeyOf, type MemoryV2Internal } from './internal';
+import { loadRecord, mapRelation, parseOperation, rowNumber } from './rows';
 import type { MemoryV2Context, MemoryV2Relation } from './types';
 
 export interface VisibleOperation {
@@ -8,12 +8,6 @@ export interface VisibleOperation {
 	action: string;
 	targets: { id:string; version?:number }[];
 	undone: boolean;
-}
-export interface VisibleImport {
-	id: string;
-	at: number;
-	status: string;
-	targetIds: string[];
 }
 export interface ManagementPage<T> { rows:T[]; next?:number }
 
@@ -73,28 +67,5 @@ export async function listChanges(rt: MemoryV2Internal, ctx: MemoryV2Context, be
 			if (rows.length===24) return {rows,next:end};
 		}
 		if (page.length<64) return {rows};
-	}
-}
-
-export async function listImportBatches(rt: MemoryV2Internal, ctx: MemoryV2Context, before?:number): Promise<ManagementPage<VisibleImport>> {
-	const view = await viewOf(rt,ctx);
-	const rows:VisibleImport[] = [];
-	if (!view) return {rows};
-	const {db,actor,visible} = view;
-	const libraryId = await libraryIdOf(rt);
-	let end = cursor(before);
-	for (;;) {
-		const page = db.prepare('SELECT rowid AS seq,id,created_at,status FROM import_batches WHERE actor=? AND library_id=? AND rowid<? ORDER BY rowid DESC LIMIT 32')
-			.all(actor,libraryId,end);
-		for (const row of page) {
-			end = rowNumber(row,'seq');
-			const id = rowString(row,'id');
-			const ids = db.prepare("SELECT DISTINCT record_id FROM import_items WHERE batch_id=? AND status IN ('imported','undone') AND record_id IS NOT NULL").all(id)
-				.map(item=>rowString(item,'record_id'));
-			if (!ids.length || !ids.every(target=>visible(target))) continue;
-			rows.push({id,at:rowNumber(row,'created_at'),status:rowString(row,'status'),targetIds:ids});
-			if (rows.length===12) return {rows,next:end};
-		}
-		if (page.length<32) return {rows};
 	}
 }

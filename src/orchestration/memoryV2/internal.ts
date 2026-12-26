@@ -280,10 +280,12 @@ export function assertRecordAccess(
 	throw new MemoryV2Error('denied', '记忆作用范围无法核验。', { reason: access.reason ?? 'scope' });
 }
 
-export function registerWorkspace(db: import('../knowledge/sqlite').SqliteDatabase, binding: MemoryV2WorkspaceBinding, now: number): void {
-	db.prepare(`INSERT INTO workspaces(key, kind, canonical_path, device_binding, library_id, created_at)
-		VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET canonical_path = excluded.canonical_path, kind = excluded.kind`)
-		.run(binding.key, binding.kind, binding.canonicalPath, binding.deviceBinding, binding.libraryId, now);
+export function registerWorkspace(db: import('../knowledge/sqlite').SqliteDatabase, binding: MemoryV2WorkspaceBinding, now: number, workspace?: Workspace): void {
+	const version=workspace?.mode==='directory' && workspace.path===binding.canonicalPath ? workspace.version : undefined;
+	db.prepare(`INSERT INTO workspaces(key, kind, canonical_path, device_binding, library_id, created_at,directory_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET canonical_path = excluded.canonical_path,
+		kind = excluded.kind,directory_version=coalesce(excluded.directory_version,workspaces.directory_version)`)
+		.run(binding.key, binding.kind, binding.canonicalPath, binding.deviceBinding, binding.libraryId, now,version??null);
 }
 
 export function registerScopeBinding(db: import('../knowledge/sqlite').SqliteDatabase, resolved: ResolvedScope, bindingWorkspaceKey: string | null, binding?: MemoryV2WorkspaceBinding | null): void {

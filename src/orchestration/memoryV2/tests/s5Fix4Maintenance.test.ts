@@ -64,6 +64,7 @@ void test('S5-FIX4-D 递增时钟下同一版本集只生成一份有效建议',
 	await task(h,'first',BELIEF.quote);
 	await task(h,'second','以后外发周报只列风险。');
 	await h.service.backgroundDrain();
+	await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace'});
 	await h.service.backgroundDrain();
 	const proposals = await rows(h,"SELECT id FROM derived_items WHERE kind='consolidation-pattern' AND status='valid'");
 	assert.deepEqual([proposals.length,h.dispatches,h.calls.filter(r=>r.system===DREAM_SYSTEM_PROMPT).length,h.calls.filter(r=>r.system===WIKI_SYSTEM_PROMPT).length],[1,5,1,1]);

@@ -93,22 +93,6 @@ export function insertManualSource(db: SqliteDatabase, recordId: string, version
 	return fields.id;
 }
 
-/** 旧库导入来源：与用户直接录入分开保留性质，记录原始格式与条目身份，不伪装成手写。 */
-export function insertLegacyImportSource(db: SqliteDatabase, recordId: string, version: number, content: string, actor: string, now: number, legacy: { legacyKey: string; format: string }): string {
-	const fields = manualSourceFields(recordId, version, content, now, actor);
-	const block = db.prepare('SELECT reason FROM source_blocks WHERE key = ?').get(fields.blockKey);
-	const status = block ? 'blocked' : 'active';
-	const blockReason = block ? (rowString(block, 'reason') || '来源已屏蔽') : null;
-	db.prepare(`INSERT OR IGNORE INTO sources(id, kind, identity_key, block_key, independence_key, fingerprint, status,
-		content_fingerprint, manual_version, manual_at, locator_json, created_at, verified_at, block_reason)
-		VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-		.run(fields.id, fields.identityKey, fields.blockKey, fields.independenceKey, fields.fingerprint, status,
-			fields.contentFingerprint, fields.manualVersion, fields.manualAt,
-			JSON.stringify({ conversationId: '', origin: 'legacy-import', legacyKey: legacy.legacyKey, format: legacy.format }),
-			fields.createdAt, fields.verifiedAt, blockReason);
-	return fields.id;
-}
-
 export function fieldsFromVersionRow(row: Row): NewVersionFields {
 	return {
 		title: rowString(row, 'title'), summary: rowString(row, 'summary'), body: rowString(row, 'body'),

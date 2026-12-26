@@ -1,3 +1,4 @@
+import { topicDetail, topicFor, currentMembers } from './topics';
 import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteDatabase } from '../knowledge/sqlite';
@@ -58,6 +59,8 @@ export interface SavedMemoryV2SearchReceipt {
 	mode: MemoryV2SearchMode;
 	status: MemoryV2SearchResult['status'];
 	items: MemoryV2ReceiptItemRef[];
+	topicId?:string;
+	topicVersion?:number;
 	detailTruncated?: boolean;
 	truncated?: boolean;
 	excerptRef?: string;
@@ -143,12 +146,13 @@ export function isSavedMemoryV2Receipt(value: unknown): value is SavedMemoryV2Re
 	if (item.callId !== undefined && (typeof item.callId !== 'string' || !safeIdPattern.test(item.callId))) return false;
 	if (item.fragment !== undefined && !validFragment(item.fragment)) return false;
 	if (item.tool === 'SearchMemory') {
-		const allowed = new Set(['version', 'tool', 'token', 'mode', 'status', 'items', 'detailTruncated', 'truncated', 'excerptRef', 'job', 'callId', 'fragment', 'binding']);
+		const allowed = new Set(['version', 'tool', 'token', 'mode', 'status', 'items','topicId','topicVersion', 'detailTruncated', 'truncated', 'excerptRef', 'job', 'callId', 'fragment', 'binding']);
 		if (!Object.keys(item).every(key => allowed.has(key))) return false;
 		if (!['fast', 'detail', 'relation', 'timeline', 'source', 'history', 'deep'].includes(item.mode as string)) return false;
 		if (!searchStatuses.includes(item.status as never)) return false;
 		if (!Array.isArray(item.items) || item.items.length > 20 || !item.items.every(validRef)) return false;
 		if (new Set(item.items.map(ref => (ref).alias)).size !== item.items.length) return false;
+		if (item.topicId !== undefined && (item.mode!=='detail' || typeof item.topicId!=='string'|| !/^T[a-f0-9]+$/u.test(item.topicId) || !Number.isSafeInteger(item.topicVersion))) return false;
 		if (item.detailTruncated !== undefined && typeof item.detailTruncated !== 'boolean') return false;
 		if (item.truncated !== undefined && typeof item.truncated !== 'boolean') return false;
 		if (item.excerptRef !== undefined && (typeof item.excerptRef !== 'string' || !safeIdPattern.test(item.excerptRef))) return false;
@@ -429,6 +433,8 @@ export function allMemoryV2ReceiptsAt(deliveries: readonly { kind: string }[]): 
 
 export interface ReceiptIssueSearchMeta {
 	mode: MemoryV2SearchMode;
+	topicId?:string;
+	topicVersion?:number;
 	detailTruncated?: boolean;
 	truncated?: boolean;
 	excerptRef?: string;
@@ -557,8 +563,6 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 			workspaceKey: await import('./internal').then(module => module.workspaceKeyOf(rt, ctx)).catch(() => null), conversationId: ctx.conversationId,
 			taskId: ctx.taskId, targetVersion: ctx.targetVersion,
 		}, library.masterEnabled, false, {
-			extractEnabled: library.extractEnabled, extractAuthorized: library.extractAuthorized,
-			consolidateEnabled: library.consolidateEnabled, consolidateAuthorized: library.consolidateAuthorized,
 			deepEnabled: library.deepEnabled, deepAuthorized: library.deepAuthorized,
 		});
 		return evaluation.state === 'allowed' && evaluation.tools.write && evaluation.purposes['tool-write']?.allowed === true;
@@ -677,6 +681,12 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 		if (!validated.ok) return { ok: false };
 		const aliasDb = await rt.db.readDb();
 		if (!aliasDb) return { ok: false };
+		if (descriptor.topicId) {
+			const topic=topicFor(aliasDb,descriptor.topicId);
+			if (!topic || topic.version!==descriptor.topicVersion) return {ok:false};
+			const members=currentMembers(aliasDb,String(topic.id));
+			if (!descriptor.items.every(item=>members.some(r=>r.record_id===item.recordId && r.version===item.version))) return {ok:false};
+		}
 		for (const item of descriptor.items) {
 			if (isHistoryAlias(item.alias)) {
 				if (descriptor.mode !== 'deep' || !options.deepSent?.history?.some(ref =>
@@ -734,6 +744,11 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 
 	function buildSearchFromRecords(descriptor: SavedMemoryV2SearchReceipt, records: readonly MemoryV2RecordLike[]): MemoryV2SearchResult {
 		const items = records.map(item => ({ ...getSearch().cardFor(item.db, item.record), id: item.alias }));
+		if (descriptor.mode === 'detail' && descriptor.topicId) {
+			const topic=records.length?topicFor(records[0]!.db,descriptor.topicId):undefined;
+			const detail=topicDetail(records.map(r=>r.record),topic,!!descriptor.truncated);
+			return emptySearch('ok',{items,...detail});
+		}
 		if (descriptor.mode === 'detail') {
 			const detail = getSearch().detailFor(records[0]!.record);
 			return emptySearch('ok', { items: [items[0]!], detail: detail.detail, truncated: detail.truncated });
@@ -790,6 +805,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 			}
 			const descriptor: SavedMemoryV2SearchReceipt = {
 				version: 1, tool: 'SearchMemory', token, mode: meta.mode, status: result.status, items,
+				...(meta.topicId && db && result.status==='ok'?{topicId:meta.topicId,topicVersion:Number(topicFor(db,meta.topicId)?.version)}:{}),
 				...(meta.detailTruncated !== undefined ? { detailTruncated: meta.detailTruncated } : {}),
 				...(meta.truncated !== undefined ? { truncated: meta.truncated } : {}),
 				...(meta.excerptRef ? { excerptRef: meta.excerptRef } : {}),
@@ -939,7 +955,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 					if (!excerpt) return { content: staleSearchJson(), descriptor: saved, stale: true };
 					result.excerpt = excerpt;
 				}
-				if (saved.mode === 'detail' && result.items[0]) {
+				if (saved.mode === 'detail' && !saved.topicId && result.items[0]) {
 					const detail = getSearch().detailFor(records[0]!.record);
 					result.detail = detail.detail; result.truncated = detail.truncated;
 				}

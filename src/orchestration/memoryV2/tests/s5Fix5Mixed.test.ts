@@ -13,7 +13,7 @@ async function restart() {
 	const { vault, job } = childPayload() as { vault:string; job:string };
 	let sends = 0;
 	const service = createMemoryV2Service({vaultRoot:vault,ownerContext:TEST_OWNER,deviceBinding:TEST_DEVICE,
-		conversations:conversationStore(vault),background:{idleDelayMs:60000,resolveExtractReceiver:()=>R,
+		conversations:conversationStore(vault),background:{idleDelayMs:60000,resolveReceiver:()=>R,
 			send:async req=>{await req.onDispatch!(ADDRESS,0); sends++;return json({candidates:[]});}}});
 	try {
 		await service.backgroundRecover();
@@ -57,7 +57,7 @@ if (process.env.SCRIBE_FIX3_CHILD === 'mixed-restart') {
 					await h.service.dispose();
 					const child=runChildProcess(__filename,'mixed-restart',{vault:h.vault,job:first.id});
 					assert.equal(child.code,0,child.stderr);
-					h.service=makeService(t,h.vault,{conversations:h.raw,background:{idleDelayMs:60000,resolveExtractReceiver:()=>R,
+					h.service=makeService(t,h.vault,{conversations:h.raw,background:{idleDelayMs:60000,resolveReceiver:()=>R,
 						send:async req=>{await req.onDispatch!(ADDRESS,0);sent++;return json({candidates});}}});
 				} else {
 					if (mode==='revoked') h.authorize.allowed=false;

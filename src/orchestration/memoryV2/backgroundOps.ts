@@ -1,3 +1,9 @@
+import { completeMaintenance, maintenancePlan, topicStates } from './maintenance';
+import { refreshDirectory, repairTopics } from './topics';
+import { publish } from './pair';
+import { branchGroup, demoteRules, noteHabit, personalChannel, reconcileObservations } from './habits';
+import { organizerKey } from './recipientConsent';
+import { takeExecutor } from './executor';
 import { randomUUID } from 'node:crypto';
 import { clearTimeout, setTimeout, clearInterval, setInterval } from 'node:timers';
 import type { ConversationSnapshot, ModelRequest, ModelResponse, ModelUsageKind } from '../../types';
@@ -6,11 +12,11 @@ import { inTransaction } from './db';
 import { yieldToRetrieval } from './retrievalPriority';
 import {
 	backgroundSystemPrompt, parseBackgroundOutput, renderBackgroundUserMessage, validateBackgroundInput,
-	dreamProposalSupported, wikiOutputSupported, reconcileSupported, protocolInputBytes,
+	dreamProposalSupported, wikiOutputSupported, reconcileSupported, candidateSupported,
 	type BackgroundCandidate, type BackgroundCard, type BackgroundEvidence, type BackgroundStage,
 	type DreamProposal, type ReconcileOutput, type WikiOutput,
 } from './backgroundContract';
-import { admitCandidate, evidenceOverturned, transferableBatch, projectEvidence, contradictsQuote, orderContradicts, type EvidenceEntry } from './backgroundEvidence';
+import { originalStatement, admitCandidate, evidenceOverturned, transferableBatch, projectEvidence, extractionPackets, contradictsQuote, orderContradicts, type EvidenceEntry } from './backgroundEvidence';
 import { canTransferRecord } from './materialPolicy';
 import { groundedProposal, invocationOf, sourceCondition } from './backgroundGrounding';
 import { autoLearnEligibility, evaluateGrantPure, normalizeRecipientBinding, recipientMatches, type AutoLearnRun } from './grants';
@@ -26,9 +32,6 @@ import { discardLegacyProgress, cursorFor, resolveCursor, mergeWiki, packetCurso
 import { maintainLocalIndex } from './backgroundIndex';
 import { MemoryV2Error, type MemoryV2Context, type MemoryV2RecipientBinding, type MemoryV2ScopeType, type MemoryV2TaskGrant } from './types';
 
-/** 第五阶段后台引擎：真实落盘事件驱动、条件领取、逐次派发计费、来源撤回与重启恢复。
- *  同步回调只登记标识；模型调用独立授权、共用日月限额；提交事务校验领取代次、状态、授权、输入与目标版本。 */
-
 type Db = SqliteDatabase;
 type Row = Record<string, unknown>;
 
@@ -42,27 +45,12 @@ function ownerStillRunning(token: string): boolean {
 	catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH'; }
 }
 
-export interface MemoryV2BackgroundLimits {
-	dailyLimit: number;
-	monthlyLimit: number;
-	maxInputBytes: number;
-	maxOutputTokens: number;
-	timeoutMs: number;
-}
-
-export const DEFAULT_MEMORY_V2_BACKGROUND_LIMITS: MemoryV2BackgroundLimits = {
-	dailyLimit: 12, monthlyLimit: 120, maxInputBytes: 12_000, maxOutputTokens: 1_500, timeoutMs: 60_000,
-};
-
 export interface MemoryV2BackgroundOptions {
-	resolveExtractReceiver?: () => MemoryV2RecipientBinding | undefined;
-	resolveConsolidateReceiver?: () => MemoryV2RecipientBinding | undefined;
+	resolveReceiver?: () => MemoryV2RecipientBinding | undefined;
 	send?: (request: ModelRequest, onUsage?: (receipt: import('../../types').ModelUsageReceipt) => void) => Promise<ModelResponse>;
 	modelPrice?: (receiver: MemoryV2RecipientBinding) => { input: number; output: number; cacheRead: number; cacheWrite: number; endpoint: string } | undefined;
 	paused?: () => boolean;
-	limits?: Partial<MemoryV2BackgroundLimits>;
-	/** 动态限额：每次派发前重读当前配置，服务装配后修改立即生效。 */
-	resolveLimits?: () => Partial<MemoryV2BackgroundLimits> | undefined;
+	contextWindow?: (receiver:MemoryV2RecipientBinding)=>number|undefined;
 	skillsEnabled?: () => boolean;
 	onJobChange?: () => void;
 	/** 本地索引维护使用的虚构或内置本机嵌入器；缺失时只维护文本与关系索引。 */
@@ -76,7 +64,7 @@ export interface MemoryV2BackgroundOptions {
 	leaseMs?: number;
 }
 
-export type BackgroundJobStatus = 'queued' | 'running' | 'waiting-auth' | 'waiting-quota' | 'success' | 'failed' | 'cancelled' | 'stale';
+export type BackgroundJobStatus = 'queued' | 'running' | 'waiting-model' | 'success' | 'failed' | 'cancelled' | 'stale';
 export type BackgroundJobKind = 'extract' | 'reconcile' | 'dream' | 'wiki' | 'index';
 
 export interface BackgroundJobInfo {
@@ -94,6 +82,7 @@ export interface BackgroundJobInfo {
 }
 
 interface JobPayload {
+	topicId?:string;through?:number;periodic?:boolean;
 	rebuildIndex?: boolean;
 	conversationId?: string;
 	taskId?: string;
@@ -111,13 +100,13 @@ interface JobPayload {
 }
 
 interface Claim {
+	feedbackGroup?:string;
 	token: string;
 	generation: number;
 	sourceQueries?: { query: import('./types').MemoryV2SourceQuery; fingerprint: string }[];
 }
 
 export interface BackgroundEngine {
-	quotaSnapshot(db: Db, ctx: MemoryV2Context, at: number): import('./types').MemoryV2QuotaSnapshot;
 	notifyCommitted(conversationId: string, entries: readonly unknown[]): void;
 	/** 落盘内等待登记：在会话存储写入前持久化事件意图，进程退出也不丢任务。 */
 	persistIntent(conversationId: string, entries: readonly unknown[]): Promise<void>;
@@ -141,35 +130,11 @@ export interface BackgroundEngine {
 	dispose(): Promise<void>;
 }
 
-function pad(value: number): string {
-	return value < 10 ? '0' + value : String(value);
-}
-
-function localDay(ms: number): string {
-	const date = new Date(ms);
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
-function localMonth(ms: number): string {
-	const date = new Date(ms);
-	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
-}
-
 function usageKindOf(stage: BackgroundStage): ModelUsageKind {
 	if (stage === 'extract') return 'memory-extract';
 	if (stage === 'reconcile') return 'memory-reconcile';
 	if (stage === 'dream') return 'memory-consolidate';
 	return 'memory-wiki';
-}
-
-function metaGet(db: Db, key: string): number {
-	const row = db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as { value?: unknown } | undefined;
-	const value = Number(row?.value ?? 0);
-	return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
-}
-
-function metaSet(db: Db, key: string, value: number): void {
-	db.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, String(Math.max(0, Math.floor(value))));
 }
 
 function isTerminal(status: string): boolean {
@@ -211,8 +176,32 @@ function cardOf(record: { id: string; version: number; scope: { type: MemoryV2Sc
 	};
 }
 
+// 日期相同也可能先后改过默认顺序。只比较同一场景、明确相反的两条完整原话。
+// 以成功任务的完成时间为准，重放、历史补录和裁决先后都不能证明新旧。
+function defaultOrderChange(db:Db, old:Row, next:BackgroundCandidate, source:string, sourceId:string) {
+	const id=String(old.id);
+	const rule=db.prepare('SELECT locked,deleted,channel,text FROM resident.rules WHERE record_id=?').get(id);
+	if (!rule) return;
+	if (rule.locked || rule.deleted) return 'review';
+	const prior=rowString(old,'summary');
+	const statement=next.quote;
+	if (rule.channel!=='direct' || !rowString(rule,'text').startsWith(prior) || old.status!=='active'
+		|| next.kind!=='belief' || source.trim()!==statement || next.summary!==statement
+		|| personalChannel(statement,source)!=='direct' || next.subject!==old.subject || !next.when || next.when!==old.conditions
+		|| !/默认/u.test(statement) || /(?:除非|例外|仅|如果|但|否则|除了|条件|前提)/u.test(prior+statement)
+		|| !orderContradicts(statement,prior)) return;
+	const events=db.prepare(`SELECT s.id,MAX(e.finished_at) AS at FROM sources s
+		LEFT JOIN background_events e ON e.conversation_id=s.conversation_id AND e.task_id=s.task_id AND e.status='done'
+		WHERE s.id=? OR s.id IN (SELECT source_id FROM record_sources WHERE record_id=? AND version=?)
+		GROUP BY s.id`).all(sourceId,id,Number(old.current_version));
+	const time=events.find(row=>row.id===sourceId)?.at;
+	const earlier=events.filter(row=>row.id!==sourceId);
+	return typeof time==='number' && earlier.length && earlier.every(row=>typeof row.at==='number' && row.at<time)
+		? 'supersede' : 'review';
+}
+
 function factLabel(value: string): string {
-	return value.normalize('NFKC').toLowerCase().replace(/^(?:请记住|以后|今后|从现在起)[：:，, ]*/u,'')
+	return value.normalize('NFKC').toLowerCase().replace(/^(?:(?:请)?记住[：:]|请记住|以后|今后|从现在起)[：:，, ]*/u,'')
 		.replace(/[\s，,。；;：:、.]/gu,'');
 }
 
@@ -277,9 +266,26 @@ function wikiPageId(scopeType: MemoryV2ScopeType, scopeKey: string, topic: strin
 
 export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2BackgroundOptions = {}): BackgroundEngine {
 	let paused = false;
+	let executor: ReturnType<typeof takeExecutor>;
+	async function exclusive<T>(stage:string, fallback:T, run:()=>Promise<T>):Promise<T> {
+		const db = await rt.db.readDb();
+		if (!db || disposed) return fallback;
+		const lease = takeExecutor(db,stage,rt.now,leaseDuration,()=>{
+			for (const controller of activeControllers.values()) controller.abort();
+		});
+		if (!lease) { schedule(); return fallback; }
+		executor=lease;
+		try {
+			const expected=db.prepare("SELECT value FROM meta WHERE key='organizer'").get()?.value;
+			if(expected && expected!==organizerKey(organizer(),options.paused?.(),options.skillsEnabled?.())) return fallback;
+			return await run();
+		}
+		finally { executor=undefined; lease.release(); }
+	}
 	let disposed = false;
 	let scheduled: ReturnType<typeof setTimeout> | undefined;
 	let editsOnly = false;
+	let wakeTimer:ReturnType<typeof setTimeout>|undefined;
 	const leaseDuration = options.leaseMs && options.leaseMs > 0 ? options.leaseMs : 120_000;
 	const activeControllers = new Map<string, AbortController>();
 	const notify = () => { try { options.onJobChange?.(); } catch { /* 界面刷新失败不影响任务 */ } };
@@ -288,19 +294,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 	const pendingIndex = new Map<string, { ctx: MemoryV2Context | undefined; scopeType: MemoryV2ScopeType }>();
 	const idleDelay = options.idleDelayMs ?? 2_000;
 
-	function limitsNow(): MemoryV2BackgroundLimits {
-		let dynamic: Partial<MemoryV2BackgroundLimits> | undefined;
-		try { dynamic = options.resolveLimits?.(); } catch { dynamic = undefined; }
-		return { ...DEFAULT_MEMORY_V2_BACKGROUND_LIMITS, ...(options.limits ?? {}), ...(dynamic ?? {}) };
+	function organizer(): MemoryV2RecipientBinding | undefined {
+		try { return normalizeRecipientBinding(options.resolveReceiver?.()); } catch { return undefined; }
 	}
 
-	function extractReceiver(): MemoryV2RecipientBinding | undefined {
-		try { return normalizeRecipientBinding(options.resolveExtractReceiver?.()); } catch { return undefined; }
-	}
-
-	function consolidateReceiver(): MemoryV2RecipientBinding | undefined {
-		try { return normalizeRecipientBinding(options.resolveConsolidateReceiver?.()); } catch { return undefined; }
-	}
 
 	/** 非阻塞空闲调度：落盘事件与记录变更只安排一次延迟处理，不等待模型。 */
 	function schedule(edit = false): void {
@@ -319,46 +316,13 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		(scheduled as { unref?: () => void }).unref?.();
 	}
 
-	function quotaKeys(at: number) {
-		return { day: `bg_calls:day:${localDay(at)}`, month: `bg_calls:month:${localMonth(at)}` };
+	function reserveRequestTx(db:Db,jobId:string,stage:BackgroundStage,requestId:string,now:number) {
+		db.prepare('INSERT INTO background_requests(id,job_id,stage,request_id,created_at) VALUES(?,?,?,?,?)').run(requestId,jobId,stage,requestId,now);
+		return {ok:true as const};
 	}
 
-	function quotaSnapshot(db: Db, _ctx: MemoryV2Context, at: number) {
-		const keys = quotaKeys(at);
-		const limits = limitsNow();
-		return {day:metaGet(db,keys.day),month:metaGet(db,keys.month),dayLimit:limits.dailyLimit,monthLimit:limits.monthlyLimit};
-	}
-
-	function quotaReason(db: Db, at: number): string | undefined {
-		const limits = limitsNow();
-		const keys = quotaKeys(at);
-		if (metaGet(db, keys.day) >= limits.dailyLimit) return 'daily-limit';
-		if (metaGet(db, keys.month) >= limits.monthlyLimit) return 'monthly-limit';
-		return undefined;
-	}
-
-	/** 逐次请求独立预留：每次独立模型请求拥有持久唯一标识与台账行，额度计数等于预留数。 */
-	function reserveRequestTx(db: Db, jobId: string, stage: BackgroundStage, requestId: string, now: number): { ok: true; day: string; month: string } | { ok: false; reason: string } {
-		const reason = quotaReason(db, now);
-		if (reason) return { ok: false, reason };
-		const keys = quotaKeys(now);
-		metaSet(db, keys.day, metaGet(db, keys.day) + 1);
-		metaSet(db, keys.month, metaGet(db, keys.month) + 1);
-		db.prepare('INSERT INTO background_requests(id, job_id, stage, request_id, quota_day, quota_month, dispatched, outcome, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)')
-			.run(requestId, jobId, stage, requestId, localDay(now), localMonth(now), 'reserved', now);
-		return { ok: true, day: localDay(now), month: localMonth(now) };
-	}
-
-	function releaseQuotaTx(db: Db, day: string, month: string): void {
-		metaSet(db, `bg_calls:day:${day}`, Math.max(0, metaGet(db, `bg_calls:day:${day}`) - 1));
-		metaSet(db, `bg_calls:month:${month}`, Math.max(0, metaGet(db, `bg_calls:month:${month}`) - 1));
-	}
-
-	/** 只归还确实存在且尚未派发的预留；已派发或未知结果保留占用。 */
-	function releaseRequestTx(db: Db, jobId: string, requestId: string): void {
-		const row = db.prepare("UPDATE background_requests SET outcome='released' WHERE id=? AND job_id=? AND outcome='reserved' AND dispatched=0 RETURNING quota_day,quota_month")
-			.get(requestId, jobId);
-		if (row) releaseQuotaTx(db, rowString(row, 'quota_day'), rowString(row, 'quota_month'));
+	function releaseRequestTx(db:Db,jobId:string,requestId:string) {
+		db.prepare("UPDATE background_requests SET outcome='released' WHERE id=? AND job_id=? AND outcome='reserved' AND dispatched=0").run(requestId,jobId);
 	}
 
 	function releaseJobUndispatchedTx(db: Db, jobId: string): void {
@@ -368,6 +332,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 
 	/** 领取代次守卫：只有当前领取者仍持有运行中任务时才接受派发/提交标记。 */
 	function claimHolds(db: Db, jobId: string, claim: Claim): boolean {
+		if (!executor?.valid()) return false;
 		const job = db.prepare('SELECT claim_token, claim_generation, status FROM background_jobs WHERE id = ? AND actor = ? AND lease_expires_at > ?').get(jobId, rt.ownerContext, rt.now());
 		return Boolean(job) && rowString(job, 'claim_token') === claim.token
 			&& rowNumber(job, 'claim_generation') === claim.generation && rowString(job, 'status') === 'running';
@@ -433,7 +398,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			if (kind === 'wiki' && !payload.autoWiki && receiver && grantId) {
 				db.prepare(`UPDATE background_jobs SET payload_json=?,receiver_json=?,grant_id=?,updated_at=?
 					WHERE id=? AND kind='wiki' AND actor=? AND library_id=? AND target_version=? AND dispatched=0
-					AND status IN ('queued','waiting-quota') AND json_extract(payload_json,'$.autoWiki')=1`)
+					AND status IN ('queued') AND json_extract(payload_json,'$.autoWiki')=1`)
 					.run(JSON.stringify(payload),JSON.stringify(receiver),grantId,now,rowString(existing,'id'),
 						rt.ownerContext,binding.libraryId,binding.targetVersion);
 				return undefined;
@@ -460,14 +425,9 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		return id;
 	}
 
-	async function settingsAllowed(kind: BackgroundJobKind, historyBatch = false): Promise<boolean> {
-		const db = await rt.db.readDb();
-		if (!db) return false;
-		const settings = readLibrarySettings(db,rt);
-		if (!settings.masterEnabled) return false;
-		if (kind === 'index') return true;
-		if (kind === 'extract' || kind === 'reconcile') return historyBatch || (settings.extractEnabled && settings.extractAuthorized);
-		return settings.consolidateEnabled && settings.consolidateAuthorized;
+	async function settingsAllowed():Promise<boolean> {
+		const db=await rt.db.readDb();
+		return !!db && readLibrarySettings(db,rt).masterEnabled;
 	}
 
 	async function backgroundContext(payload: JobPayload): Promise<MemoryV2Context | undefined> {
@@ -481,13 +441,20 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 	}
 
 	// 授权和待办均以相同的实际版本集为准。新增成员不会改变已有记录的版本，必须重算完整集合。
-	function maintenanceVersion(db: Db, scopeType: MemoryV2ScopeType, key: string, topic?: string): string {
+	function memberOf(db:Db,record:{id:string;subject?:string;topic?:string},topic:string,topicId?:string) {
+		if(topicId) return !!db.prepare('SELECT 1 FROM members WHERE record_id=? AND topic_id=?').get(record.id,topicId);
+		return record.topic===topic || record.subject===topic ||
+			!!db.prepare('SELECT 1 FROM members m JOIN topics t ON t.id=m.topic_id WHERE m.record_id=? AND t.title=?').get(record.id,topic);
+	}
+
+	function maintenanceVersion(db: Db, scopeType: MemoryV2ScopeType, key: string, topic?: string,topicId?:string): string {
 		const now = rt.now();
 		const rows = db.prepare(`SELECT r.id,r.current_version,r.subject,r.topic,v.title,v.summary,v.body,v.conditions
 			FROM records r JOIN record_versions v ON v.record_id=r.id AND v.version=r.current_version
 			WHERE r.scope_type=? AND r.scope_key=? AND r.status='active' AND r.verification='ok'
 			AND r.kind NOT IN ('topic','task') AND (v.valid_from IS NULL OR v.valid_from<=?) AND (v.valid_until IS NULL OR v.valid_until>?)
-			AND (? IS NULL OR r.subject=? OR r.topic=?)`).all(scopeType,key,now,now,topic ?? null,topic ?? null,topic ?? null);
+			AND (? IS NULL OR EXISTS(SELECT 1 FROM members WHERE record_id=r.id AND topic_id=?))
+			AND (? IS NULL OR r.subject=? OR r.topic=? OR EXISTS(SELECT 1 FROM members m JOIN topics t ON t.id=m.topic_id WHERE m.record_id=r.id AND t.title=?))`).all(scopeType,key,now,now,topicId??null,topicId??null,topicId?null:topic??null,topic??null,topic??null,topic??null);
 		return versionFingerprint(rows.filter(r => canTransferRecord({
 			title:rowString(r,'title'), summary:rowString(r,'summary'), body:rowString(r,'body'),
 			conditions:rowString(r,'conditions'), subject:rowString(r,'subject'), topic:rowString(r,'topic'),
@@ -499,7 +466,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		if (kind !== 'dream' && kind !== 'wiki') return true;
 		const payload = JSON.parse(rowString(job,'payload_json')) as JobPayload;
 		if (!payload.scopeKey || (kind === 'wiki' && !payload.topic)) return false;
-		return rowString(job,'target_version') === maintenanceVersion(db,payload.scopeType,payload.scopeKey,payload.topic);
+		return rowString(job,'target_version') === maintenanceVersion(db,payload.scopeType,payload.scopeKey,payload.topic,payload.topicId);
 	}
 
 	function assertMaintenanceCurrent(db: Db, jobId: string): void {
@@ -514,11 +481,12 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const db = await rt.db.writeDb();
 		const now = rt.now();
 		return inTransaction(db, () => {
+			if (!executor?.valid()) return {ok:false as const,reason:'claim-lost'};
 			const token = process.pid + ':' + randomUUID();
 			const leaseMs = leaseDuration;
 			const updated = db.prepare(`UPDATE background_jobs SET status = 'running', claim_token = ?, claim_generation = claim_generation + 1,
 				started_at = ?, lease_expires_at = ?, updated_at = ?, error = NULL
-				WHERE id = ? AND actor = ? AND status IN ('queued', 'waiting-quota')`)
+				WHERE id = ? AND actor = ? AND status IN ('queued')`)
 				.run(token, now, now + leaseMs, now, jobId, rt.ownerContext);
 			if (Number(updated.changes) !== 1) {
 				return { ok: false as const, reason: 'already-claimed' };
@@ -549,17 +517,15 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		if (!settings.masterEnabled) return { ok: false, reason: 'master-off' };
 		if (!maintenanceCurrent(db,row)) return { ok:false, reason:'version-changed' };
 		const historyBatch = payload.historyBatch === true;
-		if ((stage === 'extract' || stage === 'reconcile') && !historyBatch && !(settings.extractEnabled && settings.extractAuthorized)) return { ok: false, reason: 'feature-disabled' };
-		if ((stage === 'dream' || stage === 'wiki') && !(settings.consolidateEnabled && settings.consolidateAuthorized)) return { ok: false, reason: 'feature-disabled' };
 		// 重新解析当前接收方；与入队时保存的绑定不一致即失效。
-		const current = stage === 'extract' || stage === 'reconcile' ? extractReceiver() : consolidateReceiver();
+		const current = organizer();
 		const storedReceiver = normalizeRecipientBinding(rowString(row, 'receiver_json') ? JSON.parse(rowString(row, 'receiver_json')) as never : undefined);
 		if (storedReceiver && !recipientMatches(storedReceiver, current)) return { ok: false, reason: 'receiver-changed' };
 		if (!recipientMatches(current, receiver)) return { ok: false, reason: 'receiver-changed' };
 		const grantId = rowString(row, 'grant_id') || undefined;
 		const { getGrant } = await import('./grantsOps');
 		const grant = grantId ? await getGrant(rt, grantId) : undefined;
-		if (!grant || grant.revokedAt !== undefined) return { ok: false, reason: 'grant-missing' };
+		if ((!grant && (stage==='extract'||stage==='reconcile')) || grant?.revokedAt !== undefined) return { ok: false, reason: 'grant-missing' };
 		const ctx = await backgroundContext(payload);
 		if (!ctx) return { ok: false, reason: 'no-context' };
 		if (payload.scopeType !== 'personal') {
@@ -569,7 +535,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		}
 		if (stage === 'extract' || stage === 'reconcile') {
 			if (!payload.sourceVersion || !payload.conversationId || !payload.taskId || !rt.conversations) return { ok: false, reason: 'missing-source' };
-			if (historyBatch && !grant.batch?.items?.some(item => item.conversationId === payload.conversationId && item.taskId === payload.taskId
+			if (historyBatch && !grant?.batch?.items?.some(item => item.conversationId === payload.conversationId && item.taskId === payload.taskId
 				&& item.versionFingerprint === payload.sourceVersion)) return { ok: false, reason: 'source-changed' };
 			let fresh: ConversationSnapshot;
 			try { fresh = await rt.conversations.load(payload.conversationId); }
@@ -604,8 +570,6 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				workspaceKey: payload.scopeType === 'personal' ? 'personal' : rowString(row, 'workspace_key') || null, conversationId: payload.conversationId ?? '',
 				taskId: payload.taskId, targetVersion: rowString(row, 'target_version') || grant.targetVersion,
 			}, settings.masterEnabled, false, {
-				extractEnabled: settings.extractEnabled || historyBatch, extractAuthorized: settings.extractAuthorized || historyBatch,
-				consolidateEnabled: settings.consolidateEnabled, consolidateAuthorized: settings.consolidateAuthorized,
 				deepEnabled: settings.deepEnabled, deepAuthorized: settings.deepAuthorized,
 			});
 			if (!evaluation.purposes[purpose].allowed) return { ok: false, reason: evaluation.purposes[purpose].reason || 'grant-denied' };
@@ -627,6 +591,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 					const job = db.prepare('SELECT kind,payload_json,target_version FROM background_jobs WHERE id=?').get(jobId);
 					if (!job || !maintenanceCurrent(db,job)) { status = 'stale'; error = 'version-changed'; result = undefined; }
 				}
+				if (status==='success') completeMaintenance(db,jobId,rt.now());
 				const clearProgress = ['success','cancelled','stale'].includes(status)
 					|| error === 'restricted-batch' || error === 'candidate-unrecoverable';
 				if (clearProgress) {
@@ -650,27 +615,23 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		}
 	}
 
-	/** 发送一次独立后台请求：固定两段消息、工具为空、温度 0；逐次唯一请求标识、独立预留与领取代次守卫。 */
-	async function sendStage(jobId: string, stage: BackgroundStage, payload: unknown, receiver: MemoryV2RecipientBinding, signal: AbortSignal, maxInputBytes: number, claim: Claim): Promise<{ ok: true; content: string; stopReason: string } | { ok: false; reason: string; dispatched: boolean; quotaExhausted?: boolean }> {
+	/** 两段消息，不附工具。每次派发使用独立标识并校验执行代次。 */
+	async function sendStage(jobId: string, stage: BackgroundStage, payload: unknown, receiver: MemoryV2RecipientBinding, signal: AbortSignal, maxInputBytes: number|undefined, claim: Claim): Promise<{ ok: true; content: string; stopReason: string } | { ok: false; reason: string; dispatched: boolean }> {
 		if (!options.send) return { ok: false, reason: 'no-send-channel', dispatched: false };
 		if (!transferableBatch(payload)) return { ok: false, reason: 'restricted-batch', dispatched: false };
 		const inputCheck = validateBackgroundInput(stage, payload);
 		if (!inputCheck.ok) return { ok: false, reason: inputCheck.reason, dispatched: false };
 		const system = backgroundSystemPrompt(stage);
 		const user = renderBackgroundUserMessage(payload);
-		const limits = limitsNow();
-		const cap = Math.min(limits.maxInputBytes, maxInputBytes);
-		const rawBytes = Buffer.byteLength(system, 'utf8') + Buffer.byteLength(user, 'utf8');
-		// 此处只做组包预检，实际适配器还会在传输前核对最终序列化字节数。
-		const finalBytes = protocolInputBytes(system, user, receiver.model, limits.maxOutputTokens);
-		if (rawBytes > cap || finalBytes > cap) return { ok: false, reason: 'input-budget', dispatched: false };
+		const finalBytes=Buffer.byteLength(system)+Buffer.byteLength(user);
+		if (maxInputBytes!==undefined && finalBytes>maxInputBytes) return {ok:false,reason:'input-budget',dispatched:false};
 		const requestId = randomUUID();
 		const writeDb = await rt.db.writeDb();
 		const reserved = inTransaction(writeDb, () => {
 			if (!claimHolds(writeDb, jobId, claim)) return { ok: false as const, reason: 'claim-lost' };
 			return reserveRequestTx(writeDb, jobId, stage, requestId, rt.now());
 		});
-		if (!reserved.ok) return { ok: false, reason: reserved.reason, dispatched: false, quotaExhausted: reserved.reason.endsWith('-limit') };
+		if (!reserved.ok) return { ok: false, reason: reserved.reason, dispatched: false };
 		let dispatched = false;
 		let prepared = 0;
 		let rejection: string | undefined;
@@ -687,7 +648,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const check = await verifyClaim({ id: jobId }, claim, stage, receiver);
 			if (!check.ok) {
 				rejection = check.reason;
-				throw new MemoryV2Error('denied', '后台授权已变化。');
+				throw new MemoryV2Error('denied', '任务范围或接收方已变化。');
 			}
 			const batch = payload as { current?: BackgroundCard[]; items?: BackgroundCard[] };
 			const cache = createLiveSourceCheckCache();
@@ -700,11 +661,11 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			}
 			signal.throwIfAborted();
 		};
-		// 最后一道派发许可位于协议序列化之后。每个真实尝试都在同一事务内检查并消耗自己的额度。
+		// 最后一道派发许可位于协议序列化之后。每次真实尝试都在同一事务内核对执行权并登记。
 		const permit = async (address: string, bytes: number) => {
-			if (bytes > Math.min(cap, limitsNow().maxInputBytes)) {
+			if (maxInputBytes!==undefined && bytes>maxInputBytes) {
 				rejection = 'input-budget';
-				throw new MemoryV2Error('denied', '后台输入超出预算。');
+				throw new MemoryV2Error('denied', '手动历史批次超出已确认范围。');
 			}
 			await verifyTransport(address);
 			const id = dispatched ? randomUUID() : requestId;
@@ -715,23 +676,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 					const live = writeDb.prepare('SELECT kind,payload_json,target_version FROM background_jobs WHERE id=?').get(jobId);
 					if (!live || !maintenanceCurrent(writeDb,live)) return 'version-changed';
 				}
-				// 首次派发只消费自己仍持有的预留。跨日时在同一事务中转移，不复活已释放的预留。
-				if (!dispatched) {
-					const own = writeDb.prepare("SELECT quota_day,quota_month FROM background_requests WHERE id=? AND job_id=? AND dispatched=0 AND outcome='reserved'").get(id, jobId);
-					if (!own) return 'claim-lost';
-					const day = rowString(own, 'quota_day'), month = rowString(own, 'quota_month');
-					const keys = quotaKeys(now), current = limitsNow();
-					if (metaGet(writeDb, keys.day) - Number(day === localDay(now)) >= current.dailyLimit) return 'daily-limit';
-					if (metaGet(writeDb, keys.month) - Number(month === localMonth(now)) >= current.monthlyLimit) return 'monthly-limit';
-					if (day !== localDay(now) || month !== localMonth(now)) {
-						releaseQuotaTx(writeDb, day, month);
-						metaSet(writeDb, keys.day, metaGet(writeDb, keys.day) + 1);
-						metaSet(writeDb, keys.month, metaGet(writeDb, keys.month) + 1);
-						writeDb.prepare('UPDATE background_requests SET quota_day=?,quota_month=? WHERE id=?').run(localDay(now), localMonth(now), id);
-					}
-				} else {
-					const extra = reserveRequestTx(writeDb, jobId, stage, id, now);
-					if (!extra.ok) return extra.reason;
+				if (dispatched) {
+					reserveRequestTx(writeDb,jobId,stage,id,now);
 					writeDb.prepare("UPDATE background_requests SET outcome='attempted' WHERE id=? AND job_id=? AND outcome='dispatched'")
 						.run(currentId, jobId);
 				}
@@ -744,8 +690,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		};
 		const request: ModelRequest = {
 			providerId: receiver.providerId, model: receiver.model, system,
-			messages: [{ role: 'user', content: user }], tools: [], maxTokens: limits.maxOutputTokens,
-			temperature: 0, signal, maxRetries: 0, containsLocalEvidence: true, usageKind: usageKindOf(stage),
+			messages: [{ role: 'user', content: user }], tools: [],
+			signal, containsLocalEvidence: true, usageKind: usageKindOf(stage),
 			requestCapture: { taskId: jobId, requestId, attempt: 0, containsLocalEvidence: true, record: async () => {} },
 			beforeSend: verifyTransport,
 			onTransmission: verifyTransport,
@@ -775,7 +721,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				writeDb.prepare('UPDATE background_requests SET outcome=? WHERE id=?').run(unknown ? 'unknown' : 'failed', currentId);
 				writeDb.prepare('UPDATE background_jobs SET dispatch_outcome=? WHERE id=?').run(unknown ? 'unknown' : 'failed', jobId);
 			});
-			return { ok: false, reason, dispatched, quotaExhausted: !dispatched && reason.endsWith('-limit') };
+			return { ok: false, reason, dispatched };
 		}
 	}
 
@@ -854,7 +800,29 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const previous = cursor.decision;
 		if (previous && (previous.index !== index || previous.related !== relatedSignature)) return { applied:false, action:'stale-target' };
 		const exact = related.find(row => sameFact(row,candidate));
-		if (exact && !reviewOnly) return { applied: false, action: 'ignore' };
+		const userRefs=sourceIds.filter((_,i)=>map.get(refs[i]!)?.evidence.kind==='user' && map.get(refs[i]!)!.evidence.text.includes(candidate.quote));
+		const userText=evidence.find(e=>e.kind==='user' && refs.includes(e.id) && e.text.includes(candidate.quote))?.text ?? '';
+		const remember=(tx:Db,id:string)=>noteHabit(tx,id,candidate,userRefs,userText,rt.now(),claim.feedbackGroup);
+		// 同一任务里用户已确认的同文结论也不应再生成一份待核实副本。
+		if (exact && (exact.manual_locked || exact.explicit_write || exact.status!=='active')) return {applied:false,action:'ignore'};
+		if (db && exact && !reviewOnly) {
+			return inTransaction(db,()=>{
+				const id=String(exact.id),v=Number(exact.current_version);
+				const record=loadRecord(db,id);
+				if (!record || record.version!==v || !claimHolds(db,jobId,claim)) return {applied:false,action:'stale-target'};
+				const added=sourceIds.filter(sid=>!record.sourceIds.includes(sid));
+				if(!added.length) return {applied:false,action:'ignore'};
+				for (const [offset,sid] of added.entries()) {
+					db.prepare('INSERT INTO record_sources VALUES(?,?,?,?)').run(id,v,sid,record.sourceIds.length+offset);
+				}
+				remember(db,id);
+				const op='op_'+randomUUID();
+				db.prepare("INSERT INTO operations(id,dedupe_key,action,actor,targets_json,result_json,applied_at,undoable,job_id) VALUES(?,?,'support',?,?,?,?,0,?)")
+					.run(op,sha256(JSON.stringify([id,v,added])),rt.ownerContext,JSON.stringify([{id,version:v}]),JSON.stringify({recordId:id}),rt.now(),jobId);
+				commit(db);
+				return {applied:true,action:'support'};
+			});
+		}
 		const protectedRow = (row: Row) => rowNumber(row,'manual_locked') === 1 || rowNumber(row,'explicit_write') === 1;
 		const manualTarget = related.find(protectedRow);
 		if (admission.conflictOnly && !manualTarget) return { applied:false, action:'unsupported-summary' };
@@ -906,10 +874,19 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				action = previous.action;
 				target = previous.target;
 			} else {
-				const reconcilePayload = { candidate, evidence: evidence.filter(item => refs.includes(item.id)), current };
-				const sent = await sendStage(jobId, 'reconcile', reconcilePayload, receiver, signal, limitsNow().maxInputBytes, claim);
+				// 长来源在本地用全文核验。裁决只接收同一批中能支撑本条引用的片段。
+				const cited = evidence.filter(item => refs.includes(item.id));
+				const windowSize = options.contextWindow?.(receiver);
+				const batch = extractionPackets(cited,windowSize).find(page=>candidateSupported(candidate,page));
+				const reconcilePayload = { candidate, evidence: batch ?? cited, current };
+				if (windowSize && Buffer.byteLength(backgroundSystemPrompt('reconcile')) +
+					Buffer.byteLength(renderBackgroundUserMessage(reconcilePayload)) + 64 > windowSize*2) {
+					// 不截掉相关旧项或把拿不准的冲突当作新增。
+					await createAutoCandidate(rt,ctx,{...createInput,autoStatus:'pending',autoVerification:'pending'},commit);
+					return {applied:true,action:'review'};
+				}
+				const sent = await sendStage(jobId, 'reconcile', reconcilePayload, receiver, signal, undefined, claim);
 				if (!sent.ok) {
-					if (sent.quotaExhausted) return { applied: false, action: 'waiting-quota' };
 					return { applied: false, action: ['input-budget','restricted-batch','source-unreadable','source-changed','source-blocked','missing-source'].includes(sent.reason) ? sent.reason : 'reconcile-failed' };
 				}
 				if (signal.aborted) return { applied: false, action: 'cancelled' };
@@ -934,7 +911,13 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			if (action === 'correct' && !/(?:之前|原来|先前|上次|旧).{0,12}(?:错|不对|有误|不准)|(?:更正|纠正|改正|说错|写错|记错)|不是.{1,12}而是/u.test(userQuote)) {
 				action = 'review'; target = null;
 			}
-			if (action === 'supersede' && !/(?:从现在起|今后|以后|自此).{0,16}(?:改用|改为|改成|换成|不再|废止|取代)|改用|改为|改成|换成/u.test(userQuote)) {
+			const orderChange = db && target && related.length===1 && userRefs.length===1
+				&& (action==='conflict' || action==='supersede')
+				? defaultOrderChange(db,related[0]!,candidate,userText,userRefs[0]!) : undefined;
+			if (orderChange) {
+				action=orderChange;
+				if(action==='review') target=null;
+			} else if (action === 'supersede' && !/(?:从现在起|今后|以后|自此).{0,16}(?:改用|改为|改成|换成|不再|废止|取代)|改用|改为|改成|换成/u.test(userQuote)) {
 				action = 'review'; target = null;
 			}
 			// 补充不得覆盖同条件下相反的旧结论；方向冲突时按冲突隔离。
@@ -988,6 +971,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				subject: candidate.subject, topic: candidate.topic, body, ...(eventDate ? { eventDate } : {}),
 			}, (tx, updated) => {
 				commit(tx);
+				remember(tx,updated.record.id);
 				if (action === 'enrich' && !updated.duplicate) {
 					tx.prepare('INSERT INTO relations(id, kind, from_id, from_version, to_id, to_version, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
 						.run('rel_' + sha256('supplement\0' + updated.operationId).slice(0, 24), 'supplement',
@@ -1000,10 +984,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const result = await supersedeRecord(rt, ctx, {
 				id: target.id, expectedVersion: target.v, kind, scopeType, summary: candidate.summary, conditions: candidate.when,
 				subject: candidate.subject, topic: candidate.topic, sourceIds, evidenceKind, body,
-			}, commit, { jobId });
+			}, (tx,updated)=>{commit(tx);remember(tx,updated.record.id);}, { jobId });
 			return { applied: !result.duplicate, action };
 		}
-		const result = await createAutoCandidate(rt, ctx, createInput, commit);
+		const result = await createAutoCandidate(rt, ctx, createInput, (tx,created)=>{commit(tx);remember(tx,created.record.id);});
 		return { applied: !result.duplicate, action };
 	}
 
@@ -1011,10 +995,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const jobId = rowString(job, 'id');
 		const payload = JSON.parse(rowString(job, 'payload_json')) as JobPayload;
 		const historyBatch = payload.historyBatch === true;
-		if (!(await settingsAllowed('extract', historyBatch))) { await guardedStatus(jobId, claim, 'waiting-auth', 'feature-disabled'); return; }
+		if (!(await settingsAllowed())) { await guardedStatus(jobId, claim, 'waiting-model', 'feature-disabled'); return; }
 		if (paused || options.paused?.()) { await guardedStatus(jobId, claim, 'queued', 'paused'); return; }
-		const receiver = extractReceiver();
-		if (!receiver || !options.send) { await guardedStatus(jobId, claim, 'waiting-auth', 'receiver-unavailable'); return; }
+		const receiver = organizer();
+		if (!receiver || !options.send) { await guardedStatus(jobId, claim, 'waiting-model', 'receiver-unavailable'); return; }
 		if (!rt.conversations || !payload.conversationId || !payload.taskId) { await guardedStatus(jobId, claim, 'stale', 'missing-source'); return; }
 		let snapshot: ConversationSnapshot;
 		try { snapshot = await rt.conversations.load(payload.conversationId); }
@@ -1054,7 +1038,6 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		try { await workspaceBindingFor(rt, ctx); } catch { await guardedStatus(jobId, claim, 'stale', 'workspace-changed'); return; }
 		const verified = await verifyClaim(job, claim, 'extract', receiver);
 		if (!verified.ok) { await guardedStatus(jobId, claim, 'stale', verified.reason); return; }
-		const limits = limitsNow();
 		const systemBytes = Buffer.byteLength(backgroundSystemPrompt('extract'), 'utf8') + 64;
 		// 逐条消息/回执来源核验：屏蔽、排除与材料限制在发送前生效。
 		const authorizeQuery = async (query: import('./types').MemoryV2SourceQuery): Promise<boolean> => {
@@ -1067,14 +1050,17 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				return await sourceAuthorized(snapshot, itemDescriptor);
 			} catch { return false; }
 		};
-		const projection = await projectEvidence(snapshot, payload.taskId, { maxInputBytes: Math.min(limits.maxInputBytes, payload.maxInputBytes ?? limits.maxInputBytes), systemBytes, authorize: authorizeQuery });
+		const task=snapshot.runs.find(item=>item.state.taskId===payload.taskId);
+		const root=snapshot.forkRoot??snapshot.forkedFrom;
+		const files=[...new Set(task?.request?.refs?.map(ref=>JSON.stringify({path:ref.path})))].sort();
+		if(root) claim.feedbackGroup=branchGroup(root);
+		else if(files.length) claim.feedbackGroup=sha256(JSON.stringify(files));
+		const projection = await projectEvidence(snapshot, payload.taskId, { maxInputBytes: payload.maxInputBytes ?? Infinity, systemBytes, authorize: authorizeQuery });
 		claim.sourceQueries = [...projection.map.values()].map(({ query }) => ({ query, fingerprint: describeSource(snapshot, query).fingerprint }));
 		if (!db) { await guardedStatus(jobId, claim, 'stale', 'unavailable'); return; }
 		const serialized = rowString(job,'progress_json');
 		const controller = new AbortController();
 		activeControllers.set(jobId, controller);
-		const timer = setTimeout(() => controller.abort(), limits.timeoutMs);
-		(timer as { unref?: () => void }).unref?.();
 		try {
 			let candidates: BackgroundCandidate[];
 			let cursor: ExtractCursor;
@@ -1098,9 +1084,21 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 					// 有获准材料但因超长/预算放不下任何证据：明确报告输入预算不足。
 					await guardedStatus(jobId, claim, 'failed', 'input-budget'); return;
 				}
-				const sent = await sendStage(jobId, 'extract', { evidence: projection.evidence }, receiver, controller.signal, payload.maxInputBytes ?? limits.maxInputBytes, claim);
+				candidates = [];
+				cursor = cursorFor([],projection.evidence);
+			}
+			// 手动历史批次遵守用户确认的集合与请求范围。自动学习按所选模型的上下文分批。
+			const packets = extractionPackets(projection.evidence, payload.historyBatch ? undefined : options.contextWindow?.(receiver));
+			if (!packets.length) { await guardedStatus(jobId,claim,'failed','model-window'); return; }
+			const layout = packets.length > 1 ? sha256(JSON.stringify(packets.map(page=>page.map(e=>[e.id,e.text.length])))) : '';
+			if (cursor.remaining && cursor.remaining.layout !== layout) {
+				await guardedStatus(jobId,claim,'stale','window-changed'); return;
+			}
+			const first = serialized ? cursor.remaining?.next ?? packets.length : 0;
+			for (let page=first;page<packets.length;page++) {
+				const packet = packets[page]!;
+				const sent = await sendStage(jobId, 'extract', { evidence: packet }, receiver, controller.signal, payload.maxInputBytes, claim);
 				if (!sent.ok) {
-					if (sent.quotaExhausted) { await guardedStatus(jobId, claim, 'waiting-quota', sent.reason); return; }
 					await guardedStatus(jobId, claim, 'failed', sent.reason);
 					return;
 				}
@@ -1112,13 +1110,20 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				const parsed = parseBackgroundOutput('extract', sent.content);
 				if (!parsed.ok) { await guardedStatus(jobId, claim, 'failed', 'invalid-output'); return; }
 				if (!transferableBatch(parsed.value)) { await guardedStatus(jobId, claim, 'failed', 'restricted-batch'); return; }
-				candidates = (parsed.value as { candidates: BackgroundCandidate[] }).candidates
-					.map(c => ({...c,when:sourceCondition(c)}));
-				cursor = cursorFor(candidates, projection.evidence);
-				// 先核验整包，再记录不需恢复的拒绝项。恢复时不必重造已判为无依据的文字。
-				cursor.done = candidates.flatMap((candidate, index) =>
-					admitCandidate(candidate, projection.evidence, projection.map).ok ? [] : [index]);
-				cursor.rejected = cursor.done.length;
+				const base = cursor.locators.length;
+				const added = (parsed.value as { candidates: BackgroundCandidate[] }).candidates
+					.map((c,i) => originalStatement({...c,cid:'C'+(base+i+1),when:sourceCondition(c)},packet));
+				cursor.locators.push(...cursorFor(added, projection.evidence).locators);
+				for (const [i,candidate] of added.entries()) {
+					const index = base+i;
+					candidates[index] = candidate;
+					// 同时检查本包可见编号与完整上下文，禁止跨包借证或遗漏后文的否定和例外。
+					if (!candidateSupported(candidate,packet) || !admitCandidate(candidate,projection.evidence,projection.map).ok) {
+						cursor.done.push(index);
+						cursor.rejected++;
+					}
+				}
+				cursor.remaining = page+1<packets.length ? {next:page+1,layout} : undefined;
 				inTransaction(db, () => checkpoint(db,jobId,claim,cursor));
 			}
 			// 敏感或越权材料导致整包阻断：合法候选也不得提交。
@@ -1143,7 +1148,6 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 						return;
 					}
 					if (result.action === 'restricted-batch') { await guardedStatus(jobId, claim, 'failed', 'restricted-batch'); return; }
-					if (result.action === 'waiting-quota') { await guardedStatus(jobId, claim, 'waiting-quota', 'reconcile-quota'); return; }
 					if (['reconcile-failed','invalid-output','invalid-decision','output-truncated','input-budget','abnormal-stop'].includes(result.action)) {
 						retryReason = result.action;
 						break;
@@ -1173,7 +1177,6 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				scheduleConsolidationFor(payload, [...candidates.map(item => item.topic), ...topics.map(row => rowString(row,'topic'))]);
 			}
 		} finally {
-			clearTimeout(timer);
 			activeControllers.delete(jobId);
 		}
 	}
@@ -1188,6 +1191,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const entry = pendingConsolidation.get(key) ?? { ctx, scopeType: payload.scopeType, topics: new Set<string>() };
 		for (const topic of topics) if (topic) entry.topics.add(topic);
 		pendingConsolidation.set(key, entry);
+		pendingIndex.set(key,{ctx,scopeType:payload.scopeType});
 		schedule();
 	}
 
@@ -1200,10 +1204,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 	async function processDream(job: Row, claim: Claim): Promise<void> {
 		const jobId = rowString(job, 'id');
 		const payload = JSON.parse(rowString(job, 'payload_json')) as JobPayload;
-		if (!(await settingsAllowed('dream'))) { await guardedStatus(jobId, claim, 'waiting-auth', 'feature-disabled'); return; }
+		if (!(await settingsAllowed())) { await guardedStatus(jobId, claim, 'waiting-model', 'feature-disabled'); return; }
 		if (paused || options.paused?.()) { await guardedStatus(jobId, claim, 'queued', 'paused'); return; }
-		const receiver = consolidateReceiver();
-		if (!receiver || !options.send) { await guardedStatus(jobId, claim, 'waiting-auth', 'receiver-unavailable'); return; }
+		const receiver = organizer();
+		if (!receiver || !options.send) { await guardedStatus(jobId, claim, 'waiting-model', 'receiver-unavailable'); return; }
 		const ctx = await backgroundContext(payload);
 		if (!ctx) { await guardedStatus(jobId, claim, 'stale', 'no-context'); return; }
 		const db = await rt.db.readDb();
@@ -1214,6 +1218,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const now = rt.now();
 		const records = (await listRecords(rt, ctx, { status: 'active', scopeType: payload.scopeType }))
 			.filter(record => record.kind !== 'topic' && record.kind !== 'task' && record.verification === 'ok'
+				&& (!payload.topic || memberOf(db,record,payload.topic,payload.topicId))
 				&& (record.validity.from === undefined || record.validity.from <= now)
 				&& (record.validity.until === undefined || record.validity.until > now)
 				// 受限或禁止外发的卡片不得进入任何整理派发。
@@ -1229,8 +1234,6 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const skillsOn = options.skillsEnabled?.() === true;
 		const controller = new AbortController();
 		activeControllers.set(jobId, controller);
-		const timer = setTimeout(() => controller.abort(), limitsNow().timeoutMs);
-		(timer as { unref?: () => void }).unref?.();
 		try {
 			// 先取本包可用卡片，再读取这些卡片的短证据。任一上限达到都从下一张卡继续。
 			while (cursor.next < ordered.length) {
@@ -1257,16 +1260,20 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 						independenceByEvidence.set(id,rowString(row,'independence_key'));
 					}
 					const nextBatch = { items: [...packetItems,card], evidence: [...packetEvidence,...additional], skills: skillsOn };
-					const limits = limitsNow();
-					if (nextBatch.evidence.length > 16 || (packetItems.length && protocolInputBytes(backgroundSystemPrompt('dream'),
-						renderBackgroundUserMessage(nextBatch),receiver.model,limits.maxOutputTokens) > limits.maxInputBytes)) break;
+					const windowSize=options.contextWindow?.(receiver);
+					if (packetItems.length && windowSize && Buffer.byteLength(renderBackgroundUserMessage(nextBatch))>windowSize*2) break;
 					cursor.uncovered += missed;
 					packetItems.push(card);
 					packetEvidence.push(...additional);
 				}
-				const sent = await sendStage(jobId, 'dream', { items: packetItems, evidence: packetEvidence, skills: skillsOn }, receiver, controller.signal, limitsNow().maxInputBytes, claim);
+				if (!packetItems.length) {await guardedStatus(jobId,claim,'failed','no-progress');return;}
+				if (!packetEvidence.length) {
+					cursor.next+=packetItems.length;
+					inTransaction(db,()=>checkpoint(db,jobId,claim,cursor));
+					continue;
+				}
+				const sent = await sendStage(jobId, 'dream', { items: packetItems, evidence: packetEvidence, skills: skillsOn }, receiver, controller.signal, undefined, claim);
 				if (!sent.ok) {
-					if (sent.quotaExhausted) { await guardedStatus(jobId, claim, 'waiting-quota', sent.reason); return; }
 					await guardedStatus(jobId, claim, 'failed', sent.reason);
 					return;
 				}
@@ -1339,16 +1346,16 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			}
 			if (controller.signal.aborted) { await guardedStatus(jobId, claim, 'cancelled', 'cancelled'); return; }
 			await guardedStatus(jobId, claim, 'success', undefined, { proposals: cursor.proposals, accepted: cursor.accepted, outputIds: cursor.outputIds, covered: cursor.next, uncovered: cursor.uncovered + records.length - items.length });
-		} finally { clearTimeout(timer); activeControllers.delete(jobId); }
+		} finally { activeControllers.delete(jobId); }
 	}
 
 	async function processWiki(job: Row, claim: Claim): Promise<void> {
 		const jobId = rowString(job, 'id');
 		const payload = JSON.parse(rowString(job, 'payload_json')) as JobPayload;
-		if (!(await settingsAllowed('wiki'))) { await guardedStatus(jobId, claim, 'waiting-auth', 'feature-disabled'); return; }
+		if (!(await settingsAllowed())) { await guardedStatus(jobId, claim, 'waiting-model', 'feature-disabled'); return; }
 		if (paused || options.paused?.()) { await guardedStatus(jobId, claim, 'queued', 'paused'); return; }
-		const receiver = consolidateReceiver();
-		if (!receiver || !options.send) { await guardedStatus(jobId, claim, 'waiting-auth', 'receiver-unavailable'); return; }
+		const receiver = organizer();
+		if (!receiver || !options.send) { await guardedStatus(jobId, claim, 'waiting-model', 'receiver-unavailable'); return; }
 		const ctx = await backgroundContext(payload);
 		if (!ctx || !payload.topic) { await guardedStatus(jobId, claim, 'stale', 'no-context'); return; }
 		const db = await rt.db.readDb();
@@ -1359,8 +1366,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const now = rt.now();
 		const scopeKey = payload.scopeType === 'personal' ? 'personal' : (await workspaceBindingFor(rt, ctx))?.key ?? '';
 		const topicFilter = (record: import('./types').MemoryV2Record) => record.kind !== 'topic' && record.kind !== 'task' && record.verification === 'ok'
-			&& (record.topic === payload.topic || record.subject === payload.topic)
-			&& (record.validity.from === undefined || record.validity.from <= now)
+			&& memberOf(db,record,payload.topic!,payload.topicId)
+				&& (record.validity.from === undefined || record.validity.from <= now)
 			&& (record.validity.until === undefined || record.validity.until > now)
 			&& canTransferRecord(record);
 		const records = (await listRecords(rt, ctx, { status: 'active', scopeType: payload.scopeType })).filter(topicFilter);
@@ -1381,15 +1388,22 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		// 超过单包上限时按稳定子主题分组，完整覆盖全部基础记录。
 		const groups: typeof records[] = [];
 		const sorted = [...records].sort((a,b) => (a.subject ?? '').localeCompare(b.subject ?? '') || a.conditions.localeCompare(b.conditions) || a.id.localeCompare(b.id));
-		for (let index = 0; index < sorted.length; index += 20) groups.push(sorted.slice(index, index + 20));
+		const windowSize=options.contextWindow?.(receiver);
+		const overhead=Buffer.byteLength(backgroundSystemPrompt('wiki'));
+		for(const record of sorted) {
+			const previous=groups.at(-1);
+			const exceeds=previous && windowSize && overhead+Buffer.byteLength(renderBackgroundUserMessage({
+				topic:payload.topic,items:[...previous,record].map(cardOf),
+			}))>windowSize*2;
+			if(!previous || previous.length>=20 || exceeds) groups.push([record]);
+			else previous.push(record);
+		}
 		// 自动维护且仅一条基础记录时无需模型请求；显式重建即使单条也生成主题页。
 		if (records.length < 2 && payload.autoWiki) { await guardedStatus(jobId, claim, 'success', undefined, { summary: 0 }); return; }
 		const controller = new AbortController();
 		activeControllers.set(jobId, controller);
-		const timer = setTimeout(() => controller.abort(), limitsNow().timeoutMs);
-		(timer as { unref?: () => void }).unref?.();
 		try {
-			const cursor = packetCursor('wiki', sorted.map(r => [r.id, r.version]), rowString(job,'progress_json'));
+			const cursor = packetCursor('wiki', groups.map(group=>group.map(r => [r.id, r.version])), rowString(job,'progress_json'));
 			if (!cursor) { await guardedStatus(jobId,claim,'stale','version-changed'); return; }
 			const inputs = sorted.map(record => ({ recordId: record.id, version: record.version }));
 			const buildId = 'wiki-build-' + jobId;
@@ -1404,9 +1418,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				if (controller.signal.aborted) break;
 				const items = group.map(cardOf).filter((card): card is BackgroundCard => Boolean(card));
 				if (items.length !== group.length) { await guardedStatus(jobId,claim,'failed','uncovered-card',{ uncovered: group.length - items.length }); return; }
-				const sent = await sendStage(jobId, 'wiki', { topic: payload.topic, items }, receiver, controller.signal, limitsNow().maxInputBytes, claim);
+				const sent = await sendStage(jobId, 'wiki', { topic: payload.topic, items }, receiver, controller.signal, undefined, claim);
 				if (!sent.ok) {
-					if (sent.quotaExhausted) { await guardedStatus(jobId, claim, 'waiting-quota', sent.reason); return; }
 					await guardedStatus(jobId, claim, 'failed', sent.reason);
 					return;
 				}
@@ -1428,7 +1441,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				if (groups.length > 1) {
 					// 按本主题的真实依赖建立一份不可展示的在建视图。进度只含版本集合指纹和包号。
 					await createDerivedItem(rt, ctx, { id: buildId, kind:'wiki-build', scopeType: payload.scopeType,
-						inputs: inputs.slice(0, cursor.next * 20), content: JSON.stringify(page) }, tx => {
+						inputs: inputs.slice(0,groups.slice(0,cursor.next).reduce((n,g)=>n+g.length,0)), content: JSON.stringify(page) }, tx => {
 						tx.prepare("UPDATE derived_items SET status='building' WHERE id=?").run(buildId);
 						checkpoint(tx,jobId,claim,cursor);
 					});
@@ -1479,6 +1492,14 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				await createDerivedItem(rt, ctx, { id: derivedId, kind: 'wiki', scopeType: payload.scopeType, inputs, content }, tx => {
 					checkpoint(tx,jobId,claim,cursor);
 					removeWikiBuild(tx,jobId);
+					const ids=new Set(inputs.map(i=>tx.prepare('SELECT topic_id FROM members WHERE record_id=?').get(i.recordId)?.topic_id));
+					if(ids.size===1 && ids.has(undefined)===false){
+						const tid=String([...ids][0]);
+						const states=topicStates(page.summary,new Map(inputs.map(i=>[i.recordId,i.version])),rt.now());
+						tx.prepare('UPDATE topics SET body=?,states=?,version=version+1 WHERE id=?').run(content,JSON.stringify(states),tid);
+						refreshDirectory(tx,tid,rt.now());
+						publish(tx);
+					}
 					tx.prepare("UPDATE background_jobs SET dispatch_outcome='committed' WHERE id=?").run(jobId);
 				});
 			} catch {
@@ -1491,7 +1512,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				return;
 			}
 			await guardedStatus(jobId, claim, 'success', undefined, { summary: page.summary.length, covered: inputs.length });
-		} finally { clearTimeout(timer); activeControllers.delete(jobId); }
+		} finally { activeControllers.delete(jobId); }
 	}
 
 	async function processIndex(job: Row, claim: Claim): Promise<void> {
@@ -1520,6 +1541,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 	async function processJob(job: Row, claim: Claim): Promise<void> {
 		const kind = rowString(job, 'kind') as BackgroundJobKind;
 		const jobId = rowString(job, 'id');
+		if (!executor?.stage(kind)) return;
 		activeExecutors.add(claim.token);
 		// 续租不复活过期代次，避免被暂停的进程醒来后覆盖新持有者。
 		const heartbeat = setInterval(() => {
@@ -1547,6 +1569,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 
 	// 预登记与提交共用同一事件键。先到的恢复进程只能用已落盘的完成记录确认意图。
 	function registerEvents(db: Db, conversationId: string, entries: readonly unknown[], committed: boolean): void {
+		if (!readLibrarySettings(db,rt).masterEnabled) return;
 		const insert = db.prepare(`INSERT INTO background_events(id, conversation_id, task_id, status, finished_at, dedupe_key, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(dedupe_key) DO UPDATE SET status = excluded.status
@@ -1584,7 +1607,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			} catch { /* 忽略 */ }
 		};
 		try {
-			if (!(await settingsAllowed('extract'))) return;
+			if (!(await settingsAllowed())) return;
 			if (!rt.conversations) return;
 			let snapshot: ConversationSnapshot;
 			try { snapshot = await rt.conversations.load(conversationId); }
@@ -1593,15 +1616,14 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				return;
 			}
 			const run = snapshot.runs.find(item => item.state.taskId === taskId);
-			if (pending && (!run || run.state.status !== status.slice('intent:'.length)
+			if ((!run || run.state.status !== (pending ? status.slice(7) : status)
 				|| (event.finished_at != null && run.state.finishedAt !== Number(event.finished_at)))) return;
 			const grantId = (run?.request as { memoryV2Grant?: { id?: string } } | undefined)?.memoryV2Grant?.id;
 			const grant = await loadGrant(grantId);
 			const eligibility = autoLearnEligibility(run, grant);
 			if (!eligibility.eligible) { await consume(); return; }
-			const receiver = extractReceiver();
-			// 接收方缺失时仍登记待办（等待授权）；已绑定接收方与实际不一致时保留事件等待恢复。
-			if (receiver && !recipientMatches(grant?.purposes['auto-extract']?.recipient ?? grant?.recipient, receiver)) return;
+			const receiver = organizer();
+			// 未选择整理模型时仍可登记待办，等模型可用后再运行。
 			const workspace = sourceEventWorkspace(snapshot, { kind: 'task', conversationId, taskId });
 			if (!workspace) { await consume(); return; }
 			let descriptor: ReturnType<typeof describeSource>;
@@ -1631,7 +1653,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const rows = db.prepare('SELECT id, conversation_id, task_id, status, finished_at FROM background_events WHERE consumed_at IS NULL ORDER BY created_at, id').all() as Row[];
 		for (const row of rows) {
 			if (automatic) await yieldToRetrieval();
-			if (disposed) return;
+			if (disposed || !executor?.valid()) return;
 			await processEvent(row);
 		}
 	}
@@ -1660,7 +1682,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		return { db, row };
 	}
 
-	async function enqueueConsolidation(ctx: MemoryV2Context | undefined, input: { scopeType?: MemoryV2ScopeType; topic?: string; indexOnly?: boolean; rebuildIndex?: boolean; autoWiki?: boolean }, automatic = false): Promise<number> {
+	async function enqueueConsolidation(ctx: MemoryV2Context | undefined, input: { scopeType?: MemoryV2ScopeType; topic?: string; indexOnly?: boolean; rebuildIndex?: boolean; autoWiki?: boolean; topicId?:string; through?:number;periodic?:boolean }, automatic = false): Promise<number> {
 		await assertContextWritable(rt, ctx);
 		const scopeType = input.scopeType ?? 'workspace';
 		if ((scopeType !== 'personal' && scopeType !== 'workspace') ||
@@ -1678,23 +1700,34 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const libraryId = await libraryIdOf(rt);
 		if (automatic) await yieldToRetrieval();
 		if (disposed) return 0;
-		const receiver = input.indexOnly ? undefined : consolidateReceiver();
+		const receiver = input.indexOnly ? undefined : organizer();
 		const db = await rt.db.writeDb();
 		actorOf(rt, ctx);
 		const now = rt.now();
 		const scopeKey = scopeType === 'personal' ? 'personal' : binding!.key;
 		// 基础版本集合决定是否需要重建；内容无变化时不产生新待办。
 		// 自动主题任务之前已按整个范围安排一次整理与索引。每个主题只取得其自身版本的授权。
-		const baseKey = maintenanceVersion(db,scopeType,scopeKey,input.autoWiki ? input.topic : undefined);
+		if (!input.topic && !input.indexOnly) {
+			const topics=db.prepare('SELECT id,title FROM topics WHERE scope_type=? AND scope_key=? AND cold=0 AND merged_into IS NULL').all(scopeType,scopeKey);
+			let count=0;
+			for(const topic of topics) count+=await enqueueConsolidation(ctx,{...input,topic:String(topic.title),topicId:String(topic.id)},automatic);
+			if(!topics.length) count+=await enqueueConsolidation(ctx,{scopeType,indexOnly:true},automatic);
+			return count;
+		}
+		const topicId=input.topicId ?? (input.topic?db.prepare(`SELECT t.id FROM topics t JOIN resident.directory d ON d.id=t.id
+			WHERE t.scope_type=? AND t.scope_key=? AND t.title=? ORDER BY d.updated DESC,t.id`).get(scopeType,scopeKey,input.topic)?.id as string|undefined:undefined);
+		const through=input.through??Number(db.prepare('SELECT max(seq) AS n FROM maintenance_changes WHERE topic_id=?').get(topicId??null)?.n);
+		const batch={topic:input.topic,topicId,through,periodic:input.periodic};
+		const baseKey = maintenanceVersion(db,scopeType,scopeKey,input.topic,topicId);
 		let grantId: string | undefined;
 		if (receiver) {
 			const grant = await captureBackgroundGrant(rt, ctx, { purpose: 'consolidate', recipient: receiver, workspaceKey: scopeKey, targetVersion: baseKey });
 			grantId = grant.id;
 		}
 		let count = 0;
-		// 同一范围的整理/索引待办只保留最新基础版本集合：替换尚未执行的旧待办，避免中间状态累积消耗额度。
+		// 同一范围的整理/索引待办只保留最新基础版本集合：替换尚未执行的旧待办，避免反复处理已经过时的中间状态。
 		const supersedeQueued = (kind: BackgroundJobKind, topic?: string, autoWiki?: boolean, nextBase = baseKey) => {
-			const rows = db.prepare("SELECT id, payload_json, target_version FROM background_jobs WHERE actor = ? AND library_id = ? AND kind = ? AND scope_type = ? AND workspace_key IS ? AND status IN ('queued', 'waiting-quota')")
+			const rows = db.prepare("SELECT id, payload_json, target_version FROM background_jobs WHERE actor = ? AND library_id = ? AND kind = ? AND scope_type = ? AND workspace_key IS ? AND status IN ('queued')")
 				.all(rt.ownerContext, libraryId, kind, scopeType, binding?.key ?? null) as Row[];
 			for (const row of rows) {
 				const payload = JSON.parse(rowString(row, 'payload_json')) as JobPayload;
@@ -1705,17 +1738,17 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				if (kind !== 'index' && rowString(row,'target_version') === nextBase) continue;
 				const id = rowString(row,'id');
 				if (kind === 'index') db.prepare("DELETE FROM background_jobs WHERE id=? AND status='queued'").run(id);
-				else if (db.prepare("UPDATE background_jobs SET status='stale',error='version-changed',progress_json=NULL WHERE id=? AND status IN ('queued','waiting-quota')").run(id).changes) removeWikiBuild(db,id);
+				else if (db.prepare("UPDATE background_jobs SET status='stale',error='version-changed',progress_json=NULL WHERE id=? AND status IN ('queued')").run(id).changes) removeWikiBuild(db,id);
 			}
 		};
 		if (!input.indexOnly) {
 			if (!input.autoWiki) {
-				supersedeQueued('dream');
-				const dreamKey = sha256('scribe-memory-v2-bg-dream\0' + JSON.stringify([scopeType, scopeKey, baseKey]));
-				if (inTransaction(db, () => insertJob(db, 'dream', { workspace, scopeType, scopeKey }, dreamKey, receiver, grantId, now, { libraryId, workspaceKey: binding?.key ?? null, targetVersion: baseKey }))) count++;
+				supersedeQueued('dream',input.topic);
+				const dreamKey = sha256('scribe-memory-v2-bg-dream\0' + JSON.stringify([scopeType, scopeKey,input.topic,baseKey,through,!!input.periodic]));
+				if (inTransaction(db, () => insertJob(db, 'dream', { workspace, scopeType, scopeKey,...batch }, dreamKey, receiver, grantId, now, { libraryId, workspaceKey: binding?.key ?? null, targetVersion: baseKey }))) count++;
 			}
 			if (input.topic) {
-				const topicBase = input.autoWiki ? baseKey : maintenanceVersion(db,scopeType,scopeKey,input.topic);
+				const topicBase = input.autoWiki ? baseKey : maintenanceVersion(db,scopeType,scopeKey,input.topic,topicId);
 				// 主题授权与待办绑定同一范围、主题及完整版本集合，不复用整范围整理授权。
 				supersedeQueued('wiki', input.topic, input.autoWiki, topicBase);
 				let wikiGrantId = grantId;
@@ -1723,8 +1756,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 					const wikiGrant = await captureBackgroundGrant(rt, ctx, { purpose: 'consolidate', recipient: receiver, workspaceKey: scopeKey, targetVersion: topicBase });
 					wikiGrantId = wikiGrant.id;
 				}
-				const wikiKey = sha256('scribe-memory-v2-bg-wiki\0' + JSON.stringify([scopeType, scopeKey, input.topic, topicBase]));
-				if (inTransaction(db, () => insertJob(db, 'wiki', { workspace, scopeType, scopeKey, topic: input.topic, autoWiki: input.autoWiki }, wikiKey, receiver, wikiGrantId, now, { libraryId, workspaceKey: binding?.key ?? null, targetVersion: topicBase }))) count++;
+				const wikiKey = sha256('scribe-memory-v2-bg-wiki\0' + JSON.stringify([scopeType, scopeKey, input.topic, topicBase,through,!!input.periodic]));
+				if (inTransaction(db, () => insertJob(db, 'wiki', { workspace, scopeType, scopeKey, ...batch, autoWiki: input.autoWiki }, wikiKey, receiver, wikiGrantId, now, { libraryId, workspaceKey: binding?.key ?? null, targetVersion: topicBase }))) count++;
 			}
 		}
 		// 索引待办按基础版本、模型身份、维度、开关与当前索引文件状态去重；损坏或禁用后仍可安排重建/清理。
@@ -1761,33 +1794,70 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		return count;
 	}
 
+	type ParametersForMaintenance = {ctx:MemoryV2Context|undefined;input:Parameters<typeof enqueueConsolidation>[1]};
+	async function queueManual(ctx:MemoryV2Context|undefined,input:ParametersForMaintenance['input']) {
+		await assertContextWritable(rt,ctx);
+		const db=await rt.db.writeDb();
+		const payload=JSON.stringify({ctx:ctx && {actor:ctx.actor,workspace:ctx.workspace,workspaceBinding:ctx.workspaceBinding,entry:ctx.entry,conversationKind:ctx.conversationKind},input});
+		const id=sha256(payload);
+		const added=Number(db.prepare('INSERT OR IGNORE INTO maintenance_requests VALUES(?,?)').run(id,payload).changes);
+		return exclusive('manual',added,async()=>{
+			if (!db.prepare('SELECT 1 FROM maintenance_requests WHERE id=?').get(id)) return 0;
+			try { return await enqueueConsolidation(ctx,input); }
+			finally { db.prepare('DELETE FROM maintenance_requests WHERE id=?').run(id); }
+		});
+	}
+
 	// 串行排空链：重叠调度排队在当前轮之后执行，显式调用方等到本轮处理完成（含处理期间新增任务）。
 	let drainChain: Promise<unknown> = Promise.resolve();
 	function runDrain(automatic = false): Promise<{ processed: number; succeeded: number; failed: number }> {
-		const next = drainChain.then(() => doDrain(automatic));
+		const next = drainChain.then(async () => {
+			await Promise.allSettled([...registrations]);
+			return exclusive('pending',{processed:0,succeeded:0,failed:0},()=>doDrain(automatic));
+		});
 		drainChain = next.then(() => undefined, () => undefined);
 		return next;
 	}
 
 	async function doDrain(automatic: boolean): Promise<{ processed: number; succeeded: number; failed: number }> {
 		if (disposed) return { processed: 0, succeeded: 0, failed: 0 };
-		await Promise.allSettled([...registrations]);
 		let processed = 0; let succeeded = 0; let failed = 0;
 		// 自动维护在任务之间让出主线程，绝不持有事务或领取租约等检索结束。显式排空仍按原约定执行。
 		if (automatic) await yieldToRetrieval();
 		if (disposed) return { processed, succeeded, failed };
+		const queue = await rt.db.readDb();
+		if (!queue || !executor?.valid()) return {processed,succeeded,failed};
+		for (const request of queue.prepare('SELECT * FROM maintenance_requests ORDER BY rowid').all()) {
+			if (!executor?.valid()) break;
+			const {ctx,input}=JSON.parse(String(request.payload)) as ParametersForMaintenance;
+			await enqueueConsolidation(ctx,input,automatic);
+			queue.prepare('DELETE FROM maintenance_requests WHERE id=?').run(String(request.id));
+		}
 		await processInbox(automatic);
-		// 合并记录变更产生的整理需求：每个范围只按最新基础版本集合入队一次。
-		const pending = [...pendingConsolidation.values()];
-		pendingConsolidation.clear();
-		for (const item of pending) {
-			try {
-				await enqueueConsolidation(item.ctx, { scopeType: item.scopeType }, automatic);
-				for (const topic of item.topics) {
-					if (disposed) return { processed, succeeded, failed };
-					await enqueueConsolidation(item.ctx, { scopeType: item.scopeType, topic, autoWiki: true }, automatic);
-				}
-			} catch { /* 整理安排失败不影响其他任务 */ }
+		const settings=readLibrarySettings(queue,rt);
+		if(settings.masterEnabled && executor.valid()) {
+			const now=rt.now();
+			const plan=inTransaction(queue,()=>{
+				repairTopics(queue,now);
+				if(reconcileObservations(queue,now)) publish(queue);
+				demoteRules(queue,now,settings.residentLines,settings.residentBytes);
+				return maintenancePlan(queue,now);
+			});
+			for(const b of plan.batches) {
+				if(!executor.valid()) break;
+				const ws=queue.prepare('SELECT * FROM workspaces WHERE key=?').get(b.key);
+				const active=pendingConsolidation.get(b.scopeType+':'+(rowString(ws,'canonical_path')||'personal'));
+				const ctx:MemoryV2Context=active?.ctx??{actor:rt.ownerContext,...(ws?{workspace:{mode:ws.kind==='vault-root'?'vault':'directory',path:String(ws.canonical_path),device:rt.deviceBinding,version:rowString(ws,'directory_version')||undefined}}:{})};
+				try {
+					await enqueueConsolidation(ctx,{scopeType:b.scopeType,topic:b.topic,topicId:b.id,through:b.through,autoWiki:!b.periodic,periodic:b.periodic},automatic);
+					pendingIndex.set(b.key,{ctx,scopeType:b.scopeType});
+				} catch { /* 保留未通过工作区核验的进度 */ }
+			}
+			if(wakeTimer) clearTimeout(wakeTimer);
+			if(Number.isFinite(plan.wake)) {
+				wakeTimer=setTimeout(()=>{void runDrain(true).catch(()=>undefined);},Math.max(1,plan.wake-now));
+				wakeTimer.unref();
+			}
 		}
 		// 来源/设置变化只安排本地索引维护，跨范围联合刷新。
 		const indexPending = [...pendingIndex.values()];
@@ -1798,17 +1868,21 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		}
 		const db = await rt.db.readDb();
 		if (!db) return { processed, succeeded, failed };
-		const jobs = db.prepare("SELECT * FROM background_jobs WHERE actor = ? AND status IN ('queued', 'waiting-quota') ORDER BY CASE WHEN kind='extract' THEN 0 ELSE 1 END, created_at, id").all(rt.ownerContext) as Row[];
+		const jobs = db.prepare("SELECT * FROM background_jobs WHERE actor = ? AND status IN ('queued','waiting-model') ORDER BY CASE WHEN kind='extract' THEN 0 ELSE 1 END, created_at, id").all(rt.ownerContext) as Row[];
 		for (const job of jobs) {
-			if (disposed || paused || options.paused?.()) break;
+			if (disposed || paused || options.paused?.() || !executor?.valid()) break;
 			const jobId = rowString(job, 'id');
+			const receiver=organizer();
+			if (job.kind!=='index' && receiver && !(JSON.parse(String(job.payload_json)) as JobPayload).historyBatch) {
+				db.prepare("UPDATE background_jobs SET receiver_json=?,status='queued' WHERE id=? AND status IN ('queued','waiting-model')").run(JSON.stringify(receiver),jobId);
+			}
 			const claimed = await claim(jobId, automatic);
 			if (!claimed.ok) continue;
 			processed++;
 			const fresh = db.prepare('SELECT * FROM background_jobs WHERE id = ?').get(jobId);
 			await processJob(fresh ?? job, claimed.claim);
 			const after = db.prepare('SELECT status FROM background_jobs WHERE id = ? AND actor = ?').get(jobId, rt.ownerContext);
-			if (rowString(after, 'status') === 'success') succeeded++;
+			if (rowString(after, 'status') === 'success') { succeeded++; if(job.kind==='wiki') schedule(); }
 			else if (['failed', 'stale', 'cancelled'].includes(rowString(after, 'status'))) failed++;
 		}
 		notify();
@@ -1827,10 +1901,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			if (disposed || !hasCompletion(entries)) return;
 			const registration = (async () => {
 				try {
-					const db = await rt.db.writeDb();
-					if (disposed) return;
+					const db = await rt.db.readDb();
+					if (!db || disposed) return;
 					registerEvents(db, conversationId, entries, true);
-					await processInbox();
+					await exclusive('events',undefined,()=>processInbox());
 				} catch { /* 会话已落盘，保留未消费的意图供恢复。 */ }
 			})();
 			registrations.add(registration);
@@ -1849,6 +1923,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const entry = pendingConsolidation.get(key) ?? { ctx, scopeType, topics: new Set<string>() };
 			for (const topic of topics ?? []) if (topic) entry.topics.add(topic);
 			pendingConsolidation.set(key, entry);
+			pendingIndex.set(key,{ctx,scopeType});
 			schedule(true);
 		},
 		notifyIndexChanged(ctx) {
@@ -1884,45 +1959,27 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				|| stored.targetVersion !== sha256('scribe-memory-v2-history-target\0' + JSON.stringify(items.map(item => [item.conversationId, item.taskId, item.versionFingerprint])))) {
 				throw new MemoryV2Error('denied', '历史授权不完整或范围已变化，请重新预览确认。');
 			}
-			for (const item of items) {
-				const { conversationId, taskId } = item;
-				let snapshot: ConversationSnapshot;
-				try { snapshot = await rt.conversations.load(conversationId); } catch { continue; }
-				const run = snapshot.runs.find(entry => entry.state.taskId === taskId);
-				if (!run) continue;
-				try {
-					const workspace = sourceEventWorkspace(snapshot, { kind: 'task', conversationId, taskId });
-					if (!workspace) continue;
-					const descriptor = describeSource(snapshot, { kind: 'task', conversationId, taskId });
-					// 预览授权后原文变化：新内容不得被发送。
-					if (descriptor.fingerprint !== item.versionFingerprint) continue;
-					const blocked = db.prepare('SELECT key FROM source_blocks WHERE key = ?').get(descriptor.blockKey);
-					if (blocked) continue;
-					if (!(await sourceAuthorized(snapshot, descriptor))) continue;
-					// 无可用真实用户来源的任务不得仅靠工具结果启动学习。
-					const projection = await projectEvidence(snapshot, taskId, { maxInputBytes: stored.batch.maxInputBytes ?? limitsNow().maxInputBytes, systemBytes: 0 });
-					if (!projection.usableUserPresent) continue;
-					const binding = await workspaceBindingFor(rt, { actor: rt.ownerContext, workspace });
-					if (!binding || binding.key !== stored.workspaceKey) continue;
-					const dedupeKey = sha256('scribe-memory-v2-bg-extract\0' + JSON.stringify([conversationId, taskId, descriptor.fingerprint]));
-					const created = inTransaction(db, () => insertJob(db, 'extract', {
-						conversationId, taskId, workspace, scopeType: 'workspace', scopeKey: binding?.key,
-						sourceVersion: descriptor.fingerprint, grantId: stored.id,
-						maxInputBytes: stored.batch!.maxInputBytes, historyBatch: true,
-					}, dedupeKey, stored.recipient, stored.id, rt.now(), { libraryId, workspaceKey: binding?.key ?? null, targetVersion: stored.targetVersion }));
-					if (created) count++;
-				} catch { /* 单个来源失败不影响其他 */ }
-			}
+			// 此时只登记用户已核对的定位信息。取材和逐项重验留到领取同一执行位置之后。
+			const workspace = ctx?.workspace ?? { mode:binding.kind==='vault-root'?'vault':'directory',
+				path:binding.canonicalPath,...(binding.kind==='directory'?{device:rt.deviceBinding}:{}) };
+			inTransaction(db,()=>{
+				for(const {conversationId,taskId,versionFingerprint} of items) {
+					const dedupeKey=sha256('scribe-memory-v2-bg-extract\0'+JSON.stringify([conversationId,taskId,versionFingerprint]));
+					if(insertJob(db,'extract',{
+						conversationId,taskId,workspace,scopeType:'workspace',scopeKey:binding.key,
+						sourceVersion:versionFingerprint,grantId:stored.id,maxInputBytes:stored.batch!.maxInputBytes,historyBatch:true,
+					},dedupeKey,stored.recipient,stored.id,rt.now(),{libraryId,workspaceKey:binding.key,targetVersion:stored.targetVersion})) count++;
+				}
+			});
 			notify();
 			schedule();
 			return count;
 		},
-		quotaSnapshot,
-		enqueueConsolidation,
+		enqueueConsolidation:queueManual,
 		async rebuildIndex(ctx) {
 			if (disposed) throw new MemoryV2Error('denied','记忆服务已关闭。');
 			const key = await assertContextWritable(rt,ctx);
-			return enqueueConsolidation(ctx,{scopeType:key ? 'workspace':'personal',indexOnly:true,rebuildIndex:true});
+			return queueManual(ctx,{scopeType:key ? 'workspace':'personal',indexOnly:true,rebuildIndex:true});
 		},
 		drain: runDrain,
 		async recover() {
@@ -1930,6 +1987,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			let read: Db | null = null;
 			try { read = await rt.db.readDb(); } catch { return { recovered: 0 }; }
 			if (!read) return { recovered: 0 };
+			return exclusive('recover',{recovered:0},async()=>{
 			const db = await rt.db.writeDb();
 			let recovered = 0;
 			const resumeIds: string[] = [];
@@ -1955,10 +2013,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 						db.prepare("UPDATE background_jobs SET status='stale',error='obsolete-progress',progress_json=NULL,claim_token=NULL WHERE id=?").run(id);
 					} else if (outcome === 'failed') {
 						db.prepare("UPDATE background_jobs SET status='failed',error='request-failed',claim_token=NULL WHERE id=?").run(id);
-					} else if (state?.stage === 'extract' && state.done.length === state.locators.length &&
+					} else if (state?.stage === 'extract' && !state.remaining && state.done.length === state.locators.length &&
 						((!state.applied && state.rejected) || rowNumber(db.prepare('SELECT count(*) AS n FROM operations WHERE job_id=?').get(id), 'n') < state.applied)) {
 						db.prepare("UPDATE background_jobs SET status='failed',error='candidate-failed',dispatch_outcome='failed',progress_json=NULL,claim_token=NULL WHERE id=?").run(id);
-					} else if (outcome === 'committed' || (state?.stage === 'extract' && state.done.length === state.locators.length)) {
+					} else if (outcome === 'committed' || (state?.stage === 'extract' && !state.remaining && state.done.length === state.locators.length)) {
 						db.prepare("UPDATE background_jobs SET status='success',dispatch_outcome='committed',progress_json=NULL,committed_at=?,updated_at=? WHERE id=?").run(rt.now(),rt.now(),id);
 					} else {
 						db.prepare("UPDATE background_jobs SET status='queued', claim_token=NULL, updated_at=? WHERE id=?").run(rt.now(),id);
@@ -1979,6 +2037,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			notify();
 			schedule();
 			return { recovered };
+			});
 		},
 		isPaused: () => paused || Boolean(options.paused?.()),
 		pause() { paused = true; for (const controller of activeControllers.values()) controller.abort(); notify(); },
@@ -2004,7 +2063,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const status = rowString(row, 'status');
 			// 授权撤回、来源过期、任务取消不可自动重试。
 			if (status === 'cancelled' || status === 'stale') return false;
-			if (status === 'waiting-quota' || status === 'waiting-auth') {
+			if (status === 'waiting-model') {
 				db.prepare("UPDATE background_jobs SET status = 'queued', error = NULL, claim_token = NULL, retry_count = ?, updated_at = ? WHERE id = ?")
 					.run(rowNumber(row, 'retry_count') + 1, rt.now(), jobId);
 				notify();
@@ -2031,7 +2090,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		},
 		async invalidateConversation(conversationId) {
 			const db = await rt.db.writeDb();
-			const rows = db.prepare("SELECT id, status, dispatched FROM background_jobs WHERE conversation_id = ? AND status IN ('queued', 'running', 'waiting-auth', 'waiting-quota')").all(conversationId) as Row[];
+			const rows = db.prepare("SELECT id, status, dispatched FROM background_jobs WHERE conversation_id = ? AND status IN ('queued', 'running', 'waiting-model')").all(conversationId) as Row[];
 			let count = 0;
 			for (const row of rows) {
 				const id = rowString(row, 'id');
@@ -2049,6 +2108,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		},
 		async dispose() {
 			disposed = true;
+			if(wakeTimer) clearTimeout(wakeTimer);
 			if (scheduled) { clearTimeout(scheduled); scheduled = undefined; }
 			for (const controller of activeControllers.values()) controller.abort();
 			activeControllers.clear();

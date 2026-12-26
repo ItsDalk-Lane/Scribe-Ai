@@ -222,9 +222,8 @@ void test('S3-FIX1-WIRING 2：HTTP 错误回显记忆正文时在失败、审计
 		});
 	};
 	const env = await createProtocolVault(t, 'error-redaction', fetchImpl);
-	await env.memory.createRecord(memoryContext(env.cwd), {
-		summary: `错误回显常驻记忆 ${leak}。`, conditions: '', scopeType: 'workspace',
-		pinned: true, confirmations: { pin: true }, kind: 'cognition',
+	await env.memory.changeRule(memoryContext(env.cwd), {
+		text: `错误回显常驻记忆 ${leak}。`,
 	});
 	const id = await env.sessions.createConversation();
 	const run = await env.sessions.submit({ conversationId: id, instruction: '请处理这项任务', refs: [] },

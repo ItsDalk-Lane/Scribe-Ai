@@ -27,9 +27,9 @@ Hover over the token total for a breakdown by source, including chats, knowledge
 
 ## Read the memory breakdown
 
-Expand **Memory requests** to see the current period grouped by purpose, provider, and model. The total already includes these calls. The figures distinguish legacy review, extraction, update decisions, consolidation, topic rebuilds, and deep recall. The four background activities share daily and monthly limits. Deep recall has its own limits. A missing token count or cost stays unknown. A partial sum covers only the reported values.
+Expand **Memory requests** to see the current period grouped by purpose, provider, and model. The total already includes these calls. The figures distinguish legacy review, extraction, update decisions, consolidation, topic rebuilds, and deep recall. The memory organization model has no separate quota. Deep recall has its own limits. A missing token count or cost stays unknown. A partial sum covers only the reported values.
 
-Pinned text, automatic recall, and tool results sent to the chat model count as chat input. A retry may generate another billable request. Cache warming replays a request during idle time to extend the life of cached context. These requests and reported costs appear under **Cache warming** and do not add memory deliveries. Settings also show quota use including reservations, which can exceed the settled count. Use the provider’s billing records to confirm amounts. See [memory](../workflows/memory-v2.md).
+Personal rules and directory entries, automatic recall, and tool results sent to the chat model count as chat input. A retry may generate another billable request. Cache warming replays a request during idle time to extend the life of cached context. These requests and reported costs appear under **Cache warming** and do not add memory deliveries. Use the provider’s billing records to confirm amounts. See [memory](../workflows/memory-v2.md).
 
 ## Check the knowledge base budget
 

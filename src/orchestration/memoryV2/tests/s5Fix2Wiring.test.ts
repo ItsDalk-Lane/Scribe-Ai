@@ -22,7 +22,7 @@ import type { MemoryV2RecipientBinding } from '../types';
 
 interface WireRecord { url: string; bytes: number; body: Record<string, unknown> }
 
-void test('S5-FIX2-X01 四类后台请求经真实适配器实际收发：账本、日额度、月额度与实际通信次数一致', async t => {
+void test('S5-FIX2-X01 四类后台请求经真实适配器实际收发：账本和派发记录与实际通信次数一致', async t => {
 	const wire: WireRecord[] = [];
 	const server = http.createServer((req, res) => {
 		const chunks: Buffer[] = [];
@@ -88,7 +88,7 @@ void test('S5-FIX2-X01 四类后台请求经真实适配器实际收发：账本
 	const real = makeService(t, vault, {
 		conversations: raw, authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => receiver, resolveConsolidateReceiver: () => receiver,
+			resolveReceiver: () => receiver,
 			idleDelayMs: 60_000,
 			send: (request: ModelRequest, onUsage) => models.send(request, receipt => {
 				const requestId = request.requestCapture?.requestId ?? '';
@@ -100,7 +100,7 @@ void test('S5-FIX2-X01 四类后台请求经真实适配器实际收发：账本
 			}),
 		},
 	});
-	await real.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await real.updateLibrarySettings(ownerContext(), { masterEnabled: true,     });
 	const ctx = { actor: TEST_OWNER, entry: 'agent' as const, workspace: { mode: 'vault' as const, path: vault } };
 	const handleBefore = await openDb(real.dbPath);
 	const recordsBefore = Number((handleBefore.prepare('SELECT COUNT(*) AS c FROM records').get() as { c: number }).c);
@@ -150,8 +150,8 @@ void test('S5-FIX2-X01 四类后台请求经真实适配器实际收发：账本
 		assert.equal(messages.length, 2, '独立请求必须恰为两段消息');
 		assert.equal(messages[0]!.role, 'system');
 		assert.equal(messages[1]!.role, 'user');
-		assert.equal(record.body.temperature, 0);
-		assert.equal(record.body.max_tokens, 1500);
+		assert.equal(record.body.temperature,undefined);
+		assert.notEqual(record.body.max_tokens,1500);
 		assert.equal(record.body.tools === undefined || (Array.isArray(record.body.tools) && (record.body.tools as unknown[]).length === 0), true, '独立请求不得携带工具');
 	}
 	// 月账本重读：每条实际通信各记一次（先等待异步账本写入落盘，避免高负载下读取早于写入）。

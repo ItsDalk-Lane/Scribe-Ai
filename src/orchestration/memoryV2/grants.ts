@@ -195,10 +195,6 @@ function evaluationOfPurpose(state: MemoryV2PurposeEvaluation['state'], reason: 
 }
 
 export interface MemoryV2FeatureSwitches {
-	extractEnabled: boolean;
-	extractAuthorized: boolean;
-	consolidateEnabled: boolean;
-	consolidateAuthorized: boolean;
 	deepEnabled: boolean;
 	deepAuthorized: boolean;
 }
@@ -251,7 +247,7 @@ export function evaluateGrantPure(
 	const recipient = normalizeRecipientBinding(input?.recipient);
 	const deepRecipient = normalizeRecipientBinding(input?.deepRecipient);
 	const extractRecipient = normalizeRecipientBinding(input?.extractRecipient) ?? recipient;
-	const consolidateRecipient = normalizeRecipientBinding(input?.consolidateRecipient) ?? recipient;
+
 	const historyBatch = grant.capturedBy === 'history-batch' && grant.entry === 'extract' && Boolean(grant.batch);
 	const master = input?.masterEnabled ?? masterEnabled;
 	const purposes = {} as Record<MemoryV2Purpose, MemoryV2PurposeEvaluation>;
@@ -294,21 +290,15 @@ export function evaluateGrantPure(
 						: policy.deepAllowed;
 		if (!allowedByEntry) { purposes[purpose] = evaluationOfPurpose('denied', 'entry-denied'); continue; }
 		if (features) {
-			if (purpose === 'auto-extract' && !historyBatch && !(features.extractEnabled && features.extractAuthorized)) {
-				purposes[purpose] = evaluationOfPurpose('denied', 'feature-disabled'); continue;
-			}
-			if (purpose === 'consolidate' && !(features.consolidateEnabled && features.consolidateAuthorized)) {
-				purposes[purpose] = evaluationOfPurpose('denied', 'feature-disabled'); continue;
-			}
 			if (purpose === 'deep' && !(features.deepEnabled && features.deepAuthorized)) {
 				purposes[purpose] = evaluationOfPurpose('denied', 'feature-disabled'); continue;
 			}
 		}
 		const mismatch = bindingMismatch(purpose);
 		if (mismatch) { stale = true; purposes[purpose] = evaluationOfPurpose('stale', mismatch); continue; }
-		if (purpose === 'read' || purpose === 'tool-write' || purpose === 'auto-extract' || purpose === 'consolidate') {
+		if (purpose === 'read' || purpose === 'tool-write' || (historyBatch && purpose === 'auto-extract')) {
 			const expected = raw.recipient ?? grant.recipient;
-			const actual = purpose === 'auto-extract' ? extractRecipient : purpose === 'consolidate' ? consolidateRecipient : recipient;
+			const actual = purpose === 'auto-extract' ? extractRecipient : recipient;
 			if (!actual || !expected) {
 				stale = true;
 				purposes[purpose] = evaluationOfPurpose('stale', 'recipient-missing');

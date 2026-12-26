@@ -150,7 +150,7 @@ export function memoryOptionsForSave(current: MemoryV2PluginSettings | undefined
 		if (options.background && !previous.background?.skillsEnabled) options.background.skillsEnabled = false;
 	}
 	if (options.deep && !sameMemoryModel(previous.deep?.model, options.deep.model)) options.deep.originalTextAuthorized = false;
-	if (options.background && !sameMemoryModel(previous.background?.consolidateModel, options.background.consolidateModel)) {
+	if (options.background && !sameMemoryModel(previous.background?.model, options.background.model)) {
 		options.background.skillsEnabled = false;
 	}
 	return options;

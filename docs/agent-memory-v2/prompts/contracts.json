@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
+  "version": "2.2.2",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "card": {
@@ -1250,6 +1250,39 @@
           }
         }
       }
+    },
+    "taskEvidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "user",
+            "verified",
+            "failed"
+          ]
+        },
+        "at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "at",
+        "text"
+      ],
+      "additionalProperties": false
     }
   },
   "stages": {
@@ -1379,10 +1412,9 @@
           "evidence": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/evidence"
+              "$ref": "#/$defs/taskEvidence"
             },
             "minItems": 1,
-            "maxItems": 16,
             "uniqueItems": true
           }
         },
@@ -1400,7 +1432,6 @@
               "$ref": "#/$defs/candidate"
             },
             "minItems": 0,
-            "maxItems": 4,
             "uniqueItems": true
           }
         },
@@ -1421,10 +1452,9 @@
           "evidence": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/evidence"
+              "$ref": "#/$defs/taskEvidence"
             },
             "minItems": 1,
-            "maxItems": 16,
             "uniqueItems": true
           },
           "current": {
@@ -1516,7 +1546,6 @@
               "$ref": "#/$defs/evidence"
             },
             "minItems": 0,
-            "maxItems": 16,
             "uniqueItems": true
           },
           "skills": {

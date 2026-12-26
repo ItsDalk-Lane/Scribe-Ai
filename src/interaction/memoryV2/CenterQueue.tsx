@@ -16,8 +16,8 @@ function stages():Record<BackgroundJobKind,string> {
 function states():Record<BackgroundJobStatus,string> {
 	return {
 		queued:t('Queued','排队中','排隊中'),running:t('Running','执行中','執行中'),
-		'waiting-auth':t('Awaiting authorization','等待授权','等待授權'),
-		'waiting-quota':t('Awaiting quota','等待额度','等待額度'),success:t('Completed','已完成','已完成'),
+		'waiting-model':t('Waiting for model','等待模型','等待模型'),
+		success:t('Completed','已完成','已完成'),
 		failed:t('Failed','失败','失敗'),cancelled:t('Cancelled','已取消','已取消'),stale:t('Expired','已失效','已失效'),
 	};
 }
@@ -30,7 +30,7 @@ function aggregate(records:UsageRecord[],key:'total'|'cost') {
 
 function Usage({data}:{data:CenterData}) {
 	const ledger=data.host?.services.usageLedger;
-	const config=data.host?.services.settings.memoryV2?.background;
+
 	const load=useMemo(()=>ledger && !data.readOnly?async()=>{
 		const now=new Date();
 		const month=new Date(now.getFullYear(),now.getMonth(),1).getTime();
@@ -49,8 +49,8 @@ function Usage({data}:{data:CenterData}) {
 		{!info ? <small role="status">{!load?reasonText('unavailable'):response?.error??tr('memory-v2-loading')}</small> :
 			<>
 				<div className="mvc-between">
-					<span>{t('Today','今日','今日')} {info.today}{config?.dailyLimit!=null && ' / '+config.dailyLimit}</span>
-					<span>{t('This month','本月','本月')} {info.records.length}{config?.monthlyLimit!=null && ' / '+config.monthlyLimit}</span>
+					<span>{t('Today','今日','今日')} {info.today}</span>
+					<span>{t('This month','本月','本月')} {info.records.length}</span>
 				</div>
 				<small>{t('Recorded model calls in local time. Missing usage or cost is shown as unknown.',
 					'按本地时间统计已有账本记录。缺失的用量或费用显示为未知。','依本機時間統計已有帳本記錄。缺失的用量或費用顯示為未知。')}</small>
@@ -67,9 +67,9 @@ function Usage({data}:{data:CenterData}) {
 
 function Job({data,job}:{data:CenterData;job:BackgroundJobInfo}) {
 	const {service,context,busy}=data;
-	const retry=['waiting-auth','waiting-quota','failed'].includes(job.status) &&
+	const retry=['waiting-model','failed'].includes(job.status) &&
 		!['unknown-dispatch','candidate-unrecoverable'].includes(job.error??'');
-	const cancel=['queued','running','waiting-auth','waiting-quota'].includes(job.status);
+	const cancel=['queued','running','waiting-model'].includes(job.status);
 	const act=(retrying:boolean)=>void data.run(async()=>{
 		const current=(await service.backgroundListJobs(context)).find(other=>other.id===job.id);
 		if (!current || current.status!==job.status || current.updatedAt!==job.updatedAt) throw new MemoryV2Error('conflict','');
@@ -93,7 +93,7 @@ function Job({data,job}:{data:CenterData;job:BackgroundJobInfo}) {
 export function CenterQueue({data}:{data:CenterData}) {
 	const {service,context,busy,host,workspace}=data;
 	const [filter,setFilter]=useState('');
-	
+
 	const load=useMemo(()=>workspace?()=>service.backgroundListJobs(context):undefined,[service,workspace?.key,context,data.revision]);
 	const result=useRead(load,80);
 	const jobs=result?.value;
@@ -101,7 +101,7 @@ export function CenterQueue({data}:{data:CenterData}) {
 	const pause=(value:boolean)=>void data.run(async()=>{
 		const options=host?.services.settings.memoryV2;
 		if (host?.saveMemoryV2Options && options) {
-			await host.saveMemoryV2Options({...options,background:{extractModel:null,consolidateModel:null,...options.background,paused:value}}, 'pause');
+			await host.saveMemoryV2Options({...options,background:{model:null,...options.background,paused:value}}, 'pause');
 		}
 		if (value)service.backgroundPause();else service.backgroundResume();
 		data.refresh();
@@ -115,8 +115,6 @@ export function CenterQueue({data}:{data:CenterData}) {
 			<Action icon="refresh-cw" onClick={data.refresh}>{t('Refresh','刷新','重新整理')}</Action>
 		</div>
 		{!data.readOnly && <>
-			<p className="mvc-caption">{t('Pause and resume apply to all background jobs in this library. Already dispatched requests may still incur charges.',
-				'暂停和恢复对全库后台任务生效。已发出的请求仍可能计费。','暫停和恢復對全庫背景任務生效。已送出的請求仍可能計費。')}</p>
 			<div className="mvc-actions">
 				<Button disabled={busy || currentPaused===true} onClick={()=>pause(true)}>{t('Pause all','全部暂停','全部暫停')}</Button>
 				<Button disabled={busy || !data.enabled || currentPaused===false} onClick={()=>pause(false)}>{t('Resume all','全部恢复','全部恢復')}</Button>

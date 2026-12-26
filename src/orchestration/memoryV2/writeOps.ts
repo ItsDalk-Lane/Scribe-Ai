@@ -1,3 +1,4 @@
+import {confirmRule,validRule} from './habits';
 import { restrictedMemoryText } from './materialPolicy';
 import { randomUUID } from 'node:crypto';
 import type { SqliteDatabase } from '../knowledge/sqlite';
@@ -16,7 +17,7 @@ import {
 import { getOperationById, loadRecord, rowNumber, rowString } from './rows';
 import { assertPinEligible } from './dependencies';
 import { createRecord, correctRecord, supersedeRecord, disableRecord, forgetRecord, setPin, undoOperation } from './recordWrite';
-import { estimateTextTokens } from './budget';
+import { estimateTextTokens, escapeSerializedJson } from './budget';
 import { sha256 } from './scope';
 import {
 	MemoryV2Error, type MemoryV2Context, type MemoryV2Record, type MemoryV2ScopeType, type MemoryV2TaskGrant,
@@ -519,33 +520,14 @@ function previewFromRow(row: Row): MemoryV2WritePreview {
 	};
 }
 
-/** 预览补充可见范围、估算容量与超额提示；只读当前有效设置与常驻占用。 */
+// 预览只显示自己这一行的实际字节数。整个开场需要按接收方与任务权限另行计算。
 function decoratePreview(rt: MemoryV2Internal, db: Db, preview: MemoryV2WritePreview, workspaceKey: string | null): MemoryV2WritePreview {
-	const text = preview.text ?? '';
-	const estimatedTokens = text ? estimateTextTokens(text) + 16 : 0;
-	let residentBudgetTokens: number | undefined;
-	let residentUsedTokens: number | undefined;
-	let wouldExceedBudget: boolean | undefined;
-	if (preview.pin) {
-		try {
-			const view = settingsViewFor(rt, db, workspaceKey);
-			residentBudgetTokens = view.effective.residentBudgetTokens;
-			const rows = db.prepare(`SELECT rv.summary FROM pins p JOIN records r ON r.id = p.record_id AND r.status = 'active'
-				JOIN record_versions rv ON rv.record_id = r.id AND rv.version = r.current_version WHERE p.pinned = 1`).all() as Row[];
-			residentUsedTokens = rows.reduce((sum, row) => sum + estimateTextTokens(rowString(row, 'summary')) + 16, 0);
-			const already = preview.targetId && rows.length ? 0 : 0;
-			void already;
-			wouldExceedBudget = residentUsedTokens + estimatedTokens > residentBudgetTokens || estimatedTokens > residentBudgetTokens;
-		} catch { /* 设置不可用时只显示范围说明，不虚报容量 */ }
-	}
-	return {
-		...preview,
-		scopeDescription: scopeDescription(preview.scope),
-		estimatedTokens,
-		...(residentBudgetTokens !== undefined ? { residentBudgetTokens } : {}),
-		...(residentUsedTokens !== undefined ? { residentUsedTokens } : {}),
-		...(wouldExceedBudget !== undefined ? { wouldExceedBudget } : {}),
-	};
+	const text=preview.text??'';
+	const scopeDescriptionText=scopeDescription(preview.scope);
+	if(!preview.pin) return {...preview,scopeDescription:scopeDescriptionText,estimatedTokens:text?estimateTextTokens(text)+16:0};
+	const {residentLines,residentBytes}=settingsViewFor(rt,db,workspaceKey).effective;
+	return {...preview,scopeDescription:scopeDescriptionText,residentLines,residentBytes,
+		ruleBytes:new TextEncoder().encode(escapeSerializedJson(text)).length};
 }
 
 function actionScope(ctx: MemoryV2Context, requested: MemoryV2WriteInput['scope'] | undefined, target?: MemoryV2Record): MemoryV2ScopeType {
@@ -850,11 +832,13 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 			if (input.action === 'undo') return await runUndo(ctx, input, run, access, quoteCheck, texts);
 			const grantId = await resolveGrantId(liveCtx, db, run);
 			if (input.action === 'remember') {
-				const scope = localOnly ? 'conversation' : actionScope(liveCtx, input.scope);
+				const scope = localOnly ? 'conversation' : actionScope(liveCtx,input.scope ?? (input.pin ? 'personal' : undefined));
 				if (!scopeAllowed(liveCtx, scope) || (scope !== 'personal' && scope !== 'workspace' && scope !== 'conversation')) return result('denied', { reason: 'scope-denied' });
 				if (quoteCheck.anchor === 'reject') return result('invalid', { reason: 'text-not-anchored' });
 				const text = input.text!;
 				const pin = input.pin === true;
+				if (pin && (scope!=='personal' || liveCtx.entry==='dialog' || liveCtx.conversationKind==='dialog')) return result('denied',{reason:'scope-denied'});
+				if (pin && !validRule(text)) return result('invalid',{reason:'invalid-pin'});
 				// 去重绑定真实用户、任务、当前直接输入区间、动作、范围与归一化内容；插话或换调用号不产生第二条。
 				const operationId = writeOperationId([actor, liveCtx.taskId ?? '', quoteCheck.inputKey, 'remember', scope, text.trim(), pin]);
 				const needsPreview = pin || scope === 'personal' || quoteCheck.anchor === 'pending';
@@ -863,7 +847,7 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 						const scopeKey = scope === 'workspace' ? workspaceKey ?? '' : scope === 'conversation' ? `${liveCtx.conversationId ?? ''}` : 'personal';
 						assertPinEligible(db, { kind: 'cognition', evidenceKind: 'manual', scope: { type: scope, key: scopeKey }, status: 'active', verification: 'ok' }, now());
 					}
-					const reason = pin ? '需要确认常驻' : scope === 'personal' ? '需要确认共享范围' : '需要核对保存内容';
+					const reason = pin ? '确认后作为个人铁律在各工作区使用' : scope === 'personal' ? '需要确认共享范围' : '需要核对保存内容';
 					return storePreview({
 						ctx: liveCtx, actor, libraryId, workspaceKey, db, grantId, inputKey: quoteCheck.inputKey,
 						action: 'remember', quote, scope, text, pin, targetId: null, expectedVersion: null,
@@ -922,7 +906,7 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 			}
 			// correct / supersede
 			if (target.scope.type === 'task') return result('denied', { reason: 'scope-denied' });
-			const requestedScope = localOnly ? 'conversation' : input.scope;
+			const requestedScope = localOnly ? 'conversation' : input.scope ?? (input.pin ? 'personal' : undefined);
 			const scopeChanging = Boolean(requestedScope && requestedScope !== target.scope.type);
 			if (requestedScope && !scopeAllowed(liveCtx, requestedScope)) return result('denied', { reason: 'scope-denied' });
 			const scope = actionScope(liveCtx, requestedScope, target) as WriteToolScope;
@@ -930,11 +914,13 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 			if (quoteCheck.anchor === 'reject') return result('invalid', { reason: 'text-not-anchored' });
 			const text = input.text!;
 			const pin = input.pin === true;
+			if (pin && (scope!=='personal' || liveCtx.entry==='dialog' || liveCtx.conversationKind==='dialog')) return result('denied',{reason:'scope-denied'});
+			if (pin && !validRule(text)) return result('invalid',{reason:'invalid-pin'});
 			// 个人共享（含普通对话修改既有个人条目）一律先由用户确认。
 			const needsPreview = pin || scopeChanging || quoteCheck.anchor === 'pending' || scope === 'personal';
 			const operationId = writeOperationId([actor, liveCtx.taskId ?? '', quoteCheck.inputKey, input.action, target.id, input.expectedVersion, text.trim(), scope, pin]);
 			if (needsPreview) {
-				const reason = pin ? '需要确认常驻' : scopeChanging || scope === 'personal' ? '需要确认共享范围' : '需要核对保存内容';
+				const reason = pin ? '确认后作为个人铁律在各工作区使用' : scopeChanging || scope === 'personal' ? '需要确认共享范围' : '需要核对保存内容';
 				return storePreview({
 					ctx: liveCtx, actor, libraryId, workspaceKey, db, grantId, inputKey: quoteCheck.inputKey,
 					action: input.action, quote, scope, text, pin,
@@ -1265,6 +1251,7 @@ export function createWriteEngine(rt: MemoryV2Internal, options: WriteEngineOpti
 					? getOperationById(txDb, mutated.operationId)?.targets.find(target => target.recordId === targetId)?.afterVersion ?? expectedVersion
 					: mutated.record.version;
 				assertPendingCommitAllowed(txDb, previewId, row, originalVersion);
+				if(pin && !mutated.duplicate) confirmRule(txDb,mutated.record,now());
 				const token = upsertUndoToken(txDb, actor, mutated.operationId, ctx, mutated.duplicate);
 				const next = result('applied', { id: mutated.record.id, v: mutated.record.version, undo: token, reason: '' });
 				const updated = txDb.prepare("UPDATE pending_writes SET status = 'applied', result_json = ?, confirmed_at = ?, quote = '', text = NULL WHERE id = ? AND status = 'applying' AND COALESCE(cancel_requested_at, 0) = 0")

@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MemoryV2Error, type MemoryV2TaskGrant } from '../types';
-import { renderBudgetCard, residentPayload } from '../budget';
+import { renderBudgetCard, residentPayload, planResidentBlock } from '../budget';
 import { targetVersionOf } from '../scope';
 import {
 	conversationStore, finishEntry, makeService, messagesEntry, ordinaryMessages, ownerContext, seedConversation,
@@ -81,55 +81,52 @@ void test('修复1：双实例与单实例并发首次写入不删除已提交�
 	await b.status();
 	await a.updateLibrarySettings(ctx, { masterEnabled: true });
 	const ra = await a.createRecord(ctx, { summary: '实例 A 写入记录', scopeType: 'workspace' });
-	await b.updateLibrarySettings(ctx, { residentBudgetTokens: 1500 });
+	await b.updateLibrarySettings(ctx, { residentBytes: 1500 });
 	const rb = await b.createRecord(ctx, { summary: '实例 B 写入记录', scopeType: 'workspace' });
 	const reopened = makeService(t, vaultA);
 	const records = await reopened.listRecords(ctx);
 	assert.deepEqual(records.map(item => item.id).sort(), [ra.record.id, rb.record.id].sort());
-	assert.equal((await reopened.getSettings(ctx)).library.residentBudgetTokens, 1500);
+	assert.equal((await reopened.getSettings(ctx)).library.residentBytes, 1500);
 
 	// 单实例两次并发首写。
 	const vaultB = await tempVault(t);
 	const single = makeService(t, vaultB);
 	const ctxB = ownerContext({ workspace: vaultWorkspace(vaultB) });
 	const results = await Promise.allSettled([
-		single.updateLibrarySettings(ctxB, { masterEnabled: true, residentBudgetTokens: 1234 }),
-		single.updateLibrarySettings(ctxB, { recallBudgetTokens: 2345 }),
+		single.updateLibrarySettings(ctxB, { masterEnabled: true, residentBytes: 1234 }),
+		single.updateLibrarySettings(ctxB, { residentLines: 2345 }),
 	]);
 	assert.equal(results.every(item => item.status === 'fulfilled'), true, JSON.stringify(results));
 	assert.equal(existsSync(single.dbPath), true);
 	const reopenedSingle = makeService(t, vaultB);
 	const settings = await reopenedSingle.getSettings(ctxB);
 	assert.equal(settings.library.masterEnabled, true);
-	assert.equal(settings.library.residentBudgetTokens, 1234);
-	assert.equal(settings.library.recallBudgetTokens, 2345);
+	assert.equal(settings.library.residentBytes, 1234);
+	assert.equal(settings.library.residentLines, 2345);
 
 	// 带 WAL 的迁移中断：不能删除 WAL 辅助文件，也不能丢掉已提交旧数据。
 	const vaultC = await tempVault(t);
 	const folderC = join(vaultC, '.scribe-ai', 'memory-v2');
 	await mkdir(folderC, { recursive: true });
-	const dbPath = join(folderC, 'memory.sqlite');
+	const dbPath = join(folderC, 'archive.sqlite');
 	const writer = new DatabaseSync(dbPath);
 	writer.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;');
 	writer.exec("CREATE TABLE legacy_only(value TEXT); INSERT INTO legacy_only VALUES ('旧库已提交数据');");
 	assert.equal(existsSync(dbPath + '-wal'), true, '夹具应产生 WAL 文件');
 	const faulted = makeService(t, vaultC, { migrationFault: stage => { if (stage === 'after-schema') throw new Error('模拟迁移中断'); } });
 	const ctxC = ownerContext({ workspace: vaultWorkspace(vaultC) });
-	await rejectsCode(faulted.updateLibrarySettings(ctxC, { masterEnabled: true }), 'migration-failed');
+	await rejectsCode(faulted.updateLibrarySettings(ctxC, { masterEnabled: true }), 'unavailable');
 	assert.equal(existsSync(dbPath + '-wal'), true, '迁移失败不得删除原有 WAL 文件');
 	writer.close();
 	const healthy = makeService(t, vaultC);
 	const healthyStatus = await healthy.status();
-	assert.equal(healthyStatus.available, true);
-	await healthy.updateLibrarySettings(ctxC, { masterEnabled: true });
-	const created = await healthy.createRecord(ctxC, { summary: '迁移恢复后写入的新记录', scopeType: 'workspace' });
+	assert.equal(healthyStatus.available,false);
 	const raw = new DatabaseSync(dbPath, { readOnly: true });
 	try {
 		const legacy = raw.prepare('SELECT value FROM legacy_only').get() as { value?: string };
 		assert.equal(legacy.value, '旧库已提交数据');
 	} finally { raw.close(); }
-	const restarted = makeService(t, vaultC);
-	assert.equal((await restarted.getRecord(ctxC, created.record.id))?.summary, '迁移恢复后写入的新记录');
+
 });
 
 // 二、彻底清除与遗忘阻止范围
@@ -658,8 +655,8 @@ void test('修复7：授权以数据库为准、独立输入编号、接收方�
 	assert.equal(missingRecipientEval.purposes.read.allowed, false);
 	assert.equal(missingRecipientEval.purposes.read.reason, 'recipient-missing');
 
-	// 关闭自动提取后旧快照不能继续提取；整理用途授权可用；关闭再开启总开关不恢复授权。
-	await service.updateLibrarySettings(ctx, { extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true, deepEnabled: true, deepAuthorized: true });
+	// 启用后自动学习可用，关闭后旧快照失效，重新开启不恢复深度授权。
+	await service.updateLibrarySettings(ctx, {     deepEnabled: true, deepAuthorized: true });
 	const extractGrant = await service.captureGrant(ctx, { request: request('提取任务'), entry: 'agent', capturedBy: 'submit', recipient, deepAuthorized: true, deepRecipient: { ...recipient, providerId: 'deep', model: 'deep-model' } });
 	assert.equal(extractGrant.purposes['auto-extract'].decision, 'allowed');
 	assert.equal(extractGrant.purposes.consolidate.decision, 'allowed');
@@ -667,13 +664,12 @@ void test('修复7：授权以数据库为准、独立输入编号、接收方�
 	assert.equal(extractEval.purposes['auto-extract'].allowed, true);
 	assert.equal(extractEval.purposes.consolidate.allowed, true, '已授权整理用途不应始终被拒');
 	assert.equal(extractEval.purposes.deep.allowed, true);
-	await service.updateLibrarySettings(ctx, { extractEnabled: false });
 	const afterDisableExtract = await service.evaluateTaskGrant(ctx, { grant: extractGrant, current: { recipient, deepRecipient: { ...recipient, providerId: 'deep', model: 'deep-model' } } });
-	assert.equal(afterDisableExtract.purposes['auto-extract'].allowed, false);
+	assert.equal(afterDisableExtract.purposes['auto-extract'].allowed, true);
 	await service.updateLibrarySettings(ctx, { masterEnabled: false });
 	const clearedSettings = await service.getSettings(ctx);
-	assert.equal(clearedSettings.library.extractAuthorized, false);
-	assert.equal(clearedSettings.library.consolidateAuthorized, false);
+	assert.equal('extractAuthorized' in clearedSettings.library, false);
+	assert.equal('consolidateAuthorized' in clearedSettings.library, false);
 	assert.equal(clearedSettings.library.deepAuthorized, false);
 	await service.updateLibrarySettings(ctx, { masterEnabled: true });
 	const afterReenable = await service.evaluateTaskGrant(ctx, { grant: extractGrant, current: { recipient } });
@@ -681,7 +677,7 @@ void test('修复7：授权以数据库为准、独立输入编号、接收方�
 	assert.equal(afterReenable.purposes.consolidate.allowed, false);
 	const freshAfterReenable = await service.captureGrant(ctx, { request: request('重开后新任务'), entry: 'agent', capturedBy: 'submit', recipient });
 	assert.equal(freshAfterReenable.purposes.deep.decision, 'denied');
-	assert.equal(freshAfterReenable.purposes.consolidate.decision, 'denied');
+	assert.equal(freshAfterReenable.purposes.consolidate.decision, 'allowed');
 
 	// 父任务撤权后子授权同步失效；伪造父编号不能获得授权。
 	await service.updateLibrarySettings(ctx, { masterEnabled: true });
@@ -701,8 +697,8 @@ void test('修复7：授权以数据库为准、独立输入编号、接收方�
 	await rebind.confirmRebind(preview.token);
 	const settingsAfter = await rebind.getSettings({ actor: 'owner-new' });
 	assert.equal(settingsAfter.library.deepAuthorized, false);
-	assert.equal(settingsAfter.library.consolidateAuthorized, false);
-	assert.equal(settingsAfter.library.extractAuthorized, false);
+	assert.equal('consolidateAuthorized' in settingsAfter.library, false);
+	assert.equal('extractAuthorized' in settingsAfter.library, false);
 	await rejectsCode(service.updateLibrarySettings(ctx, { masterEnabled: true }), 'rebind-required');
 	await rejectsCode(service.createRecord(ctx, { summary: '旧实例不得写入' }), 'rebind-required');
 });
@@ -765,7 +761,6 @@ void test('修复8：常驻多轮切换、重排、纠正后独立创建与非�
 void test('修复9b：预算按转义后序列化计算，短文与条件限制生效', async t => {
 	const vault = await tempVault(t);
 	const { service, ctx } = await enabled(t, vault);
-	await service.updateLibrarySettings(ctx, { residentBudgetTokens: 200 });
 	const escapedText = '<>&'.repeat(60);
 	const card = { id: 'M1', version: 1, scope: 'personal', text: escapedText, when: '', at: null, refs: ['U1'], title: 'x', pinnedGroup: 'manual' as const, rank: 1 };
 	const interpreted = { id: 'M1', version: 1, scope: 'personal', text: 'abc'.repeat(60), when: '', at: null, refs: ['U1'], title: 'x', pinnedGroup: 'manual' as const, rank: 1 };
@@ -774,9 +769,9 @@ void test('修复9b：预算按转义后序列化计算，短文与条件限制�
 	assert.ok(escapedTokens > 500, `转义后预算应明显增加，实际 ${escapedTokens}`);
 	assert.ok(rawTokens < 300);
 	assert.ok(renderBudgetCard(card).includes('\\u003c\\u003e\\u0026'));
-	const preview = await service.previewForm(ctx, { summary: escapedText, scopeType: 'workspace', pinned: true });
-	assert.equal(preview.budget.resident.items.some(item => item.id === 'draft:form'), false, '转义后超过 200 不能装入');
-	assert.equal(preview.budget.resident.overflow.some(item => item.reason === '常驻超额'), true);
+	const preview = planResidentBlock([card],200,true);
+	assert.equal(preview.items.length,0);
+	assert.equal(preview.overflow.some(item => item.reason === '常驻超额'), true);
 	await rejectsCode(service.previewForm(ctx, { summary: '长'.repeat(241), scopeType: 'workspace' }), 'invalid');
 	await rejectsCode(service.previewForm(ctx, { summary: '条件过长', conditions: '条'.repeat(101), scopeType: 'workspace' }), 'invalid');
 	void interpreted;

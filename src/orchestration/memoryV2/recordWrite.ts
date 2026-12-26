@@ -151,6 +151,12 @@ function titleFromContentSafe(summary: string, body: string, title?: string): st
 	return (source.split(/\r?\n/u)[0] ?? '').trim().slice(0, 120) || summary.trim().slice(0, 120);
 }
 
+// 未另写正文时建档会复制短文。更正后只同步这一份默认副本，独立正文和显式传值保留。
+function correctedBody(previous:{summary:string;body:string},summary:string,body?:string) {
+	if(body!==undefined) return body.trim() || summary;
+	return previous.body===previous.summary ? summary : previous.body;
+}
+
 function sourceRowsAndValidate(db: SqliteDatabase, ctx: MemoryV2Context | undefined, currentWorkspaceKey: string | null,
 	sourceIds: readonly string[], summary: string, kind: MemoryV2Kind, scope: MemoryV2Scope, bindingWorkspaceKey: string | null) {
 	const rows = sourceIds.map(id => {
@@ -284,6 +290,7 @@ function assertPreviewCurrent(db: SqliteDatabase, ctx:MemoryV2Context|undefined,
 		|| (input.previewExpiresAt !== undefined && now>=input.previewExpiresAt)
 		|| (input.expectedConfigVersion !== undefined && input.expectedConfigVersion !== metaNumber(db, 'pin_config_version'))
 		|| (input.expectedSettingsVersion !== undefined && input.expectedSettingsVersion !== settingsConfigVersion(db))
+		|| (input.expectedVerification !== undefined && input.expectedVerification !== record?.verification)
 		|| (input.expectedPinned !== undefined && input.expectedPinned !== record?.pinned)
 		|| (input.expectedPinned !== undefined && input.expectedVersion !== undefined && input.expectedVersion !== record?.version)) {
 		throw new MemoryV2Error('conflict', '条目或预览配置已变更，请重新核对。');
@@ -341,7 +348,7 @@ export async function createRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 		assertManualExperienceAllowed(kind, evidenceKind);
 		validatePinInput(db, kind, evidenceKind, resolved.scope, input);
 		const now = rt.now();
-		if (binding) registerWorkspace(db, binding, now);
+		if (binding) registerWorkspace(db,binding,now,ctx?.workspace);
 		registerScopeBinding(db, resolved, resolved.bindingWorkspaceKey, binding);
 		const id = insertNewRecord(db, rt, {
 			actor, libraryId, scope: resolved.scope, kind, title: prepared.title, summary: prepared.summary, body: prepared.body,
@@ -411,7 +418,7 @@ export async function createAutoCandidate(rt: MemoryV2Internal, ctx: MemoryV2Con
 		const rows = sourceRowsAndValidate(db, ctx, currentWorkspaceKey, prepared.sourceIds, prepared.summary, kind, resolved.scope, resolved.bindingWorkspaceKey);
 		const evidenceKind = resolveEvidenceKind(kind, prepared.evidenceKindInput, prepared.sourceIds, rows);
 		const now = rt.now();
-		if (binding) registerWorkspace(db, binding, now);
+		if (binding) registerWorkspace(db,binding,now,ctx?.workspace);
 		registerScopeBinding(db, resolved, resolved.bindingWorkspaceKey, binding);
 		const id = insertNewRecord(db, rt, {
 			actor, libraryId, scope: resolved.scope, kind, title: prepared.title, summary: prepared.summary, body: prepared.body,
@@ -492,7 +499,7 @@ export async function correctRecord(rt: MemoryV2Internal, ctx: MemoryV2Context |
 				&& recordScopeAccess(preDb, ctx, preRecord, currentWorkspaceKey, 'write').allowed) {
 				const preScopeChanging = Boolean(newScope && (newScope.scope.type !== preRecord.scope.type || newScope.scope.key !== preRecord.scope.key));
 				const preSummary = nextSummary ?? preRecord.summary;
-				const preBody = input.body !== undefined ? (input.body.trim() || preSummary) : preRecord.body;
+				const preBody = correctedBody(preRecord,preSummary,input.body);
 				const preConditions = input.conditions !== undefined ? input.conditions.trim() : preRecord.conditions;
 				const preSubject = input.subject !== undefined ? input.subject.trim() : (preRecord.subject ?? '');
 				const preTopic = input.topic !== undefined ? input.topic.trim() : (preRecord.topic ?? '');
@@ -565,7 +572,7 @@ export async function correctRecord(rt: MemoryV2Internal, ctx: MemoryV2Context |
 			assertManualExperienceAllowed(kind, evidenceKind);
 			const pinned = input.pinned === true;
 			validatePinInput(db, kind, evidenceKind, newScope.scope, { pinned, confirmations: input.confirmations });
-			if (binding) registerWorkspace(db, binding, now);
+			if (binding) registerWorkspace(db,binding,now,ctx?.workspace);
 			registerScopeBinding(db, newScope, newScope.bindingWorkspaceKey, binding);
 			const newIdValue = insertNewRecord(db, rt, {
 				actor, libraryId, scope: newScope.scope, kind, title: sharedTitle, summary: sharedSummary, body: sharedBody,
@@ -587,17 +594,16 @@ export async function correctRecord(rt: MemoryV2Internal, ctx: MemoryV2Context |
 		let scope = record.scope;
 		if (newScope) {
 			scope = newScope.scope;
-			if (binding) registerWorkspace(db, binding, now);
+			if (binding) registerWorkspace(db,binding,now,ctx?.workspace);
 			registerScopeBinding(db, newScope, newScope.bindingWorkspaceKey, binding);
 			db.prepare('UPDATE records SET scope_type = ?, scope_key = ? WHERE id = ?').run(scope.type, scope.key, input.id);
 		}
 		const kind = input.kind ?? record.kind;
 		validateKindScope(kind, scope, ctx);
-		const bodyNext = input.body !== undefined ? (input.body.trim() || (nextSummary ?? previous.summary)) : previous.body;
 		const summaryNext = nextSummary ?? previous.summary;
-		const titleNext = input.title !== undefined
-			? titleFromContentSafe(summaryNext, bodyNext, input.title)
-			: nextSummary !== undefined ? titleFromContentSafe(summaryNext, bodyNext, previous.title) : previous.title;
+		const bodyNext = correctedBody(previous,summaryNext,input.body);
+		const generatedTitle=previous.title===titleFromContentSafe(previous.summary,previous.body);
+		const titleNext = titleFromContentSafe(summaryNext,bodyNext,input.title??(generatedTitle?undefined:previous.title));
 		const conditionsNext = input.conditions !== undefined ? input.conditions.trim() : previous.conditions;
 		const subjectNext = input.subject !== undefined ? input.subject.trim() : (previous.subject ?? '');
 		const topicNext = input.topic !== undefined ? input.topic.trim() : (previous.topic ?? '');
@@ -780,7 +786,7 @@ export async function supersedeRecord(rt: MemoryV2Internal, ctx: MemoryV2Context
 			assertManualExperienceAllowed(kind, evidenceKind);
 			const pinned = input.pinned === true;
 			validatePinInput(db, kind, evidenceKind, scope, { pinned, confirmations: input.confirmations });
-			if (binding) registerWorkspace(db, binding, now);
+			if (binding) registerWorkspace(db,binding,now,ctx?.workspace);
 			registerScopeBinding(db, requestedScope!, requestedScope!.bindingWorkspaceKey, binding);
 			const newIdValue = insertNewRecord(db, rt, {
 				actor, libraryId, scope, kind, title: titleFromContentSafe(sharedSummary, sharedSummary), summary: sharedSummary,
@@ -800,7 +806,7 @@ export async function supersedeRecord(rt: MemoryV2Internal, ctx: MemoryV2Context
 			return finish({ record: loadRecord(db, newIdValue)!, superseded: loadRecord(db, input.id)!, operationId, duplicate: false });
 		}
 		if (requestedScope) {
-			if (binding) registerWorkspace(db, binding, now);
+			if (binding) registerWorkspace(db,binding,now,ctx?.workspace);
 			registerScopeBinding(db, requestedScope, requestedScope.bindingWorkspaceKey, binding);
 		}
 		const effectiveBindingWorkspace = scope.type === 'workspace' ? scope.key : scope.type === 'personal' ? null : currentWorkspaceKey;
