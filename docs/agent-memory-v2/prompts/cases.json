@@ -1,5 +1,5 @@
 {
-  "version": "2.3.0",
+  "version": "2.4.0",
   "examples": [
     {
       "stage": "MAIN",
@@ -1972,6 +1972,56 @@
       }
     },
     {
+      "stage": "SCREEN",
+      "name": "保留跨语言和条件差异",
+      "input": {
+        "context": "设计招贴时",
+        "scenes": {
+          "P1": "制作海报时",
+          "P2": "designing posters for children",
+          "P3": "修剪盆栽时"
+        }
+      },
+      "output": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P3"
+        ]
+      },
+      "note": "只排除明确无关的场景。儿童这一受众限定留给双向复核。"
+    },
+    {
+      "stage": "SCREEN",
+      "name": "场景只可能成为主题或素材",
+      "input": {
+        "context": "When designing posters",
+        "scenes": {
+          "P1": "安排旅行时",
+          "P2": "写诗时",
+          "P3": "画地图时",
+          "P4": "设计招贴时",
+          "P5": "制作海报时",
+          "P6": "制作儿童海报时"
+        }
+      },
+      "output": {
+        "keep": [
+          "P4",
+          "P5",
+          "P6"
+        ],
+        "drop": [
+          "P1",
+          "P2",
+          "P3"
+        ]
+      },
+      "note": "只考虑任务本身。跨语言、同义和受众受限的相近场景交给复核，不能只因某种活动能成为素材就保留。"
+    },
+    {
       "stage": "EQUIVALENCE",
       "name": "同义改写与条件不同",
       "input": {
@@ -2682,6 +2732,93 @@
         "gaps": [],
         "truncated": false,
         "detail": null
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "携带做法",
+      "check": "input",
+      "replace": {
+        "context": "设计招贴时",
+        "scenes": {
+          "P1": "制作海报时",
+          "P2": "designing posters for children",
+          "P3": "修剪盆栽时"
+        },
+        "action": "标题居中"
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "跨包编号",
+      "check": "inputSemantic",
+      "replace": {
+        "context": "设计招贴时",
+        "scenes": {
+          "P3": "写诗时"
+        }
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "重复归类",
+      "check": "semantic",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P2",
+          "P3"
+        ]
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "遗漏编号",
+      "check": "semantic",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": []
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "越界替换",
+      "check": "semantic",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P4"
+        ]
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "越权判同义",
+      "check": "output",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P3"
+        ],
+        "same": true
       }
     },
     {

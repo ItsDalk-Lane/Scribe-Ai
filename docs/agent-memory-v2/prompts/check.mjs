@@ -16,7 +16,7 @@ const parts = { policy: ['system'], block: ['template'], tool: ['description'],
 assert.equal(spec.version, cases.version);
 assert.ok(guide.includes('· ' + spec.version + '**'));
 assert.ok(read('../README.md').includes('](./' + filename + ')'), '主文档未引用规范');
-assert.equal(stages.length, 13);
+assert.equal(stages.length, 14);
 const sections = new Map();
 for (const [, name, format, body] of guide.matchAll(/^<!-- ((?:prompt|example):[A-Z]+\.[a-z]+) -->\n\x60{3}(text|json)\n([\s\S]*?)\n\x60{3}$/gm)) {
   assert.ok(!sections.has(name) && body.trim(), '空正文或重复标记 ' + name);
@@ -58,7 +58,7 @@ for (const id of stages) {
     validators[id][side] = new Validator(schema, '2020-12');
   }
 }
-assert.equal(count, 21);
+assert.equal(count, 23);
 assert.equal(sections.size, 0, '存在未声明的正文或示例');
 assert.ok(guide.includes(cases.examples.length + ' 个预期行为样例和 ' + cases.rejects.length + ' 个拒绝样例'));
 
@@ -87,6 +87,7 @@ function validInput(stage, input) {
       cards.some(row => row.scope === 'task')) return false;
   if (['RECONCILE', 'DREAM', 'WIKI'].includes(stage) &&
       new Set(cards.map(row => row.scope)).size > 1) return false;
+  if (stage === 'SCREEN') return Object.keys(input.scenes).every((id,i) => id === 'P'+(i+1));
   if (stage === 'EQUIVALENCE') return input.options.every((o,i) => o.id === 'P'+(i+1));
   if (stage === 'RECONCILE') return supported(input.candidate, evidence);
   if (stage === 'SEARCH') return validDay(input.after) && validDay(input.before) &&
@@ -147,6 +148,10 @@ function validResult(stage, input, out, env) {
     case 'EXTRACT':
       return unique(out.candidates.map(c => c.cid)) &&
         out.candidates.every(candidate => supported(candidate, input.evidence));
+    case 'SCREEN': {
+      const labels = [...out.keep, ...out.drop];
+      return unique(labels) && labels.length === Object.keys(input.scenes).length && contains(labels,Object.keys(input.scenes));
+    }
     case 'EQUIVALENCE':
       return out.pairs.length === input.options.length && unique(ids(out.pairs)) &&
         contains(ids(out.pairs), ids(input.options)) &&

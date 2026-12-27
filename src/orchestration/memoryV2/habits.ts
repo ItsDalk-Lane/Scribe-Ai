@@ -85,8 +85,10 @@ export function preferenceShapeOf(quote:string,p:Preference) {
 	const {context,action}=p;
 	const start=quote.indexOf(context),end=start+context.length;
 	const from=quote.indexOf(action,end),to=from+action.length;
-	if(start<0 || from<0 || !context.trim() || !action.trim() || !lead.test(quote.slice(0,start))
-		|| !/^(?:时|的时候|[,，\s]|我(?:个人)?(?:更|比较)?(?:喜欢|偏好)|默认|请改成|应该改为)*$/u.test(quote.slice(end,from))
+	// 英文引导语和连接词只允许独立成词，不能在 without 等限定词内部切段。
+	const cutsWord=(at:number)=>/[a-z]$/iu.test(quote.slice(0,at)) && /^[a-z]/iu.test(quote.slice(at));
+	if(start<0 || from<0 || [start,end,from,to].some(cutsWord) || !context.trim() || !action.trim() || !lead.test(quote.slice(0,start))
+		|| !/^(?:时|的时候|[,，\s]|我(?:个人)?(?:更|比较)?(?:喜欢|偏好)|默认|请改成|应该改为|\bI (?:like|prefer|love)\b|\bwith\b)*$/iu.test(quote.slice(end,from))
 		|| !tail.test(quote.slice(to)) || !canTransferText(context) || !canTransferText(action)
 		|| /[/\\@#<>…{}[\]\x60"'：:._]|\p{Cf}|\b(?:https?|www)\b|[\d-]{6,}/iu.test(quote.replace(/[.]$/u,''))
 		|| scopedFeedback(quote) || !personalChannel(quote,quote)) return;
