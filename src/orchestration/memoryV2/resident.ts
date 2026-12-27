@@ -29,17 +29,22 @@ export async function personalProofs(
 ) {
 	const result=new Map<string,MemoryV2Record>();
 	if(!scopes.includes('personal')) return result;
-	const cache=createLiveSourceCheckCache();
 	const local=new Set(visible.filter(r=>scopes.includes(r.scope.type)).map(r=>r.id));
-	const checked=new Map<string,boolean>();
 	const rows=db.prepare("SELECT * FROM resident.rules WHERE deleted=0 AND channel IN ('identity','direct','observed')").all();
 	const ids=new Set<string>();
 	for(const row of rows) {
 		if(selected && !selected.has(String(row.record_id))) continue;
 		for(const id of ruleSupportIds(db,row)??[]) ids.add(id);
 	}
+	return livePersonalSources(rt,db,[...ids].filter(id=>!local.has(id)));
+}
+
+// 身份、工作区和原始会话授权均须有效。只供本地检查，返回的档案不能直接进入跨区请求。
+export async function livePersonalSources(rt:MemoryV2Internal,db:Db,ids:readonly string[]) {
+	const result=new Map<string,MemoryV2Record>();
+	const cache=createLiveSourceCheckCache();
+	const checked=new Map<string,boolean>();
 	for(const id of ids) {
-		if(local.has(id)) continue;
 		try {
 			const record=loadRecord(db,id);
 			if(!record || record.scope.type!=='workspace') continue;

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.2",
+  "version": "2.3.0",
   "examples": [
     {
       "stage": "MAIN",
@@ -1970,6 +1970,45 @@
         ],
         "reason": "没有无关内容。"
       }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "name": "同义改写与条件不同",
+      "input": {
+        "candidate": {
+          "context": "设计招贴时",
+          "action": "把大标题放在正中央"
+        },
+        "options": [
+          {
+            "id": "P1",
+            "context": "制作海报时",
+            "action": "把主标题居中"
+          },
+          {
+            "id": "P2",
+            "context": "制作儿童海报时",
+            "action": "把主标题居中"
+          }
+        ]
+      },
+      "output": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "same",
+            "forward": true,
+            "backward": true
+          },
+          {
+            "id": "P2",
+            "relation": "different",
+            "forward": false,
+            "backward": false
+          }
+        ]
+      },
+      "note": "即使动作相同，限定受众也不能省略。"
     }
   ],
   "rejects": [
@@ -2643,6 +2682,75 @@
         "gaps": [],
         "truncated": false,
         "detail": null
+      }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "base": "同义改写与条件不同",
+      "name": "不允许原话字段",
+      "check": "input",
+      "replace": {
+        "candidate": {
+          "context": "设计招贴时",
+          "action": "把大标题放在正中央"
+        },
+        "options": [
+          {
+            "id": "P1",
+            "context": "制作海报时",
+            "action": "把主标题居中"
+          },
+          {
+            "id": "P2",
+            "context": "制作儿童海报时",
+            "action": "把主标题居中"
+          }
+        ],
+        "quote": "额外原文"
+      }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "base": "同义改写与条件不同",
+      "name": "单向支持不足以等价",
+      "check": "semantic",
+      "replace": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "same",
+            "forward": true,
+            "backward": false
+          },
+          {
+            "id": "P2",
+            "relation": "different",
+            "forward": false,
+            "backward": false
+          }
+        ]
+      }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "base": "同义改写与条件不同",
+      "name": "不能替换目标",
+      "check": "semantic",
+      "replace": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "same",
+            "forward": true,
+            "backward": true
+          },
+          {
+            "id": "P3",
+            "relation": "different",
+            "forward": false,
+            "backward": false
+          }
+        ]
       }
     }
   ]

@@ -1,5 +1,5 @@
 {
-  "version": "2.2.2",
+  "version": "2.3.0",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "card": {
@@ -175,6 +175,16 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 100
+        },
+        "preference": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/preference"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -270,6 +280,20 @@
             "properties": {
               "steps": {
                 "maxItems": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "preference"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "belief"
               }
             }
           }
@@ -1283,6 +1307,28 @@
         "text"
       ],
       "additionalProperties": false
+    },
+    "preference": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "context",
+        "action"
+      ],
+      "additionalProperties": false
     }
   },
   "stages": {
@@ -1975,6 +2021,97 @@
           "verdict",
           "spans",
           "reason"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "EQUIVALENCE": {
+      "kind": "background",
+      "input": {
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "$ref": "#/$defs/preference"
+          },
+          "options": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^P[1-9][0-9]*$"
+                },
+                "context": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "\\S"
+                },
+                "action": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "\\S"
+                }
+              },
+              "required": [
+                "id",
+                "context",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "candidate",
+          "options"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "pairs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^P[1-9][0-9]*$"
+                },
+                "relation": {
+                  "type": "string",
+                  "enum": [
+                    "same",
+                    "opposite",
+                    "different",
+                    "uncertain"
+                  ]
+                },
+                "forward": {
+                  "type": "boolean"
+                },
+                "backward": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "relation",
+                "forward",
+                "backward"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "pairs"
         ],
         "additionalProperties": false
       }

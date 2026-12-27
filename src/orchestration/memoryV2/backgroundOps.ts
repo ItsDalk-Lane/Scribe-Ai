@@ -1,3 +1,4 @@
+import { comparePreference, type Comparison } from './preferenceComparison';
 import { completeMaintenance, maintenancePlan, topicStates } from './maintenance';
 import { refreshDirectory, repairTopics } from './topics';
 import { publish } from './pair';
@@ -132,7 +133,7 @@ export interface BackgroundEngine {
 
 function usageKindOf(stage: BackgroundStage): ModelUsageKind {
 	if (stage === 'extract') return 'memory-extract';
-	if (stage === 'reconcile') return 'memory-reconcile';
+	if (stage === 'reconcile' || stage==='equivalence') return 'memory-reconcile';
 	if (stage === 'dream') return 'memory-consolidate';
 	return 'memory-wiki';
 }
@@ -525,7 +526,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const grantId = rowString(row, 'grant_id') || undefined;
 		const { getGrant } = await import('./grantsOps');
 		const grant = grantId ? await getGrant(rt, grantId) : undefined;
-		if ((!grant && (stage==='extract'||stage==='reconcile')) || grant?.revokedAt !== undefined) return { ok: false, reason: 'grant-missing' };
+		const learning=stage==='extract' || stage==='reconcile' || stage==='equivalence';
+		if ((!grant && learning) || grant?.revokedAt !== undefined) return { ok: false, reason: 'grant-missing' };
 		const ctx = await backgroundContext(payload);
 		if (!ctx) return { ok: false, reason: 'no-context' };
 		if (payload.scopeType !== 'personal') {
@@ -533,7 +535,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const binding = await workspaceBindingFor(rt, ctx).catch(() => null);
 			if (!binding || binding.key !== rowString(row, 'workspace_key') || binding.key !== payload.scopeKey) return { ok: false, reason: 'workspace-changed' };
 		}
-		if (stage === 'extract' || stage === 'reconcile') {
+		if (learning) {
 			if (!payload.sourceVersion || !payload.conversationId || !payload.taskId || !rt.conversations) return { ok: false, reason: 'missing-source' };
 			if (historyBatch && !grant?.batch?.items?.some(item => item.conversationId === payload.conversationId && item.taskId === payload.taskId
 				&& item.versionFingerprint === payload.sourceVersion)) return { ok: false, reason: 'source-changed' };
@@ -558,13 +560,13 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			} catch { return { ok: false, reason: 'source-changed' }; }
 		}
 		if (grant) {
-			const purpose = stage === 'extract' || stage === 'reconcile' ? 'auto-extract' : 'consolidate';
+			const purpose = learning ? 'auto-extract' : 'consolidate';
 			const evaluation = evaluateGrantPure(grant, {
 				ownerContext: rt.ownerContext, libraryId: rowString(row, 'library_id'),
 				entry: grant.entry, workspaceKey: payload.scopeType === 'personal' ? 'personal' : rowString(row, 'workspace_key') || null,
 				conversationId: payload.conversationId ?? '', taskId: payload.taskId,
 				targetVersion: rowString(row, 'target_version') || grant.targetVersion,
-				...(stage === 'extract' || stage === 'reconcile' ? { extractRecipient: current } : { consolidateRecipient: current }),
+				...(learning ? { extractRecipient: current } : { consolidateRecipient: current }),
 			}, {
 				ownerContext: rt.ownerContext, libraryId: rowString(row, 'library_id'), entry: grant.entry,
 				workspaceKey: payload.scopeType === 'personal' ? 'personal' : rowString(row, 'workspace_key') || null, conversationId: payload.conversationId ?? '',
@@ -616,7 +618,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 	}
 
 	/** 两段消息，不附工具。每次派发使用独立标识并校验执行代次。 */
-	async function sendStage(jobId: string, stage: BackgroundStage, payload: unknown, receiver: MemoryV2RecipientBinding, signal: AbortSignal, maxInputBytes: number|undefined, claim: Claim): Promise<{ ok: true; content: string; stopReason: string } | { ok: false; reason: string; dispatched: boolean }> {
+	async function sendStage(jobId: string, stage: BackgroundStage, payload: unknown, receiver: MemoryV2RecipientBinding, signal: AbortSignal, maxInputBytes: number|undefined, claim: Claim, checkPreferences?:()=>Promise<boolean>): Promise<{ ok: true; content: string; stopReason: string } | { ok: false; reason: string; dispatched: boolean }> {
 		if (!options.send) return { ok: false, reason: 'no-send-channel', dispatched: false };
 		if (!transferableBatch(payload)) return { ok: false, reason: 'restricted-batch', dispatched: false };
 		const inputCheck = validateBackgroundInput(stage, payload);
@@ -649,6 +651,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			if (!check.ok) {
 				rejection = check.reason;
 				throw new MemoryV2Error('denied', '任务范围或接收方已变化。');
+			}
+			if(stage==='equivalence' && !await checkPreferences?.()) {
+				rejection='source-changed';
+				throw new MemoryV2Error('denied','偏好证据已失效。');
 			}
 			const batch = payload as { current?: BackgroundCard[]; items?: BackgroundCard[] };
 			const cache = createLiveSourceCheckCache();
@@ -804,13 +810,27 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const userText=evidence.find(e=>e.kind==='user' && refs.includes(e.id) && e.text.includes(candidate.quote))?.text ?? '';
 		// 范围可能写在同一任务的另一条消息里。提取器只引用肯定句也不能消除这个限定。
 		const scoped = candidate.kind==='belief' && evidence.some(e=>e.kind==='user' && scopedFeedback(e.text));
+		let comparison:Comparison|undefined;
+		const assessPreference=async()=>{
+			if(!db || !candidate.preference || scoped || scopeType!=='workspace' || userRefs.length!==1 || refs.length!==1
+				|| userText.trim()!==candidate.quote || candidate.summary!==candidate.quote || evidence.filter(e=>e.kind==='user').length!==1
+				|| (JSON.parse(rowString(job,'payload_json')) as JobPayload).historyBatch) return;
+			comparison=await comparePreference(rt,db,candidate.quote,candidate.preference,userRefs[0]!,ctx.workspace?.path,options.contextWindow?.(receiver),
+				async(packet,authorized)=>{
+					const result=await sendStage(jobId,'equivalence',packet,receiver,signal,undefined,claim,authorized);
+					return result.ok && result.stopReason==='end' ? result.content : undefined;
+				});
+		};
 		const remember=(tx:Db,id:string)=>{
 			if(scoped && !/(?:全局|跨任务|所有任务|任何任务|每个任务)/u.test(candidate.quote)) return;
-			noteHabit(tx,id,candidate,userRefs,userText,rt.now(),claim.feedbackGroup);
+			if(comparison && !comparison.current(tx)) return;
+			noteHabit(tx,id,candidate,userRefs,userText,rt.now(),claim.feedbackGroup,comparison?.match);
 		};
 		// 同一任务里用户已确认的同文结论也不应再生成一份待核实副本。
 		if (exact && (exact.manual_locked || exact.explicit_write || exact.status!=='active')) return {applied:false,action:'ignore'};
 		if (db && exact && !reviewOnly) {
+			await assessPreference();
+			if(candidate.preference && !(await verifyClaim(job,claim,'extract',receiver)).ok) return {applied:false,action:'stale-target'};
 			return inTransaction(db,()=>{
 				const id=String(exact.id),v=Number(exact.current_version);
 				const record=loadRecord(db,id);
@@ -949,6 +969,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				}
 			}
 		}
+		if(!['ignore','review','conflict'].includes(action)) await assessPreference();
 		const recheck = await verifyClaim(job, claim, 'extract', receiver);
 		if (!recheck.ok) return { applied: false, action: recheck.reason };
 		if (signal.aborted) return { applied: false, action: 'cancelled' };

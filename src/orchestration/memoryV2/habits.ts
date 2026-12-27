@@ -6,7 +6,7 @@ import { MemoryV2Error } from './types';
 import { sha256 } from './scope';
 import { topicKey,day } from './topics';
 import { isEffectiveRecord } from './rules';
-import type { BackgroundCandidate } from './backgroundContract';
+import type { BackgroundCandidate, Preference } from './backgroundContract';
 import { feedbackMeaning } from './feedbackMeaning';
 import { instructionFingerprintOf } from './sources';
 
@@ -19,7 +19,8 @@ const indirect=/(?:引用|原文|文档说|同事建议|别人建议|对方要�
 const restrictedScope=/(?:仅在|只在|仅供|仅用于|只适用于|仅适用于|专属|专案|工作组|课题组|指定客户|本仓库|这个仓库|本库|该库|本组|本部门|本团队|这份材料|此文档|\b(?:project|workspace|repository|repo|team|client-specific|this customer|only for)\b)/iu;
 const invalid=/[\p{Cc}\p{Zl}\p{Zp}｜|]/u;
 export function scopedFeedback(text:string) {
-	return restrictedScope.test(text) || /项目|团队|工作区|本次|仅限|只限|专用|交付物|这个客户|该客户|甲方|乙方/u.test(text);
+	const source=text.normalize('NFKC').replace(/[\p{Cf}\s]+/gu,'');
+	return restrictedScope.test(text) || restrictedScope.test(source) || /委托方|本产品|专门给|特定客户|客户专属|仅为|限于|只供|用在此/u.test(source) || /项目|团队|工作区|本次|仅限|只限|专用|交付物|这个客户|该客户|甲方|乙方/u.test(source);
 }
 export function validRule(text:string) {
 	return !!text.trim() && Array.from(text).length<=80 && !invalid.test(text) && !local.test(text) && !generic.test(text) && canTransferText(text);
@@ -29,8 +30,12 @@ export function personalChannel(quote:string,source:string) {
 	if(local.test(source) || indirect.test(source) || scopedFeedback(source) || !validRule(quote) || !canTransferText(source)) return;
 	if(identity.test(quote)) return 'identity';
 	if(direct.test(quote)) return 'direct';
-	if(praise.test(quote) || (/我(?:个人)?(?:更|比较)?(?:喜欢|偏好)/u.test(quote) && feedbackMeaning(quote))) return 'observed';
+	if(approves(quote)) return 'observed';
 	return undefined;
+}
+
+function approves(quote:string) {
+	return praise.test(quote) || /我(?:个人)?(?:更|比较)?(?:喜欢|偏好)|\bI (?:prefer|like|love)\b/iu.test(quote);
 }
 
 export interface RuleRow {
@@ -61,8 +66,38 @@ export function editRule(db:Db,change:RuleChange,now:number) {
 	return id;
 }
 
+// 在档案库只留原句内的位置及行为组摘要。忘记时与候选一起清除，不保存第二份原文。
+export interface PreferenceShape {start:number;end:number;from:number;to:number;behavior:string}
+export interface PreferenceMatch {key:string;shape:PreferenceShape}
+export function preferenceShape(db:Db,id:string):PreferenceShape|undefined {
+	const row=db.prepare('SELECT value FROM meta WHERE key=?').get('preference/'+id);
+	return row ? JSON.parse(String(row.value)) as PreferenceShape : undefined;
+}
+
+// 只允许删除评价、语气和连接词。受众、否定、顺序、数量和例外即使只少一个字也不能靠模型补齐。
+function literalFeedback(quote:string) {
+	return quote.replace(/(?:[，,]\s*(?:我(?:很|非常)?喜欢|很好|很棒|这样(?:更清楚|更容易理解|容易理解|很好|更好|容易抓重点)))+[。！.!]?$/u,'');
+}
+
+const lead=/^(?:我(?:个人)?(?:很|非常|更|比较)?(?:喜欢|偏好)|以后|今后|默认|请|纠正|I (?:like|prefer|love) |by default |[,，：:\s])*$/iu;
+const tail=/^(?:[,，。！!.\s]|我(?:个人)?(?:很|非常|更|比较)?(?:喜欢|偏好)|读起来|这样|更清楚|很棒|很好|更合适|容易抓重点|容易理解|更容易理解|更好|更方便|更直观|更自然|更舒服|更顺畅|works better)*$/iu;
+export function preferenceShapeOf(quote:string,p:Preference) {
+	const {context,action}=p;
+	const start=quote.indexOf(context),end=start+context.length;
+	const from=quote.indexOf(action,end),to=from+action.length;
+	if(start<0 || from<0 || !context.trim() || !action.trim() || !lead.test(quote.slice(0,start))
+		|| !/^(?:时|的时候|[,，\s]|我(?:个人)?(?:更|比较)?(?:喜欢|偏好)|默认|请改成|应该改为)*$/u.test(quote.slice(end,from))
+		|| !tail.test(quote.slice(to)) || !canTransferText(context) || !canTransferText(action)
+		|| /[/\\@#<>…{}[\]\x60"'：:._]|\p{Cf}|\b(?:https?|www)\b|[\d-]{6,}/iu.test(quote.replace(/[.]$/u,''))
+		|| scopedFeedback(quote) || !personalChannel(quote,quote)) return;
+	// 防止模型把评价或整条消息直接塞进比较字段。必须有与两段分离的本人表达。
+	const outside=quote.slice(0,start)+quote.slice(end,from)+quote.slice(to);
+	if((!approves(outside) && !direct.test(outside)) || /我(?:很|更|非常)?喜欢|这样更清楚/u.test(context+action)) return;
+	return {start,end,from,to};
+}
+
 /** 本地只认已通过引文检查的用户断言。工作区档案本身不因此扩大可见范围。 */
-export function noteHabit(db:Db,id:string,c:BackgroundCandidate,sourceIds:string[],source:string,now:number,group?:string) {
+export function noteHabit(db:Db,id:string,c:BackgroundCandidate,sourceIds:string[],source:string,now:number,group?:string,match?:PreferenceMatch) {
 	if(c.kind!=='belief' || !c.quote || !source.includes(c.quote) || generic.test(c.summary)) return;
 	const channel=personalChannel(c.quote,source);
 	if(!channel) return;
@@ -71,17 +106,27 @@ export function noteHabit(db:Db,id:string,c:BackgroundCandidate,sourceIds:string
 	const complete=source.trim()===c.quote.trim();
 	const meaning=channel!=='identity' ? feedbackMeaning(c.quote) : undefined;
 	// 截取一句不能丢掉消息其他位置的限定，更不能替这个工作区贡献个人证据。
-	if(channel==='observed' && !complete && meaning) return;
-	const key=complete && meaning ? sceneKey(db,meaning.scene,literal) : literal;
+	if(channel==='observed' && (!complete || (c.preference!==undefined && !match))) return;
+	// 未提供可比片段的旧格式响应只允许去掉评价后的原话完全相同。旧场景键仅用于尊重已有发布和删除。
+	const prior=complete && meaning ? sceneKey(db,meaning.scene,literal) : literal;
+	const protectedRule=db.prepare("SELECT 1 FROM resident.rules WHERE rule_key=? AND (locked=1 OR deleted=1 OR channel<>'observed')").get(prior);
+	if(channel==='observed' && protectedRule && match?.key!==prior) return;
+	const key=match?.key ?? (channel==='observed' ? sha256('literal-feedback/'+literalFeedback(c.quote)) : prior);
 	const rationale=/(?:因为|为了|便于|方便|这样|所以|容易|以便|原因)/u.test(c.quote)?'':'（遵循用户明确约定）';
 	const text=c.quote+rationale;
 	if(!validRule(text)) return;
+	const previous=db.prepare('SELECT evidence FROM habits WHERE record_id=?').get(id);
+	// 更正时旧版证据不能转而支持新做法。相同结论补证时保持原来的判定和分组。
+	if(previous && previous.evidence!==text) db.prepare('DELETE FROM habit_proofs WHERE record_id=?').run(id);
 	for(const sid of sourceIds) {
 		const row=db.prepare("SELECT * FROM sources WHERE id=? AND status='active' AND kind='message'").get(sid);
 		if(!row) continue;
 		db.prepare('INSERT OR IGNORE INTO habit_proofs(record_id,source_id,group_id,channel,at) VALUES(?,?,?,?,?)')
 			.run(id,sid,group??String(row.independence_key),channel,now);
 	}
+	if(previous?.evidence===text) return;
+	db.prepare('DELETE FROM meta WHERE key=?').run('preference/'+id);
+	if(match) db.prepare('INSERT INTO meta VALUES(?,?)').run('preference/'+id,JSON.stringify(match.shape));
 	db.prepare(`INSERT INTO habits(record_id,rule_key,channel,evidence,supports) VALUES(?,?,?,?,0)
 		ON CONFLICT(record_id) DO UPDATE SET channel=excluded.channel,evidence=excluded.evidence,rule_key=excluded.rule_key`).run(id,key,channel,text);
 }
@@ -113,7 +158,7 @@ function reconcileConfirmed(db:Db,id:string) {
 	}
 }
 
-const originalQuote=(text:string)=>text.replace(/（遵循用户明确约定）$/u,'');
+export const originalQuote=(text:string)=>text.replace(/（遵循用户明确约定）$/u,'');
 const sceneDigest=(scene:string)=>sha256('feedback-scene/'+scene);
 
 // 已发布或删除的行保留原有归属。这里只登记场景摘要，不复制工作区内容。
@@ -123,12 +168,14 @@ function sceneKey(db:Db,scene:string,literal:string) {
 	return alias ? rowString(alias,'value') || literal : key;
 }
 
-// 只有完整解析才允许按含义比较。其余场景仍按原话，只消除有限的句末肯定语。
-function behavior(db:Db,key:string,text:string) {
+// 新偏好只使用已核准的行为组。其余部分用于复核已有记录，不把不同原话的新反馈合并。
+function behavior(db:Db,key:string,text:string,id:string) {
+	const shape=preferenceShape(db,id);
+	if(shape) return shape.behavior;
 	const quote=originalQuote(text);
 	const meaning=feedbackMeaning(quote);
 	if(meaning && sceneKey(db,meaning.scene,'')===key) return JSON.stringify([meaning.scene,meaning.action]);
-	return topicKey(quote.replace(/(?:[，,]\s*(?:我(?:很|非常)?喜欢|很好|很棒|这样(?:更清楚|更容易理解|容易理解|很好|更好|容易抓重点)))+[。！.!]?$/u,''));
+	return topicKey(literalFeedback(quote));
 }
 
 function corrected(db:Db, r:import('./types').MemoryV2Record) {
@@ -201,7 +248,7 @@ function observationGroups(db:Db,key:string,now:number) {
 			if(row.supports) db.prepare('UPDATE habits SET supports=0 WHERE record_id=?').run(id);
 			continue;
 		}
-		const label=behavior(db,key,text), group=groups.get(label)??[];
+		const label=behavior(db,key,text,id), group=groups.get(label)??[];
 		group.push({id,text,demoted:row.demoted as number|null,proofs});
 		groups.set(label,group);
 	}
@@ -246,6 +293,7 @@ function indexFeedback(db:Db) {
 		(s.kind<>'message' OR s.ordinal IS NOT 0 OR s.instruction_fingerprint IS NOT ?) LIMIT 1`);
 	const scenes = new Map<string,{published:Set<string>;candidates:string[]}>();
 	for(const row of rows) {
+		if(preferenceShape(db,String(row.record_id))) continue;
 		const text=originalQuote(String(row.evidence));
 		const meaning=feedbackMeaning(text);
 		if(!meaning || personalChannel(text,text)!==row.channel) continue;
@@ -285,6 +333,7 @@ export function refreshHabit(db:Db,id:string,now:number) {
 	if(!r || r.status==='purged' || r.status==='forgotten') {
 		db.prepare('DELETE FROM habit_proofs WHERE record_id=?').run(id);
 		db.prepare('DELETE FROM habits WHERE record_id=?').run(id);
+		db.prepare('DELETE FROM meta WHERE key=?').run('preference/'+id);
 		if(rule?.record_id===id && (rule.locked || habit.channel!=='observed')) {
 			db.prepare('DELETE FROM resident.rule_history WHERE id=?').run(String(rule.id));
 			db.prepare("UPDATE resident.rules SET deleted=1,text='',evidence='[]',version=version+1 WHERE record_id=?").run(id);

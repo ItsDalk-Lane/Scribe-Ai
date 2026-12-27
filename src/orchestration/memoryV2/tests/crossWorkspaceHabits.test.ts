@@ -26,6 +26,14 @@ async function sample(t:TestContext,extract?:(text:string)=>Partial<typeof BELIE
 		send:async req=>{
 			await req.onDispatch?.(ADDRESS,0);
 			const data=payloadOf(req);
+			if(data.options) {
+				const next=data.candidate as {action:string};
+				const pairs=(data.options as {id:string;action:string}[]).map(({id,action})=>{
+					const opposite=/先列经过|先写过程/u.test(next.action)!==/先列经过|先写过程/u.test(action);
+					return {id,relation:opposite?'opposite':'same',forward:!opposite,backward:!opposite};
+				});
+				return response(JSON.stringify({pairs}));
+			}
 			if(data.items) return response(JSON.stringify(data.evidence?{proposals:[]}:{summary:[],timeline:[],links:[],gaps:[]}));
 			const quote=(data.evidence as {kind:string;text:string}[]).find(e=>e.kind==='user')!.text;
 			const subject=quote===project?'这个项目的手册':'给客户写进展说明';
@@ -59,22 +67,38 @@ const tabulate='对比不同选项时，把区别整理成一张表，读起来�
 const definition='讲解技术概念时先给定义，再举例子，这样更清楚。';
 const example='我更喜欢介绍技术术语时把概念定义放在首位，随后给出示例。';
 
+// 这里模拟整理模型逐字标出的个人片段。未标注的旧格式不能靠本地同义词归组。
+const annotated=new Map([
+	[weekly,['写周报时','先写结论，再列过程']],
+	[recap,['每周工作汇报','把最终结果放在开头，随后交代经过']],
+	[alternate,['撰写每周报告时','先给出结论，然后说明经过']],
+	[table,['比较方案时','用表格列出差异']],
+	[tabulate,['对比不同选项时','把区别整理成一张表']],
+	[definition,['讲解技术概念时','先给定义，再举例子']],
+	[example,['介绍技术术语时','把概念定义放在首位，随后给出示例']],
+	['撰写每周报告时先列经过，再给出结论，我很喜欢。',['撰写每周报告时','先列经过，再给出结论']],
+	['以后写周报时，默认先写过程，再写结论。',['写周报时','先写过程，再写结论']],
+]);
+
 function distinctLabels(text:string) {
 	const subject=['写周报','每周工作汇报','撰写每周报告','比较方案','对比不同选项','月报','技术概念','技术术语'].find(item=>text.includes(item))!;
-	return {subject,topic:subject,when:subject};
+	const spans=annotated.get(text);
+	return {subject,topic:subject,when:subject,preference:spans?{context:spans[0]!,action:spans[1]!}:null};
 }
 
 for(const [label,left,right] of [
 	['不同场景措辞和前后顺序句式',weekly,recap],
 	['比较方案的展示方式',table,tabulate],
 	['定义与示例',definition,example],
-] as const) void test('A08 A19 同义反馈跨工作区累计，保留两份原文且不跨区发包 '+label,async t=>{
+] as const) void test('A08 A19 同义反馈跨工作区累计，各自保留原文且比较包不含完整消息 '+label,async t=>{
 	const {a,b,c,s,give,h,prepare}=await sample(t,distinctLabels);
 	await give(a,'left',left);
 	assert.equal((await s.libraryView(a)).candidates[0]?.supports,1);
 	await give(b,'right',right);
-	assert.equal(h.calls.length,2);
+	assert.equal(h.calls.length,3);
 	assert.ok(!JSON.stringify(payloadOf(h.calls[1]!)).includes(left));
+	assert.ok(!JSON.stringify(payloadOf(h.calls[2]!)).includes(left));
+	assert.ok(!JSON.stringify(payloadOf(h.calls[2]!)).includes(right));
 	const rules=await s.listRules(c);
 	assert.equal(rules.length,1);
 	assert.equal(proofCount(rules[0]!.evidence),2);
@@ -167,7 +191,7 @@ void test('A08 既有手改或删除行保留原键，升级后换说法也不�
 	const db=new DatabaseSync(s.dbPath);
 	t.after(()=>db.close());
 	db.prepare('ATTACH DATABASE ? AS resident').run(s.dbPath.replace(/archive[.]sqlite$/u,'resident.sqlite'));
-	db.exec("UPDATE resident.rules SET rule_key='old'; UPDATE habits SET rule_key='old'; DELETE FROM meta WHERE key='feedback_scenes'");
+	db.exec("UPDATE resident.rules SET rule_key='old'; UPDATE habits SET rule_key='old'; DELETE FROM meta WHERE key='feedback_scenes' OR key GLOB 'preference/*'");
 	await s.backgroundDrain();
 	await give(c,'paraphrase',recap);
 	await give(c,'repeat',recap);
@@ -182,13 +206,13 @@ void test('A08 一次性重算只合并可核实完整任务原话的候选，�
 	t.after(()=>db.close());
 	db.prepare('ATTACH DATABASE ? AS resident').run(s.dbPath.replace(/archive[.]sqlite$/u,'resident.sqlite'));
 	const calls=h.calls.length;
-	db.exec("DELETE FROM resident.rules; UPDATE habits SET rule_key=record_id,supports=1; DELETE FROM meta WHERE key='feedback_scenes'");
+	db.exec("DELETE FROM resident.rules; UPDATE habits SET rule_key=record_id,supports=1; DELETE FROM meta WHERE key='feedback_scenes' OR key GLOB 'preference/*'");
 	const fingerprint=String(db.prepare("SELECT instruction_fingerprint FROM sources WHERE task_id='first'").get()!.instruction_fingerprint);
 	db.exec("UPDATE sources SET instruction_fingerprint='incomplete' WHERE task_id='first'");
 	await s.backgroundDrain();
 	assert.equal((await s.listRules(c)).length,0);
 	db.prepare("UPDATE sources SET instruction_fingerprint=? WHERE task_id='first'").run(fingerprint);
-	db.exec("DELETE FROM meta WHERE key='feedback_scenes'");
+	db.exec("DELETE FROM meta WHERE key='feedback_scenes' OR key GLOB 'preference/*'");
 	await s.backgroundDrain();
 	const [rule]=await s.listRules(c);
 	assert.ok(rule);

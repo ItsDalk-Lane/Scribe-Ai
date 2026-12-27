@@ -62,7 +62,7 @@ export function userProof(c: BackgroundCandidate, source: string): UserProof {
 		// 同时陈述一般规则与特定情形下的例外，也明确给出了可复用的适用范围。
 		const scopedRule = context.trim().startsWith(c.subject) && /(?:先.+再|应当|必须|不得|一律)/u.test(context)
 			&& /[。；;，,].{1,22}(?:版[本]?|情形|情况|场景|条件下|时)(?:不|只|仅|应|需|须|可)/u.test(context);
-		if (!scopedRule && !persistent.test(context) && !persistent.test(source.slice(0,i).split('\n').at(-1) ?? '')) return 'review';
+		if (!scopedRule && !(c.preference && /\bI (?:prefer|like|love)\b/iu.test(c.quote)) && !persistent.test(context) && !persistent.test(source.slice(0,i).split('\n').at(-1) ?? '')) return 'review';
 	}
 	if (c.result && !quote.includes(compact(c.result))) return 'discard';
 	if (c.limit && !quote.includes(compact(c.limit))) return 'discard';

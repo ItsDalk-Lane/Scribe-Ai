@@ -2,7 +2,7 @@ import type { ConversationSnapshot, Message } from '../../types';
 import type { BackgroundCandidate, BackgroundEvidence } from './backgroundContract';
 import { candidateSupported, renderBackgroundUserMessage, serializeBackgroundPayload, backgroundSystemPrompt } from './backgroundContract';
 import { attributedQuote, invocationOf, quotedFact, receiptProof, userProof } from './backgroundGrounding';
-import { personalChannel } from './habits';
+import { personalChannel, preferenceShapeOf } from './habits';
 import { feedbackMeaning } from './feedbackMeaning';
 import { reportedEvent, assertions, laterInvalidates, distinctTarget } from './backgroundStatements';
 import { canTransferText, restrictedMemoryText, retentionDenied } from './materialPolicy';
@@ -203,7 +203,8 @@ export function originalStatement(c: BackgroundCandidate, packet: readonly Backg
 	// 模型有时会把主题名改写成非原文。只有整句已逐字核实且对象可定位时才重建标签。
 	if(c.summary===text && c.quote===text && userProof(c,text)==='review') {
 		const scoped=text.match(/^(仅供[\p{L}\d]{0,12}(?:团队|项目|专案)使用|[\p{L}\d]{1,12}(?:团队|项目|专案))的/u)?.[1];
-		const label=scoped ?? (channel==='observed' ? feedbackMeaning(text)?.subject : undefined);
+		const profile=c.preference && preferenceShapeOf(text,c.preference) ? c.preference.context : undefined;
+		const label=scoped ?? profile ?? (channel==='observed' ? feedbackMeaning(text)?.subject : undefined);
 		if(label && text.includes(label)) {
 			const grounded={...c,subject:label,topic:label};
 			if(userProof(grounded,text)==='direct') return grounded;
