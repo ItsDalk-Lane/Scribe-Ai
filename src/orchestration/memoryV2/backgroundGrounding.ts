@@ -2,6 +2,7 @@ import type { BackgroundCandidate, BackgroundCard, BackgroundEvidence, DreamProp
 import { assertions, compact, nonAffirmative } from './backgroundStatements';
 import { canonical, receiptBasis } from './backgroundReceiptProof';
 import { feedbackMeaning } from './feedbackMeaning';
+import { preferenceShapeOf, scopedFeedback } from './habits';
 export { invocationOf, receiptProof } from './backgroundReceiptProof';
 
 const persistent = /(?:很好|很棒|对了|没错|非常好|做得对|容易抓重点|更清楚|更容易|便于|方便|这样更|应该改为|我是|我的(?:母语|工作语言|职业)是|永远|以后|今后|往后|从现在起|一律|默认|长期|每次|始终|一直|通常|平时|习惯|偏好|喜欢|固定|约定|决定|规则|规范|改为|改用|更正|纠正|每[天周月季年])/u;
@@ -10,8 +11,24 @@ const uncertain = /[?？]|(?:是否|能否|要不要|合不合适|不确定|假[
 const attributed = /(?:原文|示例|转[述发]|摘[引录]|引文|引用|来信|节选|范例|[他她]说|[^\s，。！？]{1,10}(?:称|提到|写道|说过|说[：:]|让我|要求我|给我的要求|的意见是|的要求是))/u;
 const transform = /(?:翻[译成为]|译[成为]|转写|改写|润色|解释|转述|复述|概括|分析这[句段]|写.{0,4}回复)/u;
 
+// “给初学者解释概念时”中的动词属于适用场景。仅在完整原话可分为场景、做法和本人肯定时放行。
+// 指令、指代外部材料、转述、动作里的变换请求和截取的引文仍须拦截。
+function describesActivity(text:string,c:BackgroundCandidate) {
+	if(c.kind!=='belief' || c.summary!==text || c.quote!==text) return false;
+	const shape=c.preference && preferenceShapeOf(text,c.preference);
+	// 项目要求不能标为个人偏好，仅可用逐字核对的项目条件定位场景，仍由原范围保存。
+	const scoped=!c.preference && scopedFeedback(c.when) && text.startsWith(c.when);
+	if(!scoped && (!shape || shape.start!==0)) return false;
+	const from=shape ? shape.from : c.when.length;
+	const opening=text.slice(0,from).replace(/[，,\s]+$/u,'');
+	const rest=text.slice(from);
+	return transform.test(opening) && !transform.test(rest) && /^[\p{L}\p{N}]+时$/u.test(opening)
+		&& !/(?:请|帮我|麻烦|给我|我要|要求|你|这|那|以下|如下|下列|上文|原话|他人|别人|同事|说的|例句|转述|复述)/u.test(opening)
+		&& /^[，,\s]*[\p{L}\p{N}][\p{L}\p{N}、，, ]*[，,]我(?:个人)?(?:很|非常|更|比较)?(?:喜欢|偏好)[。！.!]?$/u.test(rest);
+}
+
 /** 绑定完整话语。截取引号内的一句，或把引号本身一起引用，都不能改变表达者。 */
-export function attributedQuote(text:string, quote:string):boolean {
+export function attributedQuote(text:string, quote:string, candidate?:BackgroundCandidate):boolean {
 	if (!quote || !text.includes(quote)) return false;
 	const start = text.indexOf(quote);
 	const before = text.slice(0,start);
@@ -23,7 +40,9 @@ export function attributedQuote(text:string, quote:string):boolean {
 	// 整句在说明“先讲定义，再给示例”时，示例是动作对象。引用标题、附言或截取的半句仍走常规归属检查。
 	const feedback = text===quote && /示例|解释技术/u.test(quote) && feedbackMeaning(quote);
 	const statementText = feedback ? quote.replace(/示例/gu,'例子').replace(/解释技术/gu,'讲解技术') : quote;
-	if (attributed.test(before + statementText) || transform.test(feedback ? statementText : text)) return true;
+	if (attributed.test(before + statementText)) return true;
+	if (transform.test(feedback ? statementText : text)
+		&& !(text===quote && candidate && describesActivity(text,candidate))) return true;
 	// 不接受把任意材料标题、发言人和冒号后的正文当作本人的要求。
 	const header = before.match(/([^。！？\n：:]+)[:：]\s*[^。！？\n]*$/u)?.[1];
 	return Boolean(header && !/^(?:请)?(?:我(?:的)?|记住|记下|要求|偏好|规则|决定|以后|今后)/u.test(header.trim()));
@@ -44,7 +63,7 @@ type UserProof = 'direct'|'review'|'discard'|'unsupported';
 /** 只接受能从完整语句正向还原的事实。未表达持续性的普通指示最多进入人工核验。 */
 export function userProof(c: BackgroundCandidate, source: string): UserProof {
 	const i = source.indexOf(c.quote);
-	if (i < 0 || !c.quote || attributedQuote(source,c.quote) || uncertain.test(source)) return 'discard';
+	if (i < 0 || !c.quote || attributedQuote(source,c.quote,c) || uncertain.test(source)) return 'discard';
 	const left = source.slice(0,i).split(/[。；;！!\n]/u).at(-1) ?? '';
 	const right = /[。；;！!\n]$/u.test(c.quote) ? '' : source.slice(i+c.quote.length).split(/[。；;！!\n]/u)[0] ?? '';
 	const context = left+c.quote+right;
