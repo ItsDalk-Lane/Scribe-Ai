@@ -1,5 +1,5 @@
 {
-  "version": "2.4.0",
+  "version": "2.5.0",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "card": {
@@ -2023,6 +2023,45 @@
           "reason"
         ],
         "additionalProperties": false
+      }
+    },
+    "REPHRASE": {
+      "kind": "background",
+      "input": {
+        "type": "object",
+        "properties": {
+          "candidate": {
+            "$ref": "#/$defs/preference"
+          }
+        },
+        "required": [
+          "candidate"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "oneOf": [
+          {
+            "type": "object",
+            "maxProperties": 0
+          },
+          {
+            "type": "object",
+            "properties": {
+              "zh": {
+                "$ref": "#/$defs/preference"
+              },
+              "en": {
+                "$ref": "#/$defs/preference"
+              }
+            },
+            "required": [
+              "zh",
+              "en"
+            ],
+            "additionalProperties": false
+          }
+        ]
       }
     },
     "SCREEN": {

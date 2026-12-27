@@ -117,9 +117,9 @@ export function IndexSection({ panel }: { panel: SettingsPanel }) {
 		summary={(enabled ? ui('Auto', '自动', '自動') : ui('Off', '已关闭', '已關閉')) + ' · ' + state}>
 		<SettingSwitch title={ui('Use the built-in model when installed', '已安装时使用内置模型', '安裝後使用內建模型')}
 			note={ui(
-				'Vector matching stays on this device. No automatic downloads or cloud fallback. Selected summaries can still be sent to the chat model under your permissions.',
-				'向量匹配只在本机执行，不自动下载，也不回退到云端。入选的记忆短文仍可按授权发送给对话模型。',
-				'向量比對僅在本機執行，不自動下載，也不改用雲端。入選的記憶短文仍可依授權傳送給對話模型。',
+				'Vectors are computed locally, with no automatic download or cloud fallback. The chat model can receive selected summaries. The memory organization model may rephrase a new preference for search and compare eligible personal phrases across workspaces.',
+				'向量匹配只在本机执行，不自动下载，也不回退到云端。入选的记忆短文可按授权发给对话模型。记忆整理模型可能改写新偏好用于检索，并比较不同工作区中符合条件的个人偏好短语。',
+				'向量比對僅在本機執行，不自動下載，也不改用雲端。入選的記憶短文可依授權傳送給對話模型。記憶整理模型可能改寫新偏好以供檢索，並比對不同工作區中符合條件的個人偏好短語。',
 			)} checked={enabled} disabled={locked || busy}
 			onChange={localSemantic => apply(async ({ library }) => { await library({ localSemantic }); })} />
 		<p>{ui('Built-in model', '内置模型', '內建模型')} · {state}</p>

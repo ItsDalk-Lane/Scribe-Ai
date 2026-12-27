@@ -1,3 +1,4 @@
+import { PreferenceVectorIndex } from './preferenceVectors';
 import { comparePreference, type Comparison } from './preferenceComparison';
 import { completeMaintenance, maintenancePlan, topicStates } from './maintenance';
 import { refreshDirectory, repairTopics } from './topics';
@@ -133,7 +134,7 @@ export interface BackgroundEngine {
 
 function usageKindOf(stage: BackgroundStage): ModelUsageKind {
 	if (stage === 'extract') return 'memory-extract';
-	if (stage === 'reconcile' || stage==='screen' || stage==='equivalence') return 'memory-reconcile';
+	if (stage === 'reconcile' || stage==='rephrase' || stage==='screen' || stage==='equivalence') return 'memory-reconcile';
 	if (stage === 'dream') return 'memory-consolidate';
 	return 'memory-wiki';
 }
@@ -267,6 +268,7 @@ function wikiPageId(scopeType: MemoryV2ScopeType, scopeKey: string, topic: strin
 
 export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2BackgroundOptions = {}): BackgroundEngine {
 	const sceneCache = new Map<string,boolean>();
+	const preferenceIndex = new PreferenceVectorIndex();
 	let paused = false;
 	let executor: ReturnType<typeof takeExecutor>;
 	async function exclusive<T>(stage:string, fallback:T, run:()=>Promise<T>):Promise<T> {
@@ -527,7 +529,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const grantId = rowString(row, 'grant_id') || undefined;
 		const { getGrant } = await import('./grantsOps');
 		const grant = grantId ? await getGrant(rt, grantId) : undefined;
-		const learning=stage==='extract' || stage==='reconcile' || stage==='screen' || stage==='equivalence';
+		const learning=stage==='extract' || stage==='reconcile' || stage==='rephrase' || stage==='screen' || stage==='equivalence';
 		if ((!grant && learning) || grant?.revokedAt !== undefined) return { ok: false, reason: 'grant-missing' };
 		const ctx = await backgroundContext(payload);
 		if (!ctx) return { ok: false, reason: 'no-context' };
@@ -653,7 +655,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				rejection = check.reason;
 				throw new MemoryV2Error('denied', '任务范围或接收方已变化。');
 			}
-			if((stage==='screen' || stage==='equivalence') && !await checkPreferences?.()) {
+			if((stage==='rephrase' || stage==='screen' || stage==='equivalence') && !await checkPreferences?.()) {
 				rejection='source-changed';
 				throw new MemoryV2Error('denied','偏好证据已失效。');
 			}
@@ -817,10 +819,17 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				|| userText.trim()!==candidate.quote || candidate.summary!==candidate.quote || evidence.filter(e=>e.kind==='user').length!==1
 				|| (JSON.parse(rowString(job,'payload_json')) as JobPayload).historyBatch) return;
 			comparison=await comparePreference(rt,db,candidate.quote,candidate.preference,userRefs[0]!,ctx.workspace?.path,options.contextWindow?.(receiver),
-				{cache:sceneCache,organizer:organizerKey(receiver)},async(stage,packet,authorized)=>{
+				{cache:sceneCache,organizer:organizerKey(receiver)},{
+					index:preferenceIndex,library:rowString(job,'library_id'),embedder:options.embedder,signal,
+					enabled:()=>{
+						if(disposed || paused || signal.aborted) return false;
+						const settings=readLibrarySettings(db,rt);
+						return settings.masterEnabled && settings.localSemantic && claimHolds(db,jobId,claim);
+					},
+				},async(stage,packet,authorized)=>{
 					const result=await sendStage(jobId,stage,packet,receiver,signal,undefined,claim,authorized);
 					if(!result.ok) return;
-					if(stage==='screen' && result.stopReason==='limit') return '';
+					if((stage==='screen' || stage==='rephrase') && result.stopReason==='limit') return '';
 					return result.stopReason==='end' ? result.content : undefined;
 				});
 		};
@@ -1956,6 +1965,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			schedule(true);
 		},
 		notifyIndexChanged(ctx) {
+			preferenceIndex.clear();
 			if (disposed) return;
 			const scopeType: MemoryV2ScopeType = ctx?.workspace || ctx?.workspaceBinding ? 'workspace' : 'personal';
 			const key = scopeType + ':' + (ctx?.workspace?.path ?? ctx?.workspaceBinding?.canonicalPath ?? 'personal');
@@ -2142,6 +2152,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			for (const controller of activeControllers.values()) controller.abort();
 			activeControllers.clear();
 			sceneCache.clear();
+			preferenceIndex.clear();
 		},
 	};
 }

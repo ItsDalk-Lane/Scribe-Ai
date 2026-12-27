@@ -6,6 +6,7 @@ import { instructionFingerprintOf } from './sources';
 import { sha256 } from './scope';
 import { parseBackgroundOutput, type Preference, type PreferenceRelation } from './backgroundContract';
 import { orderContradicts } from './backgroundEvidence';
+import type { PreferenceVectorAccess, PreferenceVectorIndex } from './preferenceVectors';
 import { comparisonPages, selectPreferences, variant, type CheckedSend, type Comparable, type PreferenceSend, type SceneMemory } from './preferenceRouting';
 
 type Prior = Comparable & {version:number;behavior:string;quote:string};
@@ -81,7 +82,7 @@ export interface Comparison {
 }
 
 export async function comparePreference(rt:MemoryV2Internal,db:Db,quote:string,candidate:Preference,sourceId:string,
-	workspacePath:string|undefined,windowSize:number|undefined,memory:SceneMemory,send:PreferenceSend):Promise<Comparison|undefined> {
+	workspacePath:string|undefined,windowSize:number|undefined,memory:SceneMemory,local:PreferenceVectorAccess & {index:PreferenceVectorIndex},send:PreferenceSend):Promise<Comparison|undefined> {
 	const offsets=preferenceShapeOf(quote,candidate);
 	const eligible=(tx:Db)=>eligibleSource(tx,sourceId,quote,workspacePath);
 	if(!offsets || !eligible(db)) return;
@@ -99,7 +100,8 @@ export async function comparePreference(rt:MemoryV2Internal,db:Db,quote:string,c
 		return {match:{key:firstExact.key,shape:{...offsets,behavior:firstExact.behavior}},current};
 	}
 	const all=priorPreferences(db);
-	const current=(tx:Db)=>eligible(tx) && JSON.stringify(all)===JSON.stringify(priorPreferences(tx));
+	let vectorActive=false;
+	const current=(tx:Db)=>eligible(tx) && (!vectorActive || local.enabled()) && JSON.stringify(all)===JSON.stringify(priorPreferences(tx));
 	const readable=await livePersonalSources(rt,db,all.map(p=>p.id));
 	const prior=all.filter(p=>readable.get(p.id)?.version===p.version);
 	const byId=new Map(prior.map(p=>[p.id,p]));
@@ -107,12 +109,15 @@ export async function comparePreference(rt:MemoryV2Internal,db:Db,quote:string,c
 		const ids=sources.map(p=>p.id);
 		return send(stage,packet,async()=>{
 			const now=await livePersonalSources(rt,db,ids);
-			if(!eligible(db) || !ids.every(id=>now.get(id)?.version===byId.get(id)?.version)) return false;
+			if(((stage==='rephrase' || vectorActive) && !local.enabled()) || !eligible(db) || !ids.every(id=>now.get(id)?.version===byId.get(id)?.version)) return false;
 			const latest=priorPreferences(db,{ids});
 			return latest.length===ids.length && latest.every(p=>p.revision===byId.get(p.id)?.revision);
 		});
 	};
-	const selected=await selectPreferences(candidate,prior,memory,windowSize,checked);
+	const recalled=await local.index.recall(candidate,prior,local,checked);
+	if(recalled===null || local.signal.aborted) return;
+	vectorActive=recalled!==undefined;
+	const selected=await selectPreferences(candidate,prior,memory,windowSize,checked,recalled);
 	if(!selected) return;
 	const votes=new Map<string,PreferenceRelation>();
 	for(const page of comparisonPages(candidate,selected.items,windowSize)) {

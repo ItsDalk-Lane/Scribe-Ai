@@ -444,7 +444,7 @@
 
 | 仓库根目录命令 | 覆盖内容 |
 | --- | --- |
-| `node docs/agent-memory-v2/prompts/check.mjs` | 规范 2.4.0 的 14 个环节、23 段正文、63 个行为样例和 38 个拒绝样例。只做离线校验 |
+| `node docs/agent-memory-v2/prompts/check.mjs` | 规范 2.5.0 的 15 个环节、25 段正文、65 个行为样例和 43 个拒绝样例。只做离线校验 |
 | `npm run test:agent` | 运行通信目录以外的产品测试，含记忆、界面、授权、工作区和持久化 |
 | `npm run test:communication` | 运行通信测试，检查请求转换、适配和诊断 |
 | `node scripts/test-bundle.mjs paired-restart` | 单独运行[重启前后对照](../../src/runtime/tests/pairedRestartCache.test.ts)，比较实际请求内容。服务端缓存命中须另查服务端报告 |

@@ -1,5 +1,5 @@
 {
-  "version": "2.4.0",
+  "version": "2.5.0",
   "examples": [
     {
       "stage": "MAIN",
@@ -1972,6 +1972,39 @@
       }
     },
     {
+      "stage": "REPHRASE",
+      "name": "仅改写当前短语供本机检索",
+      "input": {
+        "candidate": {
+          "context": "recipes",
+          "action": "list ingredients in descending order of quantity"
+        }
+      },
+      "output": {
+        "zh": {
+          "context": "编写食谱时",
+          "action": "按用量从多到少列出食材"
+        },
+        "en": {
+          "context": "writing a recipe",
+          "action": "start the ingredient list with the largest quantities"
+        }
+      },
+      "note": "只有输入中的原始短语可以用于比较和写回。"
+    },
+    {
+      "stage": "REPHRASE",
+      "name": "无法准确改写",
+      "input": {
+        "candidate": {
+          "context": "装帧时",
+          "action": "采用原有的折法"
+        }
+      },
+      "output": {},
+      "note": "没有返回可用改写时保留原有筛选路径。"
+    },
+    {
       "stage": "SCREEN",
       "name": "保留跨语言和条件差异",
       "input": {
@@ -2732,6 +2765,79 @@
         "gaps": [],
         "truncated": false,
         "detail": null
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "不能附带其他场景",
+      "check": "input",
+      "replace": {
+        "candidate": {
+          "context": "recipes",
+          "action": "list ingredients in descending order of quantity"
+        },
+        "scenes": {
+          "P1": "整理资料时"
+        }
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝增加工作区",
+      "check": "input",
+      "replace": {
+        "candidate": {
+          "context": "recipes",
+          "action": "list ingredients in descending order of quantity"
+        },
+        "workspace": "模拟库"
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝缺少一组",
+      "check": "output",
+      "replace": {
+        "zh": {
+          "context": "编写食谱时",
+          "action": "按用量从多到少列出食材"
+        }
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝附带等价结论",
+      "check": "output",
+      "replace": {
+        "zh": {
+          "context": "编写食谱时",
+          "action": "按用量从多到少列出食材"
+        },
+        "en": {
+          "context": "writing a recipe",
+          "action": "start the ingredient list with the largest quantities"
+        },
+        "same": true
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝过长改写",
+      "check": "output",
+      "replace": {
+        "zh": {
+          "context": "示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示",
+          "action": "按用量从多到少列出食材"
+        },
+        "en": {
+          "context": "writing a recipe",
+          "action": "start the ingredient list with the largest quantities"
+        }
       }
     },
     {

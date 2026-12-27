@@ -4,16 +4,17 @@ import { sha256 } from './scope';
 export interface Comparable {
 	id:string;
 	key:string;
+	behavior?:string;
 	value:Preference;
 	protected:boolean;
 	revision:string;
 }
 export interface SceneMemory { cache:Map<string,boolean>; organizer:string }
-type Stage='screen'|'equivalence';
+type Stage='rephrase'|'screen'|'equivalence';
 type ScreenPacket={context:string; scenes:Record<string,string>};
 type ComparePacket={candidate:Preference; options:(Preference & {id:string})[]};
-export type PreferenceSend=(stage:Stage,packet:ScreenPacket|ComparePacket,authorized:()=>Promise<boolean>)=>Promise<string|undefined>;
-export type CheckedSend=(stage:Stage,packet:ScreenPacket|ComparePacket,sources:Comparable[])=>Promise<string|undefined>;
+export type PreferenceSend=(stage:Stage,packet:ScreenPacket|ComparePacket|{candidate:Preference},authorized:()=>Promise<boolean>)=>Promise<string|undefined>;
+export type CheckedSend=(stage:Stage,packet:ScreenPacket|ComparePacket|{candidate:Preference},sources:Comparable[])=>Promise<string|undefined>;
 
 export const variant=(p:Preference)=>JSON.stringify([p.context,p.action]);
 
@@ -48,7 +49,7 @@ function groupBy<T>(items:T[],key:(item:T)=>string) {
 	return groups;
 }
 
-// 字面线索只能要求复核。没有共同用词的场景交给模型，绝不据此丢弃或判同义。
+// 字面线索只能要求复核。没有共同用词的场景仍可由本机语义或模型找回。
 function cues(p:Preference) {
 	const result=new Set<string>();
 	for(const text of [p.context,p.action]) {
@@ -69,7 +70,7 @@ export function comparisonPages(candidate:Preference,items:Comparable[],windowSi
 
 // 每个后台实例只暂存场景对的摘要和筛选结果，不存原话或等价结论。换模型、换来源或版本即失配。
 export async function selectPreferences(candidate:Preference,items:Comparable[],memory:SceneMemory,
-	windowSize:number|undefined,send:CheckedSend) {
+	windowSize:number|undefined,send:CheckedSend,recalled?:ReadonlySet<string>) {
 	const keep=new Set<string>();
 	const add=(group:Comparable[])=>group.forEach(p=>keep.add(p.key));
 	const pending=new Map<string,boolean>();
@@ -80,12 +81,29 @@ export async function selectPreferences(candidate:Preference,items:Comparable[],
 		}
 	}});
 	const clues=cues(candidate);
+	const shared=new Map<string,Set<string>>();
 	for(const p of items) {
-		if(p.protected || p.value.context===candidate.context || p.value.action===candidate.action
-			|| [...cues(p.value)].some(c=>clues.has(c))) keep.add(p.key);
+		if(p.protected || p.value.context===candidate.context || p.value.action===candidate.action) keep.add(p.key);
+		for(const clue of cues(p.value)) {
+			if(!clues.has(clue)) continue;
+			if(!shared.has(clue)) shared.set(clue,new Set());
+			shared.get(clue)!.add(p.key);
+		}
+	}
+	// 有向量时，库里到处出现的单词或双字不独自触发整批发送。按组计数，避免重复证据稀释频率。
+	const groups=new Set(items.map(p=>p.key)).size;
+	for(const keys of shared.values()) {
+		if(recalled && keys.size>Math.max(3,groups/8)) continue;
+		for(const key of keys) keep.add(key);
 	}
 	const unknown=[];
-	for(const [context,group] of groupBy(items.filter(p=>!keep.has(p.key)),p=>p.value.context)) {
+	// 原始线索和人工保护独立保留。本地召回命中的小集合直接评判，不沿用旧的场景排除票。
+	const pool=items.filter(p=>!keep.has(p.key) && (!recalled || recalled.has(p.key)));
+	if(recalled && new Set(pool.map(p=>variant(p.value))).size<12) {
+		add(pool);
+		return selected();
+	}
+	for(const [context,group] of groupBy(pool,p=>p.value.context)) {
 		const hash=sha256(JSON.stringify([memory.organizer,candidate.context,context,group.map(p=>p.revision)]));
 		const cached=memory.cache.get(hash);
 		if(cached===undefined) unknown.push({context,group,hash});

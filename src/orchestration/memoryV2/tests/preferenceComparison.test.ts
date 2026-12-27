@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { ownerContext, tempDirectory, workspaceObject } from './fixtures';
 import { ADDRESS, BELIEF, CHAT, commitTask, harness, payloadOf, R, response } from './s5Fix2Harness';
-import { SCREEN_SYSTEM_PROMPT, EQUIVALENCE_SYSTEM_PROMPT, parseBackgroundOutput, validateBackgroundInput, type BackgroundCandidate, type Preference } from '../backgroundContract';
+import type { MemoryV2QuickEmbedder } from '../quickTypes';
+import { REPHRASE_SYSTEM_PROMPT, SCREEN_SYSTEM_PROMPT, EQUIVALENCE_SYSTEM_PROMPT, parseBackgroundOutput, validateBackgroundInput, type BackgroundCandidate, type Preference } from '../backgroundContract';
 import { cursorFor, resolveCursor } from '../backgroundProgress';
 import { preferenceShapeOf } from '../habits';
+import { userProof } from '../backgroundGrounding';
 
 const poster={context:'制作海报时',action:'把主标题居中'};
 const print={context:'设计招贴时',action:'把大标题放在正中央'};
@@ -14,18 +16,30 @@ const same={relation:'same',forward:true,backward:true};
 const different={relation:'different',forward:false,backward:false};
 const packet={candidate:print,options:[{id:'P1',...poster}]};
 
-async function fixture(t:TestContext) {
+async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 	const deny=new Set<string>();
 	const device='b'.repeat(64);
 	const extracts=new Map<string,Preference|null|undefined>();
+	const conditions=new Map<string,string>();
 	const compare: {answer?:(items:typeof packet.options)=>unknown; waiting?:()=>Promise<void>; before?:()=>void}={};
 	const requests:unknown[]=[];
+	const rephrases:unknown[]=[];
+	const rewrite:{answer?:unknown;waiting?:()=>Promise<void>}={};
 	const screen:{before?:()=>void;waiting?:()=>Promise<void>;truncated?:boolean}={};
 	const screens:{context:string;scenes:Record<string,string>}[]=[];
-	const h=await harness(t,{now:()=>Date.parse('2026-06-03T10:01:00Z'),deviceBinding:device,verifyWorkspace:()=>true,
+	const h=await harness(t,{embedder,now:()=>Date.parse('2026-06-03T10:01:00Z'),deviceBinding:device,verifyWorkspace:()=>true,
 		authorizeSource:ref=>({allowed:!deny.has(ref.taskId??'')}),
 		send:async req=>{
 			const input=payloadOf(req);
+			if(req.system===REPHRASE_SYSTEM_PROMPT) {
+				await req.onTransmission?.(ADDRESS);
+				await req.onDispatch?.(ADDRESS,0);
+				assert.equal(req.model,R.model);
+				assert.deepEqual(req.tools,[]);
+				rephrases.push(input);
+				await rewrite.waiting?.();
+				return response(JSON.stringify(rewrite.answer??{zh:poster,en:english}));
+			}
 			if(req.system===SCREEN_SYSTEM_PROMPT) {
 				screen.before?.();
 				await req.onTransmission?.(ADDRESS);
@@ -56,7 +70,7 @@ async function fixture(t:TestContext) {
 			const text=(input.evidence as {text:string;kind:string}[]).find(e=>e.kind==='user')!.text;
 			const preference=extracts.get(text);
 			const subject=preference?.context ?? text.slice(0,4);
-			return response(JSON.stringify({candidates:[{...BELIEF,quote:text,summary:text,subject,topic:subject,when:subject,preference}]}));
+			return response(JSON.stringify({candidates:[{...BELIEF,quote:text,summary:text,subject,topic:subject,when:conditions.get(text)??subject,preference}]}));
 		}});
 	const place=async()=>ownerContext({entry:'agent',workspace:workspaceObject(await tempDirectory(t),device)});
 	const [a,b,c,d]=await Promise.all([place(),place(),place(),place()]);
@@ -65,7 +79,7 @@ async function fixture(t:TestContext) {
 		await commitTask(h,{workspace:ctx.workspace,id,taskId:id,instruction:text,extra:{refs}});
 		return h.service.backgroundDrain();
 	};
-	return {a,b,c,d,give,compare,screen,screens,s:h.service,h,requests,deny};
+	return {a,b,c,d,give,compare,screen,screens,rephrases,rewrite,s:h.service,h,requests,deny,conditions};
 }
 
 void test('A08 A19 未知领域的个人反馈只有短片段参加双向判定，第三处只加载铁律，任意一处撤权立即失效',async t=>{
@@ -250,11 +264,12 @@ void test('A09 旧格式未标个人片段的反馈不能靠预置场景同义�
 const english={context:'When designing posters,',action:'centering the main title'};
 const original='When designing posters, I prefer centering the main title.';
 
-async function many(t:TestContext) {
-	const f=await fixture(t);
+async function many(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
+	const f=await fixture(t,embedder);
 	f.compare.answer=opts=>({pairs:opts.map(({id})=>({id,...different}))});
 	await f.give(f.a,'poster',poster);
 	for(let i=0;i<12;i++) await f.give(f.a,'seed'+i,{context:'收录第'+i+'种乐谱时',action:'注明调性'});
+	f.rephrases.length=0;
 	f.requests.length=0;
 	f.screens.length=0;
 	f.compare.answer=options=>({pairs:options.map(o=>({id:o.id,...(o.context===poster.context?same:different)}))});
@@ -310,4 +325,128 @@ void test('A03 A08 筛选回答被截断时即使可解析也整包退回分批�
 	assert.equal(screens.length,1);
 	assert.deepEqual((requests as (typeof packet)[]).map(p=>p.options.length),[12,1]);
 	assert.equal((await s.listRules(c)).length,1);
+});
+
+// 虚构本地编码器故意让英文原句只接近一组无关项，检索改写才找回海报。
+function localVectors() {
+	const calls:string[][]=[];
+	const controls:{available:boolean;during?:()=>Promise<void>}={available:true};
+	const embedder:MemoryV2QuickEmbedder={
+		isolated:true,identity:()=>'test-local',dimensions:()=>3,available:()=>controls.available,
+		embed:async texts=>{
+			calls.push(texts);
+			await controls.during?.();
+			return texts.map(text=>new Float32Array(
+				/海报|主标题|宣传画|题头/u.test(text)?[1,0,0]
+					:/posters|main title|第3种/iu.test(text)?[0,1,0]:[0,0,1]));
+		},
+	};
+	return {calls,controls,embedder};
+}
+
+void test('A05 A08 A19 仅当前提案参与改写，召回结果要比较原话，不得把模型改写入档或当证据',async t=>{
+	const {embedder,calls}=localVectors();
+	const {a,b,c,s,give,requests,screens,rephrases}=await many(t,embedder);
+	calls.length=0;
+	await give(b,'new-language',english,original);
+	assert.deepEqual(screens,[]);
+	assert.deepEqual(rephrases,[{candidate:english}]);
+	assert.equal(requests.length,1);
+	const data=requests[0] as typeof packet;
+	assert.deepEqual(data.candidate,english);
+	assert.deepEqual(data.options.map(o=>o.context).sort(),[poster.context,'收录第3种乐谱时'].sort());
+	assert.ok(calls.flat().includes(poster.context+' '+poster.action));
+	assert.deepEqual((await s.listRecords(b)).map(r=>r.summary),[original]);
+	assert.equal((await s.listRules(c)).length,1);
+	assert.deepEqual(await s.listRecords(c),[]);
+	assert.equal((await s.listRecords(a)).length,13);
+	const count=calls.length;
+	await give(c,'repeat-language',english,original);
+	assert.equal(requests.length,1);
+	assert.equal(rephrases.length,1);
+	assert.ok(!calls.slice(count).flat().includes(poster.action));
+});
+
+void test('A08 A09 相似度不能直接晋升。项目记录、失权来源和无关档案不能加入偏好索引',async t=>{
+	const {embedder,calls}=localVectors();
+	const {a,b,c,d,give,deny,requests,s,rephrases,compare}=await many(t,embedder);
+	const project={context:'青瓷项目排版宣传画时',action:'将题头放在中间'};
+	await give(d,'project',project);
+	assert.equal(rephrases.length,0);
+	assert.equal(requests.length,0);
+	deny.add('seed7');
+	calls.length=0;
+	compare.answer=options=>({pairs:options.map(o=>({id:o.id,...different}))});
+	await give(b,'unrelated',layout);
+	assert.deepEqual(rephrases,[]);
+	assert.equal(requests.length,1);
+	assert.deepEqual((requests[0] as typeof packet).options,[{id:'P1',...poster}]);
+	assert.ok(!calls.flat().filter(x=>!x.includes('\n')).some(x=>x.includes('青瓷')||x.includes('第7种')));
+	assert.deepEqual(await s.listRules(c),[]);
+	assert.equal((await s.libraryView(a)).candidates.some(v=>v.supports>1),false);
+});
+
+void test('A09 A20 等待检索改写时撤销旧来源，旧片段不能进入实际比较或晋升',async t=>{
+	const {embedder}=localVectors();
+	const {b,c,give,requests,deny,rewrite,rephrases,s}=await many(t,embedder);
+	rewrite.waiting=async()=>{deny.add('poster');};
+	await give(b,'lost',english,original);
+	assert.deepEqual(rephrases,[{candidate:english}]);
+	assert.deepEqual(requests,[]);
+	assert.deepEqual(await s.listRules(c),[]);
+});
+
+void test('A05 A08 关闭本地语义检索后不再调用编码器，经原有筛选仍可找回跨语言偏好',async t=>{
+	const {embedder,calls}=localVectors();
+	const {a,b,c,give,requests,screens,s,rephrases}=await many(t,embedder);
+	await s.updateLibrarySettings(a,{localSemantic:false});
+	calls.length=0;
+	await give(b,'disabled',english,original);
+	assert.deepEqual(calls,[]);
+	assert.deepEqual(rephrases,[]);
+	assert.equal(screens.length,1);
+	assert.deepEqual(requests,[{...packet,candidate:english}]);
+	assert.equal((await s.listRules(c)).length,1);
+});
+
+void test('A08 A09 适用场景里的解释动作不等于请求解释另一段话，整句肯定可以跨区复核',async t=>{
+	const {a,b,c,give,s,requests}=await fixture(t);
+	const teaching={context:'给初学者解释概念时',action:'先举例再给定义'};
+	const other={context:'面向新手讲解概念时',action:'先展示实例再说明定义'};
+	await give(a,'example-first',teaching);
+	assert.deepEqual((await s.libraryView(a)).candidates.map(v=>v.supports),[1]);
+	await give(b,'newcomer',other);
+	assert.deepEqual(requests,[{candidate:other,options:[{id:'P1',...teaching}]}]);
+	assert.equal((await s.listRules(c)).length,1);
+});
+
+void test('A09 不允许模型把命令、引文、项目范围或转述改标成适用场景',()=>{
+	const proof=(context:string,action='先举例再给定义',prefix='')=>{
+		const preference={context,action};
+		const quote=feedback(preference);
+		return userProof({...BELIEF,kind:'belief',subject:context,topic:context,when:context,summary:quote,quote,preference},prefix+quote);
+	};
+	for(const context of ['请解释概念时','解释这句话时','帮我翻译时','同事说解释概念时','解释青瓷项目时','转述别人的解释时','解释下面的例句时','同事写道解释概念时'])
+		assert.equal(proof(context),'discard',context);
+	assert.equal(proof('解释术语时','先解释这句话'),'discard');
+	assert.equal(proof('解释概念时',undefined,'原文：'),'discard');
+	assert.equal(proof('润色稿件时','保留原有语气'),'direct');
+});
+
+void test('A09 项目中的解释活动可以留档，但不能把材料转述、截句或误标的项目偏好当作个人证据',async t=>{
+	const {a,b,c,give,s,requests,conditions}=await fixture(t);
+	const when='青瓷项目给初学者解释概念时';
+	const statement=when+'先举例再给定义，我很喜欢。';
+	conditions.set(statement,when);
+	await give(a,'teaching-local',null,statement);
+	assert.deepEqual((await s.listRecords(a)).map(r=>r.summary),[statement]);
+	assert.deepEqual((await s.libraryView(a)).candidates,[]);
+	for(const [id,prefix] of ['请解释这句原文：','同事说','请帮我解释'].entries()) {
+		const text=prefix+statement;
+		conditions.set(text,prefix+when);
+		await give(b,'quotation-'+id,null,text);
+	}
+	assert.deepEqual(await s.listRecords(b),[]);
+	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(requests,[]);
 });

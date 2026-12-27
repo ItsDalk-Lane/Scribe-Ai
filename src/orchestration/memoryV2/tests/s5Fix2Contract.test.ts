@@ -9,7 +9,7 @@ void test('后台各阶段的固定提示与版本逐字对齐当前离线规范
 	const guide = readFileSync('docs/agent-memory-v2/记忆系统提示词设计与实现规范.md', 'utf8').replace(/\r\n/gu,'\n');
 	const contract = JSON.parse(readFileSync('docs/agent-memory-v2/prompts/contracts.json','utf8')) as {version:string};
 	assert.equal(MEMORY_V2_BACKGROUND_PROMPT_VERSION,contract.version);
-	for (const stage of ['extract','screen','equivalence','reconcile','dream','wiki'] as const) {
+	for (const stage of ['extract','rephrase','screen','equivalence','reconcile','dream','wiki'] as const) {
 		const body = (part:string) => guide.split('<!-- prompt:'+stage.toUpperCase()+'.'+part+' -->\n```text\n')[1]?.split('\n```')[0];
 		assert.equal(backgroundSystemPrompt(stage),body('system'));
 		assert.equal(BACKGROUND_USER_TEMPLATE,body('user'));
