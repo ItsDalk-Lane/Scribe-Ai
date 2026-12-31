@@ -40,7 +40,7 @@ export async function updateLibrarySettings(rt: MemoryV2Internal, ctx: MemoryV2C
 	await assertContextWritable(rt, ctx);
 	const currentWorkspaceKey = await workspaceKeyOf(rt, ctx);
 	const validated = validateLibraryPatch(patch);
-	const db = await rt.db.writeDb();
+	const db = await rt.db.writeDb(validated.masterEnabled === true);
 	const view = inTransaction(db, () => {
 		actorOf(rt, ctx);
 		const now = rt.now();

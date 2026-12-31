@@ -2,6 +2,9 @@ import type { ModelThinkingLevel } from '@earendil-works/pi-ai';
 import type { ModelService, ScribeSettings } from '../../types';
 
 export const THINKING_LEVEL_PRESETS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+export const REASONING_CATALOG_FIELDS: ReadonlySet<string> = new Set([
+	'reasoning', 'thinkingOff', 'lmStudioReasoningOff', 'reportedThinkingLevels', 'supportedEfforts', 'defaultEffort',
+]);
 
 export function isThinkingLevel(value: unknown): value is string {
 	return typeof value === 'string' && /^[a-z][a-z0-9_-]*$/i.test(value);

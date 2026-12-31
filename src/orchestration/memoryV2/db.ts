@@ -2,11 +2,12 @@ import { mkdir, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { loadNodeSqlite, type SqliteDatabase, type SqliteModule } from '../knowledge/sqlite';
-import { pairSchema, publishChanges } from './pair';
+import { pairSchema, publishChanges, publish } from './pair';
+import { wikiSchema, wikiReady } from './wikiStore';
 import { libraryIdForVault } from './scope';
 import { MemoryV2Error, type MemoryV2DatabaseStatus } from './types';
 
-export const MEMORY_V2_SCHEMA_VERSION = 7;
+export const MEMORY_V2_SCHEMA_VERSION = 8;
 export const MEMORY_V2_DIRECTORY = join('.scribe-ai', 'memory-v2');
 export const MEMORY_V2_FILENAME = 'archive.sqlite';
 export const RESIDENT_PATH = '.scribe-ai/memory-v2/resident.sqlite';
@@ -327,7 +328,7 @@ export class MemoryV2Database {
 			if (create) inTransaction(db, () => {
 				if (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get()) return;
 				this.options.migrationFault?.('before-schema');
-				db.exec(schemaV1 + schemaV3 + schemaV5 + schemaV6 + schemaFix2 + pairSchema);
+				db.exec(schemaV1 + schemaV3 + schemaV5 + schemaV6 + schemaFix2 + pairSchema + wikiSchema);
 				this.options.migrationFault?.('after-schema');
 				const now = this.clock();
 				const pair = randomUUID();
@@ -345,21 +346,25 @@ export class MemoryV2Database {
 				db.exec("INSERT INTO meta VALUES('pin_config_version','0')");
 				db.prepare("INSERT INTO settings VALUES('library','{}',?,1)").run(now);
 			});
-			const validate = () => {
+			const startVersion = databaseVersion(db);
+			if (startVersion!==7 && startVersion!==MEMORY_V2_SCHEMA_VERSION) throw new MemoryV2Error('unavailable','记忆结构不兼容。',{reason:'corrupt'});
+			const validate = (expected = databaseVersion(db)) => {
+				if ((expected!==7 && expected!==MEMORY_V2_SCHEMA_VERSION) || (expected===8)!==wikiReady(db))
+					throw new MemoryV2Error('unavailable','记忆结构不完整。',{reason:'corrupt'});
 				const rows = db.prepare(`SELECT a.key,a.value AS a,r.value AS r FROM main.meta a JOIN resident.meta r USING(key)
 					WHERE a.key IN ('owner_context','library_id','pair_id','published','role','schema_version')`).all();
 				if (rows.length !== 6 || rows.some(row => row.key==='role' ? row.a!=='archive'||row.r!=='resident' :
-					(!row.a && row.key!=='owner_context') || row.a!==row.r || (row.key==='schema_version' && Number(row.a)!==MEMORY_V2_SCHEMA_VERSION) ||
+					(!row.a && row.key!=='owner_context') || row.a!==row.r || (row.key==='schema_version' && Number(row.a)!==expected) ||
 					(row.key==='published' && !/^\d+$/u.test(String(row.a))))) throw new MemoryV2Error('unavailable','记忆库配对失效。',{reason:'corrupt'});
 				for (const side of ['main','resident']) {
 					const version = Number(db.prepare('PRAGMA '+side+'.user_version').get()?.user_version);
 					if (version>MEMORY_V2_SCHEMA_VERSION) throw new MemoryV2Error('too-new','记忆库版本过新。');
-					if (version!==MEMORY_V2_SCHEMA_VERSION || db.prepare('PRAGMA '+side+'.journal_mode').get()?.journal_mode!=='delete'
+					if (version!==expected || db.prepare('PRAGMA '+side+'.journal_mode').get()?.journal_mode!=='delete'
 						|| db.prepare('PRAGMA '+side+'.synchronous').get()?.synchronous!==2) throw new MemoryV2Error('unavailable','记忆库版本或日志模式不兼容。',{reason:'corrupt'});
 				}
 			};
 			db.exec('BEGIN');
-			validate();
+			validate(startVersion);
 			const owner = this.readMeta(db);
 			db.exec('COMMIT');
 			const rebindRequired = owner.ownerContext!==this.options.ownerContext || owner.libraryId!==library;
@@ -371,7 +376,7 @@ export class MemoryV2Database {
 				},
 				publish: () => publishChanges(db,this.clock()),
 			});
-			return { exists:true,db,schemaVersion:MEMORY_V2_SCHEMA_VERSION,readOnly:rebindRequired,rebindRequired };
+			return { exists:true,db,schemaVersion:startVersion,readOnly:rebindRequired,rebindRequired };
 		} catch (error) {
 			db.close();
 			if (error instanceof MemoryV2Error) throw error;
@@ -456,7 +461,53 @@ export class MemoryV2Database {
 	}
 
 	/** 写入访问：首次写入才创建私有目录和主库；串行执行并在事务内重新检查。 */
-	async writeDb(): Promise<SqliteDatabase> {
+	async writeDb(enabling = false): Promise<SqliteDatabase> {
+		const db = await this.writableConnection();
+		if (this.loadedState?.schemaVersion !== 7 || this.options.existingOnly) return db;
+		if (!enabling && !db.prepare("SELECT 1 FROM settings WHERE scope_key='library' AND json_extract(values_json,'$.masterEnabled')=1").get()) return db;
+		// 同一连接独占两库，锁内再次核对身份。旧实例每次写事务都核对结构版本。
+		const check = transactions.get(db)!.check;
+		db.exec('BEGIN EXCLUSIVE');
+		try {
+			check();
+			if (databaseVersion(db) === 7) {
+				const worker = db.prepare('SELECT owner,pid FROM executor WHERE id=1').get();
+				if (worker?.owner) {
+					let live=true;
+					try { if (Number(worker.pid)>0) process.kill(Number(worker.pid),0); }
+					catch (error) { live=(error as NodeJS.ErrnoException).code!=='ESRCH'; }
+					if (live) throw new MemoryV2Error('unavailable','后台正在执行，请稍后重试升级。');
+				}
+				for (const side of ['main','resident']) {
+					if (db.prepare('PRAGMA '+side+'.quick_check').get()?.quick_check!=='ok' ||
+						db.prepare('PRAGMA '+side+'.foreign_key_check').get()) throw new Error('integrity');
+				}
+				db.exec(wikiSchema);
+				db.exec(`UPDATE topics SET body=NULL,states=NULL,version=version+1;
+					UPDATE resident.directory SET provisional=1,version=(SELECT version FROM topics WHERE id=directory.id)
+						WHERE EXISTS(SELECT 1 FROM topics WHERE id=directory.id);
+					UPDATE derived_items SET content=NULL,status='invalid',reason='legacy' WHERE kind IN ('wiki','wiki-build');
+					UPDATE background_jobs SET progress_json=NULL,status='stale',error='obsolete-progress'
+						WHERE kind='wiki' AND status IN ('queued','waiting-model','running') AND dispatched=0;`);
+				for (const side of ['main','resident']) {
+					db.exec("UPDATE "+side+".meta SET value='8' WHERE key='schema_version'; PRAGMA "+side+".user_version=8");
+					this.options.migrationFault?.('wiki-'+side);
+				}
+				publish(db);
+				check();
+			}
+			if (databaseVersion(db)!==8 || !wikiReady(db)) throw new Error('version');
+			db.exec('COMMIT');
+			if(this.loadedState) this.loadedState.schemaVersion=8;
+			return db;
+		} catch (error) {
+			db.exec('ROLLBACK');
+			if(error instanceof MemoryV2Error) throw error;
+			throw new MemoryV2Error('migration-failed','记忆升级已回滚。');
+		}
+	}
+
+	private async writableConnection(): Promise<SqliteDatabase> {
 		if (this.closed) throw new MemoryV2Error('unavailable', '记忆主存已关闭。');
 		if (this.failure) throw this.failure;
 		let state = this.loadedState ?? await this.ensureLoaded();

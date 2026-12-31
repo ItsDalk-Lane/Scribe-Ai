@@ -33,11 +33,46 @@ Two independent tasks in different workspaces of the same vault can support one 
 
 Local search can miss related statements. The organizer can also make mistakes. If the wording cannot be verified or the model is unsure, the statements may stay separate. You can also enter a confirmed preference directly in Personal rules.
 
+**Why can a short comparison take so long?** Some models generate many reasoning tokens before returning a short answer. For search reformulation, scene screening, and pairwise comparison, the plugin prefers to turn off extra reasoning when the current connection confirms support. Models that require reasoning or have unknown capabilities keep their existing settings.
+
+**How does the memory model choose reasoning effort?** The plugin checks the evidence and the decision the task calls for, then looks up the levels confirmed for this connection. Both low and medium effort allow reasoning. The cases below require each user statement and archive entry to be at most 80 characters long.
+
+- **Extraction** can use low effort for a single user statement. When the plugin detects a project restriction, a quotation or an exception, it requires at least medium effort to lower the setting.
+- **Archive review** requires one user statement with a verbatim claim and quote. Checking against one short entry in the current workspace can use low effort. A possible contradiction, reversed order or a second entry raises the minimum to medium.
+- **Review across tasks** covers two short entries in the current workspace, each citing one user statement, with skill suggestions disabled. Identical text, conditions and dates qualify for low effort. Two distinct, explicit conditions call for at least medium. Different details under the same conditions can indicate a conflict or a shared practice, so the usual setting applies.
+
+The plugin chooses the lowest supported level that meets the minimum and is below the usual setting. With medium and high available, a simple task can drop from high to medium. With only low and high available, an exception keeps high effort. The usual setting stays in place if it is already low, the levels or baseline are unknown, capability reports conflict, or you have set the level manually. Turning reasoning off and choosing among effort levels are separate capabilities.
+
+Tasks that need multiple batches, topic maintenance, regular chat and deep recall keep their usual settings. Effort selection never trims evidence, splits a task, includes entries from other workspaces or adds model calls. Time and cost depend on the model, service load and generated output.
+
+To refresh the available levels, open [provider settings](../start/models.md), click **Fetch models**, and save. For local LM Studio, load the model first and refresh again after renaming or reassigning an instance. The plugin uses an alias only when it uniquely identifies an instance on the same connection. A proxy that returns only model names may leave reasoning capabilities unknown.
+
 To change the default order for weekly reports, state the new order and the same conditions explicitly. The organizer can replace the rule when it can verify your wording, the previous version, and which instruction came later. Edit the personal rule directly for an immediate change. Correcting an automatic record withdraws a rule it no longer supports. Renaming the record alone keeps the rule in place.
 
 **Topics and archives** shows a directory and an opening preview. Each line includes a title, a lookup cue, a date, and a topic ID. The archive holds facts and evidence. Topics outside the opening remain searchable. Cold archiving removes the directory entry. You can restore the topic manually or by using its contents again.
 
 Regular and note chats can use personal and conversation memories only. They never inherit the most recent Agent workspace. Sharing a personal entry makes it available to other eligible conversations in this vault. Review the short text before confirming. Plan mode has read-only access. A side chat loads the same memory as its parent chat: personal, this workspace, and the parent chat’s conversation memories. It can query them but cannot write or use deep recall. If the parent chat currently has no memory permission, the side chat loads nothing. Whether a subagent uses memory is decided by the main model when it spawns the subagent; the default is off. Once enabled, the subagent reads the same scope as the spawning task, also read-only.
+
+### Read and maintain topic pages
+
+Select a topic in **Topics and archives** or **Organize & history → Topics**. Both display the same revision. Select the evidence under a statement or event to inspect the underlying memory. Related topics, parents, children and dependencies stay within the current scope. An index can contain only navigation links.
+
+- **Check facts.** Pages favor original statements, conditions and event dates. Checking a paraphrase can require an extra organization model call. If no summary can be verified, you can still read the eligible memories. Unresolved questions indicate missing evidence.
+- **Continue reading.** The model can open a topic by ID and use a task-specific continuation ID for longer pages. After a correction, merge, permission change or new task, start again at the topic. Automatic link expansion is off.
+- **Edit structure.** Choose a member, a destination or a new title. Preview and confirm a reference, split, merge or rename. Multiple topics can reference the same fact. After a merge the old ID opens the retained page. You can undo the last structural edit while the scope is unchanged. Rejecting a claim withdraws the page and keeps the original records.
+- **Choose a layout.** General is the default. Rules, architecture, decisions, debugging, progress and documents change the focus of future organization and the order of information returned to the model. Permissions stay the same.
+
+### Check missing evidence
+
+From a workspace topic choose **Check an indexed document**. Enter a vault path already indexed by the knowledge base, a chunk number and a line number within the chunk. Both numbers start at 1. Preview up to 20 lines locally, with a maximum of 180 characters per line. Previewing makes no model call and saves no memory.
+
+To keep a line, select the retention option, review the excerpt and recipient, then confirm. The line becomes a workspace memory. Permitted chats and organization models may receive that text and its topic. This grants no access to the rest of the file. Changes to the file, path, index, authorization or organization recipient can invalidate the evidence. Review the source again if needed. Forget or purge the underlying memory to remove the saved material. The source file stays intact.
+
+For older conversations, follow the unresolved question in **Organize & history → Topics** to history extraction. Select and confirm a separate batch. Looking up original messages does not authorize extraction.
+
+### Back up before upgrading
+
+Close all plugin instances using the vault and back up both databases in `.scribe-ai/memory-v2/` together. Enabled database pairs upgrade together on the next write. Disabled pairs upgrade when enabled. Existing summaries require fresh verification. Underlying memories and manual settings are retained. Older builds cannot open upgraded pairs. To roll back, close the plugin and restore both original files together. Preserve any later changes separately.
 
 ## Look up original messages from other chats
 

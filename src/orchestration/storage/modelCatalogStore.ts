@@ -1,6 +1,7 @@
 import { isQwenPayg } from '../../communication/embeddingProfiles';
 import { supplementEmbeddings } from '../../communication/embeddingCatalog';
 import { isVolcengineSubscriptionProvider } from '../../communication/extraProviders';
+import { REASONING_CATALOG_FIELDS } from '../settings/thinking';
 import { documentedModelDetails, mergeModelCatalogDetails, sourceModelCatalogDetails, stripProtocolCatalogDetails,
 	stripProtocolCatalogMap } from '../../communication/modelCatalog';
 import { openCodeConnection } from '../../communication/openCodeModels';
@@ -86,6 +87,7 @@ function confirmedFacts(details?: ModelCatalogDetails): ModelCatalogDetails | un
 				cleanedEvidence[field as ModelCatalogField] = {
 					source: mark.source,
 					...(mark.checkedAt && { checkedAt: mark.checkedAt }),
+					...(mark.conflict && REASONING_CATALOG_FIELDS.has(field) && { conflict: true }),
 				};
 			}
 		}
@@ -96,6 +98,16 @@ function confirmedFacts(details?: ModelCatalogDetails): ModelCatalogDetails | un
 	};
 }
 
+/** 一次成功的在线刷新整体替换档位声明，不能把旧默认值与新选项拼成从未存在的配置。 */
+function withoutEffortFacts(previous: ModelCatalogDetails): ModelCatalogDetails {
+	const current = { ...previous, evidence: { ...previous.evidence } };
+	for (const key of ['supportedEfforts', 'defaultEffort', 'reportedThinkingLevels', 'lmStudioReasoningOff'] as const) {
+		delete current[key];
+		delete current.evidence[key];
+	}
+	return current;
+}
+
 /** 保存服务商时记下在线目录为已添加模型确认的资料；没有新目录或切换协议时沿用同地址下已记住的固有资料。 */
 export function rememberModelDetails(settings: CatalogSettings, provider: ModelProviderInfo, models: readonly string[],
 	source: Catalog['source'] | undefined, details?: ReadonlyMap<string, ModelCatalogDetails | undefined>): void {
@@ -104,7 +116,8 @@ export function rememberModelDetails(settings: CatalogSettings, provider: ModelP
 	const previous = savedDetails(settings, provider.id, current);
 	const previousMap = previous ? new Map(Object.entries(previous.models)) : undefined;
 	const saved = Object.fromEntries(models.flatMap((model) => {
-		const prev = previousMap?.get(model);
+		const original = previousMap?.get(model);
+		const prev = original && source === 'provider' && details ? withoutEffortFacts(original) : original;
 		const incoming = details ? confirmedFacts(details.get(model)) : undefined;
 		if (incoming && prev) {
 			const combined = mergeModelCatalogDetails(
@@ -227,10 +240,14 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 			const checkedAt = new Date().toISOString();
 			const saved = savedDetails(settings, provider.id, options);
 			const notices = incoming?.notices ?? base.notices;
+			const previous = mergeModelCatalogDetails(saved && new Map(Object.entries(saved.models)), known?.details);
+			if (incoming?.source === 'provider') {
+				for (const [model, facts] of previous) previous.set(model, withoutEffortFacts(facts));
+			}
 			const result = {
 				...base, updatedAt: keepPrevious ? base.updatedAt : checkedAt,
 				...(notices?.length && { notices }),
-				details: mergeModelCatalogDetails(saved && new Map(Object.entries(saved.models)), known?.details,
+				details: mergeModelCatalogDetails(previous,
 					incoming && sourceModelCatalogDetails(incoming.details, incoming.source, checkedAt)),
 			};
 			// An explicit withdrawal outlives a failed refresh or a fallback to the published catalog.

@@ -12,7 +12,7 @@ function wikiResponder() {
 		if (request.system !== WIKI_SYSTEM_PROMPT) return response(JSON.stringify({ proposals: [] }));
 		const payload = payloadOf(request) as { items: { id: string; text: string; at: string | null }[] };
 		return response(JSON.stringify({
-			summary: [{ text: payload.items.map(item => item.text).join('；'), ids: [payload.items[0]!.id] }],
+			summary: payload.items.map(item => ({ text: item.text, ids: [item.id] })),
 			timeline: [], links: payload.items.slice(0, 6).map(item => item.id), gaps: [],
 		}));
 	};

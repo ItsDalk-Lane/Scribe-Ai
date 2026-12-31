@@ -1,3 +1,4 @@
+import { invalidateDocument, liveDocument } from './wikiDocuments';
 import { canTransferRecord } from './materialPolicy';
 import type { SqliteDatabase } from '../knowledge/sqlite';
 import { inTransaction } from './db';
@@ -236,6 +237,10 @@ async function reverifySourceById(rt: MemoryV2Internal, sourceId: string): Promi
 	if (!initial) throw new MemoryV2Error('not-found', '找不到记忆来源。');
 	if (rowString(initial, 'status') === 'blocked') return mapSource(initial);
 	if (rowString(initial, 'kind') === 'manual') return mapSource(initial);
+	if (rowString(initial,'kind')==='document') {
+		if(!liveDocument(rt,db,sourceId)) inTransaction(db,()=>invalidateDocument(db,sourceId,rt.now()));
+		return mapSource(getSourceRow(db,sourceId)!);
+	}
 	if (!rt.conversations) throw new MemoryV2Error('unavailable', '没有可读取的已提交会话存储。');
 	const rawOutcome = await verifyCommittedSource(rt.conversations, sourceRecordForVerify(initial), rt.authorizeSource);
 	const outcome = await finalizeCommittedOutcome(rt, initial, rawOutcome);
@@ -501,6 +506,11 @@ export async function revalidateSourceForRestore(rt: MemoryV2Internal, ctx: Memo
 	if (!db) throw new MemoryV2Error('unavailable', '记忆主存不可用，无法核验撤销来源。');
 	const id = rowString(sourceRow, 'id');
 	const kind = rowString(sourceRow, 'kind');
+	if(kind==='document') {
+		if(isSourceRowBlocked(db,sourceRow,undoForget)||rowString(sourceRow,'status')!=='active'||!liveDocument(rt,db,id)||restoreScope.key!==sourceRow.workspace_key)
+			throw new MemoryV2Error('source-invalid','文档来源不可恢复。');
+		return;
+	}
 	if (kind === 'manual') {
 		if (isSourceRowBlocked(db, sourceRow, undoForget) || rowString(sourceRow, 'status') !== 'active') {
 			throw new MemoryV2Error('source-invalid', '手工来源已被屏蔽或失效，不能撤销恢复。');
@@ -621,6 +631,10 @@ export async function directSourcesLiveReady(
 		const row = waited ? getSourceRow(db, rowString(source, 'id')) : source;
 		if (!row) return false;
 		if (rowString(row, 'kind') === 'manual') continue;
+		if(row.kind==='document') {
+			if(!liveDocument(rt,db,rowString(row,'id'))) return false;
+			continue;
+		}
 		if (!await liveSourceReady(rt, row, cache)) return false;
 		waited = true;
 	}

@@ -29,6 +29,7 @@ import { createAnnotations } from './orchestration/annotations/service';
 import { createLocalMemoryEmbedder } from './orchestration/semantic/localMemoryEmbedder';
 import { builtinIdentity } from './orchestration/semantic/builtin';
 import { createMemorySkillPort } from './orchestration/memory/skillPort';
+import { knowledgeReader } from './orchestration/memoryV2/wikiDocuments';
 import { createMemoryV2Service, type MemoryV2Service } from './orchestration/memoryV2/service';
 import { withBackgroundCommitObserver } from './orchestration/memoryV2/backgroundOps';
 import { createMemoryLifetime, type MemoryRuntimeLifecycle } from './orchestration/memoryV2/runtime';
@@ -221,6 +222,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		};
 		memoryV2 = createMemoryV2Service({
 			lifetime: lifetime.scope, destinations,
+			wikiDocument:knowledgeReader(()=>knowledge,cwd,app.vault.configDir),
 			vaultRoot: cwd,
 			ownerContext: localState.memoryScope,
 			historyPolicy: () => retrieval.historyPolicy(),
@@ -304,6 +306,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		readLegacyPreferences: () => localState.retrievalPreferences?.(),
 		loadPdfJs: createPdfJsLoader(() => loadPdfJs()),
 	});
+	knowledge.subscribe(()=>{void memoryV2?.recheckDocuments().catch(()=>undefined);});
 	const reconcileCatalogModel = () => {
 		if (!isTextModel(settings, settings, modelService.modelType)) reconcileDefaultModel(settings, modelService.modelType);
 	};

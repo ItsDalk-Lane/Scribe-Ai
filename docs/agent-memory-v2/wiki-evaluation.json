@@ -1,0 +1,1293 @@
+{
+  "date": "2026-12-31",
+  "model": "qwen/qwen3.8-27b",
+  "local": true,
+  "contextWindow": 8192,
+  "temperature": 0,
+  "reasoning": "none",
+  "parallel": 4,
+  "development": {
+    "model": "scribe-wiki-eval",
+    "split": "development",
+    "repeat": 1,
+    "hash": "f00de20eeea66d7094e90689d18e0dc4b0a37fe1e1e2e9b3af71f74d10974f7d",
+    "groups": [
+      {
+        "family": "memory",
+        "kind": "lookup",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "combine",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 100,
+          "D": 100,
+          "D0": 0,
+          "E": 100
+        },
+        "DB": [
+          100,
+          100,
+          100
+        ],
+        "DA": [
+          100,
+          100,
+          100
+        ],
+        "DD0": [
+          100,
+          100,
+          100
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "change",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "quote",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "D0": 0,
+          "E": 0
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "unknown",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "irrelevant",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "lookup",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "combine",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 50,
+          "D": 50,
+          "D0": 0,
+          "E": 100
+        },
+        "DB": [
+          50,
+          0,
+          100
+        ],
+        "DA": [
+          50,
+          0,
+          100
+        ],
+        "DD0": [
+          50,
+          0,
+          100
+        ],
+        "ED": [
+          50,
+          0,
+          100
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "change",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "quote",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "D0": 0,
+          "E": 0
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "unknown",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "irrelevant",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "totals": [
+      {
+        "arm": "A",
+        "n": 24,
+        "score": 66.67,
+        "correct": 16,
+        "grounded": 16,
+        "unsupported": 0,
+        "needed": 16,
+        "adopted": 0,
+        "missing": 4,
+        "missedAfterDelivery": 4,
+        "refs": 20,
+        "input": 4095,
+        "output": 115,
+        "cached": null,
+        "bytes": 4423,
+        "p95": 3548,
+        "lookupP95": 0.0915
+      },
+      {
+        "arm": "B",
+        "n": 24,
+        "score": 66.67,
+        "correct": 16,
+        "grounded": 16,
+        "unsupported": 0,
+        "needed": 16,
+        "adopted": 0,
+        "missing": 4,
+        "missedAfterDelivery": 4,
+        "refs": 20,
+        "input": 3848,
+        "output": 116,
+        "cached": null,
+        "bytes": 3680,
+        "p95": 4698,
+        "lookupP95": 0.0846
+      },
+      {
+        "arm": "C",
+        "n": 24,
+        "score": 79.17,
+        "correct": 19,
+        "grounded": 19,
+        "unsupported": 0,
+        "needed": 16,
+        "adopted": 11,
+        "missing": 0,
+        "missedAfterDelivery": 5,
+        "refs": 24,
+        "input": 3778,
+        "output": 139,
+        "cached": null,
+        "bytes": 3580,
+        "p95": 5014,
+        "lookupP95": 0.1236
+      },
+      {
+        "arm": "D",
+        "n": 24,
+        "score": 79.17,
+        "correct": 19,
+        "grounded": 19,
+        "unsupported": 0,
+        "needed": 16,
+        "adopted": 11,
+        "missing": 0,
+        "missedAfterDelivery": 5,
+        "refs": 24,
+        "input": 4232,
+        "output": 139,
+        "cached": null,
+        "bytes": 4984,
+        "p95": 3812,
+        "lookupP95": 0.0944
+      },
+      {
+        "arm": "D0",
+        "n": 24,
+        "score": 66.67,
+        "correct": 16,
+        "grounded": 16,
+        "unsupported": 0,
+        "needed": 16,
+        "adopted": 8,
+        "missing": 4,
+        "missedAfterDelivery": 4,
+        "refs": 20,
+        "input": 4076,
+        "output": 116,
+        "cached": null,
+        "bytes": 4508,
+        "p95": 3771,
+        "lookupP95": 0.0845
+      },
+      {
+        "arm": "E",
+        "n": 24,
+        "score": 83.33,
+        "correct": 20,
+        "grounded": 20,
+        "unsupported": 0,
+        "needed": 16,
+        "adopted": 12,
+        "missing": 0,
+        "missedAfterDelivery": 4,
+        "refs": 24,
+        "input": 4202,
+        "output": 138,
+        "cached": null,
+        "bytes": 4738,
+        "p95": 3836,
+        "lookupP95": 0.1299
+      }
+    ]
+  },
+  "heldout": {
+    "model": "scribe-wiki-eval",
+    "split": "heldout",
+    "repeat": 3,
+    "hash": "8270785fcd1c9ba6d9f052fd81277bfb64199176f81950c2c09c5788c687b912",
+    "groups": [
+      {
+        "family": "memory",
+        "kind": "lookup",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "combine",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 90,
+          "D": 90,
+          "D0": 0,
+          "E": 100
+        },
+        "DB": [
+          90,
+          70,
+          100
+        ],
+        "DA": [
+          90,
+          70,
+          100
+        ],
+        "DD0": [
+          90,
+          70,
+          100
+        ],
+        "ED": [
+          10,
+          0,
+          30
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "change",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "quote",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "D0": 0,
+          "E": 0
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "unknown",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "memory",
+        "kind": "irrelevant",
+        "score": {
+          "A": 100,
+          "B": 90,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          10,
+          0,
+          30
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "lookup",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "combine",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 100,
+          "D": 100,
+          "D0": 0,
+          "E": 100
+        },
+        "DB": [
+          100,
+          100,
+          100
+        ],
+        "DA": [
+          100,
+          100,
+          100
+        ],
+        "DD0": [
+          100,
+          100,
+          100
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "change",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "quote",
+        "score": {
+          "A": 0,
+          "B": 0,
+          "C": 0,
+          "D": 0,
+          "D0": 0,
+          "E": 0
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "unknown",
+        "score": {
+          "A": 100,
+          "B": 100,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          0,
+          0,
+          0
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      },
+      {
+        "family": "documents",
+        "kind": "irrelevant",
+        "score": {
+          "A": 100,
+          "B": 90,
+          "C": 100,
+          "D": 100,
+          "D0": 100,
+          "E": 100
+        },
+        "DB": [
+          10,
+          0,
+          30
+        ],
+        "DA": [
+          0,
+          0,
+          0
+        ],
+        "DD0": [
+          0,
+          0,
+          0
+        ],
+        "ED": [
+          0,
+          0,
+          0
+        ]
+      }
+    ],
+    "totals": [
+      {
+        "arm": "A",
+        "n": 360,
+        "score": 66.67,
+        "correct": 240,
+        "grounded": 240,
+        "unsupported": 0,
+        "needed": 240,
+        "adopted": 0,
+        "missing": 60,
+        "missedAfterDelivery": 60,
+        "refs": 300,
+        "input": 61731,
+        "output": 1719,
+        "cached": null,
+        "bytes": 70089,
+        "p95": 3858,
+        "lookupP95": 0.1273
+      },
+      {
+        "arm": "B",
+        "n": 360,
+        "score": 65,
+        "correct": 240,
+        "grounded": 234,
+        "unsupported": 0,
+        "needed": 240,
+        "adopted": 0,
+        "missing": 60,
+        "missedAfterDelivery": 60,
+        "refs": 294,
+        "input": 57108,
+        "output": 1734,
+        "cached": null,
+        "bytes": 55200,
+        "p95": 4659,
+        "lookupP95": 0.1352
+      },
+      {
+        "arm": "C",
+        "n": 360,
+        "score": 82.5,
+        "correct": 297,
+        "grounded": 297,
+        "unsupported": 0,
+        "needed": 240,
+        "adopted": 177,
+        "missing": 0,
+        "missedAfterDelivery": 63,
+        "refs": 360,
+        "input": 57444,
+        "output": 2061,
+        "cached": null,
+        "bytes": 58089,
+        "p95": 5252,
+        "lookupP95": 0.138
+      },
+      {
+        "arm": "D",
+        "n": 360,
+        "score": 82.5,
+        "correct": 297,
+        "grounded": 297,
+        "unsupported": 0,
+        "needed": 240,
+        "adopted": 177,
+        "missing": 0,
+        "missedAfterDelivery": 63,
+        "refs": 360,
+        "input": 63996,
+        "output": 2046,
+        "cached": null,
+        "bytes": 79221,
+        "p95": 5225,
+        "lookupP95": 0.133
+      },
+      {
+        "arm": "D0",
+        "n": 360,
+        "score": 66.67,
+        "correct": 240,
+        "grounded": 240,
+        "unsupported": 0,
+        "needed": 240,
+        "adopted": 120,
+        "missing": 60,
+        "missedAfterDelivery": 60,
+        "refs": 300,
+        "input": 61734,
+        "output": 1722,
+        "cached": null,
+        "bytes": 72081,
+        "p95": 5185,
+        "lookupP95": 0.1371
+      },
+      {
+        "arm": "E",
+        "n": 360,
+        "score": 83.33,
+        "correct": 300,
+        "grounded": 300,
+        "unsupported": 0,
+        "needed": 240,
+        "adopted": 180,
+        "missing": 0,
+        "missedAfterDelivery": 60,
+        "refs": 360,
+        "input": 63537,
+        "output": 2046,
+        "cached": null,
+        "bytes": 75297,
+        "p95": 5053,
+        "lookupP95": 0.1489
+      }
+    ]
+  },
+  "live": {
+    "metrics": [
+      {
+        "stage": "wiki",
+        "input": 658,
+        "output": 177,
+        "ms": 6951
+      },
+      {
+        "stage": "answer",
+        "input": 377,
+        "output": 6,
+        "ms": 1400
+      },
+      {
+        "stage": "wiki",
+        "input": 674,
+        "output": 177,
+        "ms": 5284
+      },
+      {
+        "stage": "answer",
+        "input": 375,
+        "output": 6,
+        "ms": 1397
+      }
+    ],
+    "results": [
+      {
+        "revision": 1,
+        "verifiedClaims": 2,
+        "members": 2,
+        "answerSupported": true
+      },
+      {
+        "revision": 2,
+        "verifiedClaims": 2,
+        "members": 2,
+        "answerSupported": true
+      }
+    ],
+    "revocation": true
+  },
+  "concurrentLive": {
+    "metrics": [
+      {
+        "stage": "wiki",
+        "input": 653,
+        "output": 173,
+        "ms": 58555
+      },
+      {
+        "stage": "answer",
+        "input": 366,
+        "output": 6,
+        "ms": 3938
+      },
+      {
+        "stage": "wiki",
+        "input": 672,
+        "output": 190,
+        "ms": 62456
+      },
+      {
+        "stage": "answer",
+        "input": 372,
+        "output": 6,
+        "ms": 5205
+      }
+    ],
+    "results": [
+      {
+        "revision": 1,
+        "verifiedClaims": 2,
+        "members": 2,
+        "answerSupported": true
+      },
+      {
+        "revision": 2,
+        "verifiedClaims": 2,
+        "members": 2,
+        "answerSupported": true
+      }
+    ],
+    "revocation": true
+  },
+  "benchmark": [
+    {
+      "count": 1,
+      "firstReady": 22.3336,
+      "maintenance": 188.2889,
+      "writes": {
+        "median": 22.3252,
+        "p95": 22.3252
+      },
+      "detail": {
+        "median": 0.9375,
+        "p95": 1.2292
+      },
+      "search": {
+        "median": 0.7501,
+        "p95": 1.3375
+      },
+      "changes": [
+        482.5671,
+        64.406
+      ],
+      "seen": 1,
+      "segments": 1,
+      "sourceBytes": 63,
+      "pageTextBytes": 63,
+      "pageJsonBytes": 205,
+      "responseBytes": 486,
+      "calls": 3,
+      "requests": 3,
+      "archiveBytes": 561152,
+      "residentBytes": 40960,
+      "revisions": 3,
+      "proofs": 1,
+      "edges": 0,
+      "orphan": 1,
+      "broken": 0
+    },
+    {
+      "count": 20,
+      "firstReady": 452.2288,
+      "maintenance": 183.039,
+      "writes": {
+        "median": 3.9346,
+        "p95": 186.6214
+      },
+      "detail": {
+        "median": 2.9356,
+        "p95": 3.8454
+      },
+      "search": {
+        "median": 2.4335,
+        "p95": 3.6447
+      },
+      "changes": [
+        101.432,
+        89.0299
+      ],
+      "seen": 20,
+      "segments": 1,
+      "sourceBytes": 1270,
+      "pageTextBytes": 255,
+      "pageJsonBytes": 520,
+      "responseBytes": 4684,
+      "calls": 3,
+      "requests": 3,
+      "archiveBytes": 602112,
+      "residentBytes": 40960,
+      "revisions": 3,
+      "proofs": 4,
+      "edges": 0,
+      "orphan": 1,
+      "broken": 0
+    },
+    {
+      "count": 21,
+      "firstReady": 440.7416,
+      "maintenance": 249.4812,
+      "writes": {
+        "median": 19.5812,
+        "p95": 40.9758
+      },
+      "detail": {
+        "median": 2.6811,
+        "p95": 3.1255
+      },
+      "search": {
+        "median": 2.1908,
+        "p95": 2.978
+      },
+      "changes": [
+        277.4401,
+        390.2994
+      ],
+      "seen": 21,
+      "segments": 2,
+      "sourceBytes": 1334,
+      "pageTextBytes": 318,
+      "pageJsonBytes": 624,
+      "responseBytes": 5226,
+      "calls": 6,
+      "requests": 6,
+      "archiveBytes": 602112,
+      "residentBytes": 40960,
+      "revisions": 3,
+      "proofs": 5,
+      "edges": 0,
+      "orphan": 1,
+      "broken": 0
+    },
+    {
+      "count": 41,
+      "firstReady": 1071.3937,
+      "maintenance": 333.6371,
+      "writes": {
+        "median": 24.6298,
+        "p95": 53.0028
+      },
+      "detail": {
+        "median": 4.2269,
+        "p95": 7.6837
+      },
+      "search": {
+        "median": 3.6138,
+        "p95": 4.6198
+      },
+      "changes": [
+        742.0323,
+        434.7117
+      ],
+      "seen": 41,
+      "segments": 3,
+      "sourceBytes": 2614,
+      "pageTextBytes": 573,
+      "pageJsonBytes": 1043,
+      "responseBytes": 9975,
+      "calls": 9,
+      "requests": 9,
+      "archiveBytes": 659456,
+      "residentBytes": 40960,
+      "revisions": 3,
+      "proofs": 9,
+      "edges": 0,
+      "orphan": 1,
+      "broken": 0
+    },
+    {
+      "count": 100,
+      "firstReady": 3126.6602,
+      "maintenance": 758.3092,
+      "writes": {
+        "median": 26.1146,
+        "p95": 68.0836
+      },
+      "detail": {
+        "median": 8.6363,
+        "p95": 9.912
+      },
+      "search": {
+        "median": 7.7722,
+        "p95": 8.8474
+      },
+      "changes": [
+        820.3573,
+        310.7515
+      ],
+      "seen": 100,
+      "segments": 5,
+      "sourceBytes": 6390,
+      "pageTextBytes": 1276,
+      "pageJsonBytes": 2197,
+      "responseBytes": 23681,
+      "calls": 15,
+      "requests": 15,
+      "archiveBytes": 819200,
+      "residentBytes": 40960,
+      "revisions": 3,
+      "proofs": 20,
+      "edges": 0,
+      "orphan": 1,
+      "broken": 0
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { checkDocuments,documentBatch,type WikiBatch } from './wikiDocuments';
+import {editWiki,type WikiOperation} from './wikiGraph';
 import {libraryView,archiveTopic} from './libraryView';
 import { editRule, type RuleRow, type RuleChange } from './habits';
 import { inTransaction } from './db';
@@ -55,6 +57,9 @@ export type { MemoryV2ServiceOptions } from './internal';
 export type { SourceAuthorizer } from './sources';
 
 export interface MemoryV2Service {
+	wikiDocuments(ctx:MemoryV2Context,batch:WikiBatch):ReturnType<typeof documentBatch>;
+	recheckDocuments():Promise<void>;
+	editWiki(ctx:MemoryV2Context,input:WikiOperation):ReturnType<typeof editWiki>;
 	libraryView(ctx:MemoryV2Context):ReturnType<typeof libraryView>;
 	archiveTopic(ctx:MemoryV2Context,id:string,version:number,cold:boolean):Promise<void>;
 	listRules(ctx:MemoryV2Context):Promise<RuleRow[]>;
@@ -172,7 +177,7 @@ export interface MemoryV2Service {
 	backgroundNotifyConversationDeleted(conversationId: string): void;
 	backgroundFlush(): Promise<void>;
 	backgroundEnqueueHistory(ctx: MemoryV2Context | undefined, grant: MemoryV2TaskGrant): Promise<number>;
-	backgroundEnqueueConsolidation(ctx: MemoryV2Context | undefined, input: { scopeType?: import('./types').MemoryV2ScopeType; topic?: string }): Promise<number>;
+	backgroundEnqueueConsolidation(ctx: MemoryV2Context | undefined, input: { scopeType?: import('./types').MemoryV2ScopeType; topic?: string; topicId?:string }): Promise<number>;
 	backgroundDrain(): Promise<{ processed: number; succeeded: number; failed: number }>;
 	backgroundRecover(): Promise<{ recovered: number }>;
 	backgroundPause(): void;
@@ -246,6 +251,13 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 		vaultRoot,
 		dbPath: rt.db.path,
 		status: () => rt.db.status(),
+		wikiDocuments:async(ctx,batch)=>{
+			const result=await documentBatch(rt,ctx,batch);
+			if(result.saved.length) notifyCtx('record',ctx);
+			return result;
+		},
+		recheckDocuments:async()=>{await checkDocuments(rt);},
+		editWiki:(ctx,input)=>editWiki(rt,ctx,input),
 		libraryView:ctx=>libraryView(rt,ctx),
 		archiveTopic:(ctx,id,version,cold)=>archiveTopic(rt,ctx,id,version,cold),
 		async listRules(ctx) {

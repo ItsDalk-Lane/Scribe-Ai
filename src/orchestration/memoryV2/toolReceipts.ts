@@ -1,4 +1,4 @@
-import { topicDetail, topicFor, currentMembers } from './topics';
+import { validWikiProof, wikiProofs, type WikiProof } from './wikiReader';
 import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import type { SqliteDatabase } from '../knowledge/sqlite';
@@ -61,6 +61,7 @@ export interface SavedMemoryV2SearchReceipt {
 	items: MemoryV2ReceiptItemRef[];
 	topicId?:string;
 	topicVersion?:number;
+	wiki?:WikiProof;
 	detailTruncated?: boolean;
 	truncated?: boolean;
 	excerptRef?: string;
@@ -146,12 +147,13 @@ export function isSavedMemoryV2Receipt(value: unknown): value is SavedMemoryV2Re
 	if (item.callId !== undefined && (typeof item.callId !== 'string' || !safeIdPattern.test(item.callId))) return false;
 	if (item.fragment !== undefined && !validFragment(item.fragment)) return false;
 	if (item.tool === 'SearchMemory') {
-		const allowed = new Set(['version', 'tool', 'token', 'mode', 'status', 'items','topicId','topicVersion', 'detailTruncated', 'truncated', 'excerptRef', 'job', 'callId', 'fragment', 'binding']);
+		const allowed = new Set(['version', 'tool', 'token', 'mode', 'status', 'items','topicId','topicVersion','wiki', 'detailTruncated', 'truncated', 'excerptRef', 'job', 'callId', 'fragment', 'binding']);
 		if (!Object.keys(item).every(key => allowed.has(key))) return false;
 		if (!['fast', 'detail', 'relation', 'timeline', 'source', 'history', 'deep'].includes(item.mode as string)) return false;
 		if (!searchStatuses.includes(item.status as never)) return false;
 		if (!Array.isArray(item.items) || item.items.length > 20 || !item.items.every(validRef)) return false;
 		if (new Set(item.items.map(ref => (ref).alias)).size !== item.items.length) return false;
+		if(item.wiki!==undefined && (!validWikiProof(item.wiki) || item.topicId!==item.wiki.id || item.topicVersion!==item.wiki.version)) return false;
 		if (item.topicId !== undefined && (item.mode!=='detail' || typeof item.topicId!=='string'|| !/^T[a-f0-9]+$/u.test(item.topicId) || !Number.isSafeInteger(item.topicVersion))) return false;
 		if (item.detailTruncated !== undefined && typeof item.detailTruncated !== 'boolean') return false;
 		if (item.truncated !== undefined && typeof item.truncated !== 'boolean') return false;
@@ -674,6 +676,13 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 			}
 		}
 		const search = getSearch();
+		if (descriptor.topicId) {
+			if(!descriptor.wiki || !validWikiProof(descriptor.wiki)) return {ok:false};
+			const result=await search.replayWiki(ctx,descriptor.wiki,options);
+			if(result.status!=='ok'||result.items.length!==descriptor.items.length ||
+				!descriptor.items.every((i,n)=>result.items[n]?.id===i.alias && i.alias===i.recordId && result.items[n]?.v===i.version)) return {ok:false};
+			return {ok:true,result};
+		}
 		if (!descriptor.items.length && (descriptor.mode === 'detail' || descriptor.mode === 'source')) return { ok: false };
 		const validated = await search.validateItems(ctx, descriptor.items.filter(item => !isHistoryAlias(item.alias)).map(item => ({
 			recordId: item.recordId, version: item.version, scope: item.scope, sourceFingerprints: item.sourceFingerprints,
@@ -681,12 +690,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 		if (!validated.ok) return { ok: false };
 		const aliasDb = await rt.db.readDb();
 		if (!aliasDb) return { ok: false };
-		if (descriptor.topicId) {
-			const topic=topicFor(aliasDb,descriptor.topicId);
-			if (!topic || topic.version!==descriptor.topicVersion) return {ok:false};
-			const members=currentMembers(aliasDb,String(topic.id));
-			if (!descriptor.items.every(item=>members.some(r=>r.record_id===item.recordId && r.version===item.version))) return {ok:false};
-		}
+
 		for (const item of descriptor.items) {
 			if (isHistoryAlias(item.alias)) {
 				if (descriptor.mode !== 'deep' || !options.deepSent?.history?.some(ref =>
@@ -744,11 +748,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 
 	function buildSearchFromRecords(descriptor: SavedMemoryV2SearchReceipt, records: readonly MemoryV2RecordLike[]): MemoryV2SearchResult {
 		const items = records.map(item => ({ ...getSearch().cardFor(item.db, item.record), id: item.alias }));
-		if (descriptor.mode === 'detail' && descriptor.topicId) {
-			const topic=records.length?topicFor(records[0]!.db,descriptor.topicId):undefined;
-			const detail=topicDetail(records.map(r=>r.record),topic,!!descriptor.truncated);
-			return emptySearch('ok',{items,...detail});
-		}
+
 		if (descriptor.mode === 'detail') {
 			const detail = getSearch().detailFor(records[0]!.record);
 			return emptySearch('ok', { items: [items[0]!], detail: detail.detail, truncated: detail.truncated });
@@ -769,6 +769,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 			return live() ? snapshots.get(token)?.descriptor : undefined;
 		},
 		releaseTask(ctx) {
+			getSearch().releaseWiki(ctx.taskId??'');
 			const taskId = ctx.taskId ?? '';
 			const conversationId = ctx.conversationId ?? '';
 			for (const [token, entry] of snapshots.entries()) {
@@ -803,9 +804,10 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 					});
 				}
 			}
+			const proof=wikiProofs.get(result);
 			const descriptor: SavedMemoryV2SearchReceipt = {
 				version: 1, tool: 'SearchMemory', token, mode: meta.mode, status: result.status, items,
-				...(meta.topicId && db && result.status==='ok'?{topicId:meta.topicId,topicVersion:Number(topicFor(db,meta.topicId)?.version)}:{}),
+				...(proof ? {topicId:proof.id,topicVersion:proof.version,wiki:proof}:meta.topicId && result.status==='ok'?{topicId:meta.topicId,topicVersion:0}:{}),
 				...(meta.detailTruncated !== undefined ? { detailTruncated: meta.detailTruncated } : {}),
 				...(meta.truncated !== undefined ? { truncated: meta.truncated } : {}),
 				...(meta.excerptRef ? { excerptRef: meta.excerptRef } : {}),
@@ -891,7 +893,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 						grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts, allowDeepAnalysis: false,
 					});
 					if (!validated.ok) return { content: staleSearchJson(), descriptor, stale: true };
-					if (descriptor.mode === 'history' && descriptor.status === 'ok') {
+					if ((descriptor.topicId || descriptor.mode === 'history') && descriptor.status === 'ok') {
 						return validated.result ? { content: JSON.stringify(validated.result), descriptor, stale: false }
 							: { content: staleSearchJson(), descriptor, stale: true };
 					}
@@ -943,6 +945,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 					grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts, allowDeepAnalysis: false,
 				});
 				if (!validated.ok) return { content: staleSearchJson(), descriptor: saved, stale: true };
+				if(saved.topicId && validated.result) return {content:JSON.stringify(validated.result),descriptor:saved,stale:false};
 				const records: MemoryV2RecordLike[] = [];
 				for (const item of saved.items) {
 					const record = loadRecord(db, item.recordId);

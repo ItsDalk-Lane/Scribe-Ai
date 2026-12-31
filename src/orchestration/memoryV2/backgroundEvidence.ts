@@ -194,6 +194,30 @@ export function originalStatement(c: BackgroundCandidate, packet: readonly Backg
 		|| text.replace(/[。！!]$/u,'')!==c.quote.replace(/[。！!]$/u,'')
 		|| fabricatedHardFacts([c.subject,c.topic,c.summary].join('。'),[text]) || contradictsQuote(c.summary,text) || orderContradicts(c.summary,text)
 		|| incompleteConditions(c.summary,c.when,text)) return c;
+	// 模型可能把句末的本人肯定改作第三人称，或只在摘要里省去该评价。
+	// 完整引文、条件和做法必须逐字一致。只从来源恢复评价，不能据此补写偏好标记。
+	// 个人偏好仍须由模型明确标注，且能用完整原话独立通过范围与本人陈述检查。
+	const approval=/([，,])我((?:个人)?(?:很|非常|更|比较)?(?:喜欢|偏好))[。！!]?$/u.exec(text);
+	const reported=approval && text.slice(0,approval.index)+approval[1]+'用户'+approval[2];
+	const sameFeedback=c.quote===text && reported && c.summary.startsWith(reported)
+		&& /^(?:这(?:个|种)?(?:方式|做法))?[。！!]?$/.test(c.summary.slice(reported.length));
+	const omittedApproval=c.quote===text && approval && c.summary.replace(/[。！!]$/u,'')===text.slice(0,approval.index)
+		&& personalChannel(text,text)==='observed';
+	if((sameFeedback || omittedApproval) && c.preference && preferenceShapeOf(text,c.preference)) {
+		const original={...c,summary:text};
+		if(userProof(original,text)==='direct') return original;
+	}
+	// 只从原句开头取完整项目场景，不拼接模型字段或从后文借用限定。
+	if(c.preference===null && c.quote===text && (c.summary===text || sameFeedback) && c.when.length>1) {
+		const [scene,project,activity]=text.match(/^([\p{L}\d]{1,12}?(?:项目|团队|专案))([\p{L}\d]{1,60}?时)/u) ?? [];
+		if(scene && project && c.subject.startsWith(project) && scene.endsWith(c.subject.slice(project.length)+'时')
+			&& (activity===c.when || (activity===c.topic+'时' && c.topic.startsWith(c.when)))) {
+			// 对象标签可能省略了受众。只使用原文里从项目名到活动末尾的连续片段。
+			const subject=scene.slice(0,-1);
+			const scoped={...c,summary:text,subject,topic:c.topic===c.subject?subject:c.topic,when:scene};
+			if(userProof(scoped,text)==='direct') return scoped;
+		}
+	}
 	// 主题只是检索标签。用户明确给出的规则在全文、对象和条件均可核验时直接采用原对象。
 	if(c.summary===text && c.subject && text.startsWith(c.subject) && (c.subject.endsWith('规则') || c.subject.includes('项目')) && !text.includes(c.topic)) {
 		const grounded={...c,topic:c.subject};

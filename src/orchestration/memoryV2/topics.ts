@@ -1,3 +1,4 @@
+import { currentWiki, memberVersions, retire, wikiReady } from './wikiStore';
 import {rowString} from './rows';
 import { randomUUID } from 'node:crypto';
 import type { SqliteDatabase as Db } from '../knowledge/sqlite';
@@ -17,9 +18,7 @@ export function topicLabel(r:MemoryV2Record) {
 	return Array.from(value).slice(0,32).join('') || r.kind;
 }
 
-export function currentMembers(db:Db,id:string) {
-	return db.prepare('SELECT record_id,version FROM members WHERE topic_id=? ORDER BY record_id').all(id);
-}
+export const currentMembers=memberVersions;
 
 export function topicFor(db:Db,id:string) {
 	const row=db.prepare('SELECT * FROM topics WHERE id=?').get(id);
@@ -33,24 +32,53 @@ function identify(db:Db,r:MemoryV2Record,now:number) {
 	const {type,key}=r.scope;
 	const old=db.prepare('SELECT * FROM topics WHERE scope_type=? AND scope_key=? AND object_key=?').get(type,key,object);
 	if (old) return String(old.merged_into ?? old.id);
-	if (r.topic) {
-		const same=db.prepare('SELECT id FROM topics WHERE scope_type=? AND scope_key=? AND title=? AND merged_into IS NULL').get(type,key,title);
-		if(same) return String(same.id);
-	}
+
 	const id='T'+randomUUID().replace(/-/gu,'').slice(0,16);
 	db.prepare('INSERT INTO topics(id,scope_type,scope_key,object_key,title,updated) VALUES(?,?,?,?,?,?)').run(id,type,key,object,title,now);
 	return id;
 }
 
+// 兼容按标签提交的整理请求。一个标签命中多个独立对象时只建立引用集合，保留各自的主归属。
+export function topicByLabel(db:Db,type:string,key:string,title:string,now:number) {
+	if(!title.trim()||!canTransferText(title)||Array.from(title).length>60) return;
+	const rows=db.prepare(`SELECT r.id,r.current_version,m.topic_id FROM records r JOIN members m ON r.id=m.record_id
+		JOIN topics t ON t.id=m.topic_id WHERE r.scope_type=? AND r.scope_key=? AND (r.topic=? OR r.subject=? OR t.title=?)`)
+		.all(type,key,title,title,title);
+	const exact=db.prepare('SELECT id FROM topics WHERE scope_type=? AND scope_key=? AND title=? AND merged_into IS NULL').all(type,key,title);
+	if(exact.length===1 && rows.every(r=>r.topic_id===exact[0]!.id)) return String(exact[0]!.id);
+	if(!rows.length) return;
+	const object='label:'+sha256(title);
+	const prior=db.prepare('SELECT id,merged_into FROM topics WHERE scope_type=? AND scope_key=? AND object_key=?').get(type,key,object);
+	if(prior?.merged_into) return;
+	const id=prior?String(prior.id):'T'+randomUUID().replace(/-/gu,'').slice(0,16);
+	if(!prior) {
+		db.prepare('INSERT INTO topics(id,scope_type,scope_key,object_key,title,updated) VALUES(?,?,?,?,?,?)').run(id,type,key,object,title,now);
+		db.prepare('INSERT INTO wiki_labels(topic,pinned) VALUES(?,1)').run(id);
+	}
+	const insert=db.prepare('INSERT OR IGNORE INTO wiki_refs VALUES(?,?,?,0)');
+	let added=0;
+	for(const r of rows) added+=Number(insert.run(id,String(r.id),Number(r.current_version)).changes);
+	if(added) {refreshDirectory(db,id,now,true);publish(db);}
+	return id;
+}
+
 export function refreshDirectory(db:Db,id:string,now:number,changed=false) {
 	const topic=topicFor(db,id);
+	if (changed) retire(db,id,now,'inputs');
 	const records=currentMembers(db,id).flatMap(row=>{
 		const record=loadRecord(db,String(row.record_id));
 		return record && record.version===row.version && isEffectiveRecord(record,now) && canTransferRecord(record)?[record]:[];
 	});
+	const label=wikiReady(db)?db.prepare('SELECT * FROM wiki_labels WHERE topic=?').get(id):undefined;
+	if(topic && topic.id===id && label?.is_index && db.prepare("SELECT 1 FROM wiki_links WHERE src=? AND kind='contains'").get(id)) {
+		if(topic.cold) { db.prepare('DELETE FROM resident.directory WHERE id=?').run(id);return; }
+		db.prepare('INSERT OR REPLACE INTO resident.directory(id,scope_type,scope_key,line,version,updated,provisional,tier) VALUES(?,?,?,?,?,?,0,3)')
+			.run(id,String(topic.scope_type),String(topic.scope_key),[topic.title,'主题索引',new Date(Number(topic.updated)).toISOString().slice(0,10),id].join('｜'),Number(topic.version),Number(topic.updated));
+		return;
+	}
 	if (!topic || !records.length || topic.id!==id) {
 		db.prepare('DELETE FROM resident.directory WHERE id=?').run(id);
-		if (!records.length && topic && !topic.merged_into && !currentMembers(db,id).length) {
+		if (!records.length && topic?.id===id && !topic.merged_into && !currentMembers(db,id).length) {
 			db.prepare('DELETE FROM topics WHERE id=?').run(id);
 			db.prepare('DELETE FROM topic_usage WHERE topic_id=?').run(id);
 		}
@@ -58,7 +86,7 @@ export function refreshDirectory(db:Db,id:string,now:number,changed=false) {
 	}
 	const first=records[0]!;
 	const aliases=[...new Set(records.flatMap(r=>[r.subject,r.topic,topicLabel(r)]).filter((s):s is string=>!!s && canTransferText(s)).map(clean))];
-	const title=topicLabel(first);
+	const title=label?.pinned ? String(topic.title):topicLabel(first);
 	if (changed) {
 		db.prepare('UPDATE topics SET version=version+1,aliases=?,title=?,updated=?,states=NULL,body=NULL WHERE id=?')
 			.run(JSON.stringify(aliases),title,now,id);
@@ -78,22 +106,47 @@ export function refreshDirectory(db:Db,id:string,now:number,changed=false) {
 		last_used=coalesce(excluded.last_used,directory.last_used)
 		WHERE line<>excluded.line OR version<>excluded.version OR provisional<>excluded.provisional
 		OR tier<>excluded.tier OR uses<>excluded.uses OR (excluded.last_used IS NOT NULL AND last_used IS NOT excluded.last_used)`).run(id,first.scope.type,first.scope.key,line,version,updated,
-		changed || !topic.body?1:0,tier,stats.recent==null?null:Number(stats.recent),uses);
+		changed || !currentWiki(db,id)?1:0,tier,stats.recent==null?null:Number(stats.recent),uses);
 }
 
 export function reconcileTopics(db:Db,ids:string[],now:number) {
 	const touched=new Set<string>();
 	for (const id of ids) {
+		if(wikiReady(db)) {
+			db.prepare('DELETE FROM wiki_actions WHERE scope IN (SELECT scope_key FROM topics JOIN wiki_members ON topics.id=topic_id WHERE record_id=?)').run(id);
+			db.prepare('DELETE FROM wiki_links WHERE proof=?').run(id);
+			db.prepare('DELETE FROM wiki_outline WHERE record=?').run(id);
+		}
 		const old=db.prepare('SELECT t.* FROM topics t JOIN members m ON m.topic_id=t.id WHERE record_id=?').get(id);
 		const r=loadRecord(db,id);
 		const active=r && r.verification==='ok' && r.status==='active' && r.kind!=='task';
-		const next=active?identify(db,r,now):undefined;
+		const assigned=wikiReady(db)?db.prepare('SELECT topic FROM wiki_assignment WHERE record=?').get(id):undefined;
+		const next=active?(assigned?String(assigned.topic):identify(db,r,now)):undefined;
+		if(active && wikiReady(db)) {
+			// 新的获准成员可唤醒同范围、同对象和同字段的待办。仅排队，提交仍经逐项核对。
+			if(canTransferRecord(r) && isEffectiveRecord(r,now)) for(const gap of db.prepare(`SELECT t.id,t.title,g.question FROM wiki_gaps g JOIN topics t
+				ON g.topic=t.id WHERE state='waiting' AND t.scope_key=? AND t.scope_type=? AND t.cold=0 AND t.merged_into IS NULL`)
+				.all(r.scope.key,r.scope.type)) {
+				if(gap.id===next || !r.summary.includes(String(gap.title)) || !r.summary.includes(String(gap.question).split('是否')[0]!)) continue;
+				db.prepare('INSERT INTO maintenance_changes(scope_type,scope_key,topic_id,record_id,at) VALUES(?,?,?,?,?)')
+					.run(r.scope.type,r.scope.key,String(gap.id),id,now);
+				db.prepare("INSERT OR IGNORE INTO wiki_review VALUES(?,'evidence','queued',NULL)").run(String(gap.id));
+			}
+			for(const name of new Set([r.topic,r.subject])) if(name) db.prepare(`INSERT OR IGNORE INTO wiki_refs
+				SELECT id,?,?,0 FROM topics WHERE scope_type=? AND scope_key=? AND object_key=? AND title=? AND merged_into IS NULL`)
+				.run(id,r.version,r.scope.type,r.scope.key,'label:'+sha256(name),name);
+		}
+		const extra=wikiReady(db)?db.prepare('SELECT topic FROM wiki_refs WHERE record=?').all(id).map(row=>String(row.topic)):[];
+		if (extra.length) {
+			if (active) db.prepare('UPDATE wiki_refs SET version=? WHERE record=?').run(r.version,id);
+			else db.prepare('DELETE FROM wiki_refs WHERE record=?').run(id);
+		}
 		db.prepare('DELETE FROM members WHERE record_id=?').run(id);
 		if (next && r) {
 			db.prepare('INSERT INTO members VALUES(?,?,?)').run(id,next,r.version);
 			db.prepare('UPDATE topics SET cold=0 WHERE id=?').run(next);
 		}
-		for(const tid of new Set([old?.id,next])) {
+		for(const tid of new Set([old?.id,next,...extra])) {
 			if(typeof tid!=='string'||!tid) continue;
 			const topic=topicFor(db,String(tid));
 			if(!topic) continue;
@@ -110,6 +163,8 @@ export function reconcileTopics(db:Db,ids:string[],now:number) {
 		}
 	}
 	for(const id of touched) refreshDirectory(db,id,now,true);
+	if(wikiReady(db)) for(const row of db.prepare("SELECT topic FROM wiki_labels WHERE is_index=1 AND NOT EXISTS(SELECT 1 FROM wiki_links WHERE src=topic AND kind='contains')").all())
+		refreshDirectory(db,String(row.topic),now);
 }
 
 export function repairTopics(db:Db,now:number) {
@@ -124,33 +179,13 @@ export function repairTopics(db:Db,now:number) {
 	if(db.prepare('SELECT total_changes() AS n').get()?.n!==start) publish(db);
 }
 
-export function topicDetail(records:readonly MemoryV2Record[],topic?:Record<string,unknown>,partial=false) {
-	// 仅投影所有依据都在当前获准版本集内的结论。正文保留成员入口，不把归纳当作引文。
-	const visible=new Set(records.map(r=>r.id));
-	const page=typeof topic?.body==='string'?JSON.parse(topic.body) as {summary?:{text:string;ids:string[]}[]}:undefined;
-	const findings=(page?.summary??[]).filter(item=>item.ids.length && item.ids.every(id=>visible.has(id)) &&
-		canTransferText(item.text)).map(item=>item.text+'（'+item.ids.join('、')+'）');
-	const summary=findings.length?'主题概要\n'+findings.join('\n')+'\n':'';
-	const lines=records.map(r=>[r.id,r.conditions,r.summary,r.body!==r.summary?r.body:''].filter(Boolean).join('｜'));
-	const heading=records.length && typeof topic?.id==='string' && /^T[a-f0-9]+$/u.test(topic.id)
-		? '已核实主题编号 '+topic.id+' 的详情。\n':'';
-	const note=heading+(partial?'另有未展示成员。\n':'');
-	const all=note+summary+lines.join('\n');
-	if (Array.from(all).length<=1200) return {detail:all,truncated:partial};
-	const ids=note+'请按成员编号查询完整内容。\n'+records.map(r=>r.id).join(' ');
-	let brief='';
-	for(const item of findings.length?findings:records.map(r=>r.summary)) {
-		if(Array.from(brief+item+'\n'+ids).length>1200) break;
-		brief+=item+'\n';
-	}
-	return {detail:brief+ids,truncated:true};
-}
 
 export function recordUse(db:Db,recordId:string,taskId:string,now:number) {
 	db.prepare(`UPDATE resident.rules SET triggered=? WHERE deleted=0 AND (record_id=? OR (channel='observed' AND EXISTS (
 		SELECT 1 FROM habit_proofs p JOIN json_each(rules.evidence) e ON p.source_id=e.value WHERE p.record_id=?
 	)))`).run(now,recordId,recordId);
-	const member=db.prepare('SELECT topic_id FROM members WHERE record_id=?').get(recordId);
+	const member=/^T[a-f0-9]{16}$/u.test(recordId)?db.prepare('SELECT id AS topic_id FROM topics WHERE id=? AND merged_into IS NULL').get(recordId)
+		:db.prepare('SELECT topic_id FROM members WHERE record_id=?').get(recordId);
 	if (!member || !taskId) return;
 	const id=String(member.topic_id);
 	const added=db.prepare('INSERT OR IGNORE INTO topic_usage VALUES(?,?,?)').run(id,sha256(taskId),now).changes;
@@ -165,13 +200,21 @@ export function topicSignals(db:Db,visible:readonly MemoryV2Record[],query:strin
 	const ids=new Set(visible.map(r=>r.id));
 	const normalized=topicKey(query);
 	if(!normalized) return result;
-	for(const row of db.prepare('SELECT id,title,aliases,states FROM topics WHERE merged_into IS NULL').all()) {
+	for(const row of db.prepare('SELECT id,title,aliases FROM topics WHERE cold=0 AND merged_into IS NULL').all()) {
 		const aliases=(JSON.parse(rowString(row,'aliases')||'[]') as string[]).concat(String(row.title),String(row.id));
 		const hit=aliases.some(alias=>topicKey(alias).length>=2 && normalized.includes(topicKey(alias)));
-		if(!hit) continue;
 		const members=currentMembers(db,String(row.id));
-		if(!members.every(m=>ids.has(String(m.record_id)))) continue;
-		for(const member of members) result.set(String(member.record_id),row.states?4:3);
+		if(!members.length || !members.every(m=>ids.has(String(m.record_id)))) continue;
+		const revision=currentWiki(db,String(row.id));
+		if(!hit) {
+			if(normalized.length<2 || !revision) continue;
+			for(const c of [...revision.page.summary,...revision.page.timeline]) {
+				if(topicKey(c.text).includes(normalized)) for(const id of c.ids) result.set(id,Math.max(result.get(id)??0,2));
+			}
+			continue;
+		}
+		const weight=revision ? 4 : 3;
+		for(const member of members) result.set(String(member.record_id),Math.max(result.get(String(member.record_id))??0,weight));
 	}
 	return result;
 }

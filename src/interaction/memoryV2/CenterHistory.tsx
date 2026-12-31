@@ -197,7 +197,7 @@ export function CenterHistory({data}:{data:CenterData}) {
 		</nav>
 		<div className="mvc-history-content" key={page}>
 			{page==='review' && <ReviewQueue data={data}/>}
-			{page==='topics' && <CenterTopics data={data}/>}
+			{page==='topics' && <CenterTopics data={data} history={()=>setPage('extract')}/>}
 			{page==='suggestions' && <CenterSuggestions data={data}/>}
 			{page==='history-search' && data.host && data.workspace && historyPath && <section className="mvc-stack">
 				<h2>{t('Chat originals','聊天原话','聊天原文')}</h2>

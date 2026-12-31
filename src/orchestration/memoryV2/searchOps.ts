@@ -1,5 +1,6 @@
+import { createWikiReader, type WikiProof } from './wikiReader';
 import { topicSignals } from './topics';
-import { currentMembers, topicFor, topicDetail } from './topics';
+
 import { estimateTextTokens } from './budget';
 import { findHistory, historyResults } from './history';
 import { canTransferRecord, canTransferText } from './materialPolicy';
@@ -57,6 +58,8 @@ export interface SearchDeepBridge {
 }
 
 export interface SearchEngine {
+	releaseWiki(task:string):void;
+	replayWiki(ctx:MemoryV2Context,proof:WikiProof,options:SearchResolveOptions):Promise<MemoryV2SearchResult>;
 	resolveInfo(ctx: MemoryV2Context | undefined, options: SearchResolveOptions): Promise<SearchContextInfo | { status: 'denied' | 'unavailable'; reason: string }>;
 	visibleRecords(info: SearchContextInfo, ctx: MemoryV2Context, queryText: string,
 		filters?: { scope?: MemoryV2ScopeType; after?: string; before?: string; id?: string }): Promise<MemoryV2Record[]>;
@@ -368,7 +371,8 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			.map(item => item.record);
 	}
 
-	async function search(ctx: MemoryV2Context | undefined, input: MemoryV2SearchInput, options: SearchResolveOptions = {}): Promise<MemoryV2SearchResult> {
+	const wiki=createWikiReader();
+	async function search(ctx: MemoryV2Context | undefined, input: MemoryV2SearchInput, options: SearchResolveOptions = {}, proof?:WikiProof): Promise<MemoryV2SearchResult> {
 		const shapeError = validateSearchInputShape(input);
 		if (shapeError) return searchResult('invalid');
 		const mode = input.mode ?? 'fast';
@@ -382,6 +386,9 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 		if ('status' in resolved) return searchResult(resolved.status);
 		const info = resolved;
 		const liveCtx = ctx!;
+		const resolvedPage=wiki.resolve(info,liveCtx,input,proof);
+		if(!resolvedPage) return searchResult('stale');
+		input=resolvedPage.input;
 		const limit = input.limit ?? 5;
 		if (input.after && input.after > (input.before ?? '9999-12-31')) return searchResult('invalid');
 		const scopeCheck = filterByRequestedScope([], input.scope, info.scopes);
@@ -423,14 +430,8 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			return searchResult('ok', { items: limited.map(record => cardOf(info.db, record)) });
 		}
 		if (mode === 'detail' && /^T[a-f0-9]+$/u.test(input.id!)) {
-			const topic=topicFor(info.db,input.id!);
-			if (!topic) return searchResult('unavailable');
-			const versions=new Map(currentMembers(info.db,String(topic.id)).map(row=>[row.record_id,row.version]));
-			const members=records.filter(record=>versions.get(record.id)===record.version && canTransferRecord(record) && matchesQuery(record));
-			if (!members.length) return searchResult('unavailable');
-			const page=members.slice(0,20);
-			const {detail,truncated}=topicDetail(page,topic,page.length<members.length);
-			return searchResult('ok',{items:page.map(record=>cardOf(info.db,record)),detail,truncated:truncated||page.length<members.length});
+			return wiki.render(info,liveCtx,input,records,matchesQuery,r=>cardOf(info.db,r),options.instruction??'',
+				proof?.budget??options.resultBudgetTokens??8000,resolvedPage.position,proof);
 		}
 		if (mode === 'detail') {
 			const record = await byId(input.id!);
@@ -552,6 +553,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 		return collectEligible(info, ctx, queryText, filters);
 	}
 	return {
+		releaseWiki:wiki.release, replayWiki:(ctx,proof,options)=>search(ctx,{id:proof.id,mode:'detail'},options,proof),
 		resolveInfo, visibleRecords, cardFor: cardOf, sourceFingerprints: sourceFingerprintsFor,
 		deepEvidence: (r, i, c, records, options) => evidencePackage(r, i, c, records, options ?? {}),
 		detailFor: detailOf, search, validateItems, excerptFor, recordForAlias,

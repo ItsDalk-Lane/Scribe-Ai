@@ -1,5 +1,5 @@
 {
-  "version": "2.5.0",
+  "version": "2.8.0",
   "dialect": "https://json-schema.org/draft/2020-12/schema",
   "$defs": {
     "card": {
@@ -1697,6 +1697,80 @@
             "minItems": 0,
             "maxItems": 20,
             "uniqueItems": true
+          },
+          "verify": {
+            "$ref": "#/$defs/claim"
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$"
+              },
+              "minItems": 1,
+              "maxItems": 6,
+              "uniqueItems": true
+            },
+            "minItems": 0,
+            "maxItems": 4,
+            "uniqueItems": true
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "pattern": "\\S"
+            },
+            "minItems": 0,
+            "maxItems": 3,
+            "uniqueItems": true
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "general",
+              "rule",
+              "architecture",
+              "decision",
+              "debug",
+              "progress",
+              "document"
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^T[a-f0-9]{16}$"
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "pattern": "\\S"
+                },
+                "version": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "version"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 0,
+            "maxItems": 12,
+            "uniqueItems": true
           }
         },
         "required": [
@@ -1774,6 +1848,16 @@
             },
             "minItems": 0,
             "maxItems": 3,
+            "uniqueItems": true
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^T[a-f0-9]{16}$"
+            },
+            "minItems": 0,
+            "maxItems": 6,
             "uniqueItems": true
           }
         },

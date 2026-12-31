@@ -2,7 +2,7 @@ import { escapeSerializedJson } from './budget';
 import type { MemoryV2SearchInput, MemoryV2SearchResult, MemoryV2ToolCard, MemoryV2WriteInput, MemoryV2WriteResult } from './toolTypes';
 
 /** 查询卡片从 2.2.0 开始显式区分记忆与两种发言人。 */
-export const MEMORY_V2_TOOL_PROMPT_VERSION = '2.2.2';
+export const MEMORY_V2_TOOL_PROMPT_VERSION = '2.3.0';
 
 export const isHistoryAlias = (id: string) => /^H_[a-f0-9]{32}$/u.test(id);
 
@@ -11,7 +11,7 @@ export const SEARCH_TOOL_DESCRIPTION = [
 	'只读查询，遵守本轮权限和用户限制。按 origin 区分来源。',
 	'核实前后变化或综合多项证据，获准时直接用 {"mode":"deep","query":"对象及待核实的完整问题"}。需审批，可能产生费用，pending 不重复发起。',
 	'只找一句原话、发言人或出处用 {"mode":"history","query":"独特关键词"}。只查本工作区其他会话，可按日期筛选。最早指可见命中。H_ 是临时引文编号。',
-	'仅查记忆传 query。timeline 和 relation 只查记忆，需 query 或 id。detail 传记录或目录中的主题 id，source 还需记录 ref。调用历史会隐藏查询参数。详情回执为 ok 且已回答问题时直接作答，不要因历史里看不到 id 而重复查询。scope 只能缩小。空结果不证明从未发生。',
+	'仅查记忆传 query。timeline 和 relation 只查记忆，需 query 或 id。detail 传记录或主题 id，按回执中的主题编号跳转。还有未读内容时在同一任务用 detail 和返回的 W_ 编号续读，保留原筛选。待核实问题不能当成事实。source 还需记录 ref。调用历史会隐藏查询参数。详情回执为 ok 且已回答问题时直接作答，不要因历史里看不到 id 而重复查询。scope 只能缩小。空结果不证明从未发生。',
 ].join('\n');
 
 /** 与规范 2.5 的固定工具描述逐字一致。 */

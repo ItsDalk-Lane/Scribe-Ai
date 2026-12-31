@@ -1,0 +1,77 @@
+{
+  "host": [
+    {
+      "mode": "fresh",
+      "apiVersion": "1.16.2",
+      "plugin": "1.2.5",
+      "before": null,
+      "schema": 8,
+      "topics": 2,
+      "links": 1,
+      "members": 2,
+      "read": "ok",
+      "items": 2,
+      "hasPeer": true,
+      "done": true
+    },
+    {
+      "mode": "restart",
+      "apiVersion": "1.16.2",
+      "plugin": "1.2.5",
+      "before": 8,
+      "schema": 8,
+      "topics": 3,
+      "links": 1,
+      "members": 2,
+      "read": "ok",
+      "items": 2,
+      "hasPeer": true,
+      "modelRead": true,
+      "tokens": 47,
+      "off": "denied",
+      "done": true
+    },
+    {
+      "mode": "prior",
+      "apiVersion": "1.16.2",
+      "plugin": "1.2.5",
+      "before": null,
+      "schema": 7,
+      "original": 1,
+      "done": true
+    },
+    {
+      "mode": "upgrade",
+      "apiVersion": "1.16.2",
+      "plugin": "1.2.5",
+      "before": 7,
+      "schema": 8,
+      "topics": 3,
+      "links": 1,
+      "members": 2,
+      "read": "ok",
+      "items": 2,
+      "hasPeer": true,
+      "done": true
+    },
+    {
+      "mode": "downgrade",
+      "apiVersion": "1.16.2",
+      "plugin": "1.2.5",
+      "before": null,
+      "available": false,
+      "reason": "corrupt",
+      "done": true
+    },
+    {
+      "mode": "restored",
+      "apiVersion": "1.16.2",
+      "plugin": "1.2.5",
+      "before": 7,
+      "available": true,
+      "original": 1,
+      "done": true
+    }
+  ],
+  "oldPluginLeftBothFilesUnchanged": true
+}

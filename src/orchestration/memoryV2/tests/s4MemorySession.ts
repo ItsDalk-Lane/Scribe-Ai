@@ -20,6 +20,7 @@ import { createModelCoordinator } from '../../../runtime/modelCoordinator';
 import { createRunState } from '../../../runtime/runState';
 import { createToolCoordinator } from '../../../runtime/toolCoordinator';
 import { makeService } from './fixtures';
+import type { MemoryV2ServiceOptions } from '../service';
 
 const ADDRESS = 'https://main.fixture.invalid/v1/chat';
 const receiver = {
@@ -28,13 +29,14 @@ const receiver = {
 };
 
 // 仅替代模型响应与深度接收端。提交、工具声明、权限、审批、执行、回执投影和持久化使用产品入口。
-export async function session(t: TestContext, options: { echoRule?: boolean } = {}) {
+export async function session(t: TestContext, options: { echoRule?: boolean } & Pick<MemoryV2ServiceOptions, 'now' | 'background'> = {}) {
 	const { app, cwd } = await fixture(t);
 	const root = await realpath(cwd);
 	const store = createConversationStore(join(root, 'transcripts-s4-fix5'));
 	const deep: string[] = [];
 	const approvals: ToolApproval[] = [];
-	const memory = makeService(t, root, { ownerContext: '', deviceBinding: '', conversations: store, deep: {
+	const memory = makeService(t, root, { ownerContext: '', deviceBinding: '', conversations: store,
+		now: options.now, background: options.background, deep: {
 		resolveReceiver: () => receiver,
 		send: async request => {
 			const url = receiver.baseUrl + '/messages';
@@ -56,12 +58,20 @@ export async function session(t: TestContext, options: { echoRule?: boolean } = 
 	settings.memoryV2 = { runtime: 'v2' }; settings.memory = { enabled: false };
 	const requests: ModelRequest[] = [];
 	let call: ToolCall | undefined;
+	let follow: ((result:MemoryV2SearchResult)=>string|undefined|Promise<string|undefined>)|undefined;
 	const stream = (request: ModelRequest): ModelStream => {
 		const response = Promise.resolve().then(async (): Promise<ModelResponse> => {
 			await request.beforeSend?.(ADDRESS);
 			await request.onTransmission?.(ADDRESS);
 			await request.onDispatch?.(ADDRESS, 0);
 			requests.push(request);
+			if (!call && follow) {
+				const tool=request.messages.at(-1);
+				if(tool?.role==='tool') {
+					const next=await follow(JSON.parse(tool.content) as MemoryV2SearchResult);
+					if(next) call={id:'next-'+requests.length,name:'SearchMemory',input:{mode:'detail',id:next}};
+				}
+			}
 			if (!call) return emptyModelResponse('完成。');
 			const current = call;
 			call = undefined;
@@ -94,5 +104,6 @@ export async function session(t: TestContext, options: { echoRule?: boolean } = 
 		assert.ok(receipt, '接收端应收到同一调用编号的工具回执');
 		return JSON.parse(receipt.content) as MemoryV2SearchResult | MemoryV2WriteResult;
 	}
-	return { memory, admin, sessions, invoke, deep, approvals, requests };
+	return { memory, admin, sessions, invoke, deep, approvals, requests,
+		onSearch: (callback:NonNullable<typeof follow>)=>{follow=callback;} };
 }

@@ -176,7 +176,9 @@ function validResult(stage, input, out, env) {
         return true;
       });
     case 'WIKI':
-      return contains(out.links, cardIds) &&
+      return contains(out.links, cardIds) && (out.topics ?? []).every(id => input.candidates?.some(c => c.id === id)) &&
+        (input.verify?.ids ?? []).every(id => cardIds.includes(id)) &&
+        (input.previous ?? []).every(ids => contains(ids, cardIds)) &&
         out.summary.every(row => contains(row.ids, cardIds)) &&
         out.timeline.every((row, i) => (!i || out.timeline[i - 1].at <= row.at) &&
           row.ids.every(id => input.items.some(c => c.id === id && c.at === row.at)));
