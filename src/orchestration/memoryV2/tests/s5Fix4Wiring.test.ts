@@ -28,7 +28,7 @@ async function host(t: TestContext, cap = 12000) {
 	settings.customProviders[id] = { label: 'Fixture', baseUrl, protocol: 'openai-completions' };
 	settings.communication.credentialIds[id] = 'fixture-auth';
 	f.app.secretStorage.setSecret('fixture-auth','fictional');
-	settings.memoryV2 = { runtime: 'v2', background: { extractModel: background, consolidateModel: background, maxInputBytes: cap } };
+	settings.memoryV2 = { runtime: 'v2', background: { model: background } };
 	settings.memory = { enabled: true };
 	const store = createConversationStore(join(f.cwd,'conversations'));
 	let preferences = restorePreferences(undefined);
@@ -57,7 +57,7 @@ async function host(t: TestContext, cap = 12000) {
 			{ status: 200, headers: { 'content-type':'text/event-stream' } });
 	};
 	const v = s.memoryV2!;
-	await v.updateLibrarySettings(ctx, { masterEnabled: true, extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await v.updateLibrarySettings(ctx, { masterEnabled: true,     });
 	const workspace = { mode: 'vault' as const, path: f.cwd };
 	async function submit(conversationId: string,instruction: string,dialog = false) {
 		const run = await s.orchestration.sessions.submit({ conversationId,instruction,refs: [],workspace,...(dialog ? { conversationKind: 'dialog' as const } : {}) },{},undefined,{ executionMode: 'full-access' }).result;
@@ -94,6 +94,11 @@ for (const mode of ['continuous','staggered','default-staggered']) void test('S5
 	}
 	await submit('wire-two','以后外发周报只列风险。');
 	// 单卡整理和自动主题都可无请求成功。记录这个信号，但要等第二次提取及实际整理也完成。
+	{
+		assert.ok(await waitFor(async()=>(await v.backgroundListJobs(ctx)).filter(j=>j.kind==='extract'&&j.status==='success').length===2,15000));
+		await v.backgroundEnqueueConsolidation({...ctx,workspace},{scopeType:'workspace'});
+		await v.backgroundDrain();
+	}
 	const started = Date.now();
 	let firstSignal = false;
 	let lastState = '';
@@ -132,8 +137,8 @@ for (const mode of ['continuous','staggered','default-staggered']) void test('S5
 		assert.equal(active.length,2);
 		assert.ok(billed.every(l=>l.prompt===120 && l.output===5));
 		for (const w of actual) {
-			assert.ok(w.bytes<=12000);
-			assert.deepEqual([w.messages.map(m=>m.role),w.temperature,w.tools?.length??0,w.max_completion_tokens??w.max_tokens],[['system','user'],0,0,1500]);
+			assert.equal(w.model,background.model);
+			assert.deepEqual([w.messages.map(m=>m.role),w.tools?.length??0],[['system','user'],0]);
 		}
 		assert.deepEqual([actual.length,new Set(bodies).size,billed.length,counts.day,counts.month,ledger.filter(l=>l.kind==='main').length],[5,5,5,5,5,2]);
 		assert.deepEqual(stages,['dream','extract','extract','reconcile','wiki']);

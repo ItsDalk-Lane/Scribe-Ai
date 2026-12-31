@@ -1,3 +1,4 @@
+import { LibraryPanel } from './LibraryPanel';
 import { Tabs, TabList, Tab, TabPanel } from '../../ui/Tabs';
 import { centerStyles } from './centerStyles';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -39,6 +40,8 @@ interface ContentProps {
 
 function tabs():{id:CenterTab;label:string;icon:string}[] {
 	return [
+		{id:'rules',label:t('Personal rules','个人铁律','個人鐵律'),icon:'list-checks'},
+		{id:'directory',label:t('Topics and archives','主题与档案','主題與檔案'),icon:'library'},
 		{id:'list',label:t('Memories','记忆列表','記憶清單'),icon:'book-open'},
 		{id:'sent',label:t('Sent this turn','本轮发送','本輪傳送'),icon:'send'},
 		{id:'history',label:t('Organize & history','整理与历史','整理與歷程'),icon:'history'},
@@ -200,7 +203,7 @@ function CenterShell({service,context,close,host,options}:ContentProps) {
 				</div>
 				<div className="mvc-actions">
 					{data && !data.readOnly && <>
-						<Action icon="plus" disabled={!enabled || blocked} onClick={()=>data.edit({pin:true})}>{tr('memory-v2-new-pin')}</Action>
+						<Action icon="plus" disabled={!enabled || blocked} onClick={()=>choosePage('rules')}>{t('Personal rules','个人铁律','個人鐵律')}</Action>
 						<Button variant="primary" disabled={!enabled || blocked} onClick={()=>data.edit({})}>
 							<Icon name="plus"/>{tr('memory-v2-new')}</Button>
 					</>}
@@ -231,6 +234,7 @@ function CenterShell({service,context,close,host,options}:ContentProps) {
 			data && panelProps ? <TabPanel className="mvc-panel" key={tab} value={tab} data-page={tab}>
 				{tab==='list' && <CenterList key={listKey} data={data} selectedId={selectedId} select={setSelectedId} editor={editor}
 					closeEditor={()=>{setEditor(undefined);setError('');}}/>}
+				{(tab==='rules'||tab==='directory') && <LibraryPanel rules={tab==='rules'} data={data}/>}
 				{tab==='history' && <CenterHistory data={data}/>}
 				{tab==='sent' && <MemoryV2DeliveryPanel {...panelProps} onShowRecord={showRecord}/>}
 				{tab==='settings' && <MemoryV2SettingsPane {...panelProps}/>}

@@ -74,8 +74,10 @@ void test('S5-FIX3-W 在工具预览确认后按个人共享归属安排自动�
 	}
 	assert.equal((await h.service.listRecords(h.ctx, { scopeType:'personal' })).length, 2);
 	await h.service.backgroundDrain();
-	const requests = h.calls.filter(r => r.system === DREAM_SYSTEM_PROMPT);
-	assert.equal(requests.length, 1);
-	const payload = payloadOf(requests[0]!) as { items: { scope: string }[] };
-	assert.deepEqual(payload.items.map(r => r.scope), ['personal', 'personal']);
+	await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'personal'});
+	await h.service.backgroundDrain();
+	assert.ok(!h.calls.some(r=>r.system===DREAM_SYSTEM_PROMPT));
+	const requests = h.calls;
+	assert.equal(requests.length, 2);
+	assert.deepEqual(requests.flatMap(r=>(payloadOf(r) as {items:{scope:string}[]}).items.map(i=>i.scope)),['personal','personal']);
 });

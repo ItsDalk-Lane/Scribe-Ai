@@ -1,3 +1,4 @@
+import { residentPath } from '../orchestration/memoryV2/resident';
 import { memoryV2ReceiptMarker } from '../orchestration/memoryV2/receiptMarker';
 import { askUserQuestionName } from '../tools/askUserQuestion';
 import { flushToolWindow, restoreToolWindowHost, type ToolWindowHost } from '../tools/toolWindow';
@@ -736,7 +737,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						if ((call.name === 'Read' || call.name === 'ReadFiles') && !result.isError && ctx.promptContext && ctx.directoryRules?.trusted()) {
 							const input = call.input as { file_path?: unknown; paths?: unknown } | null;
 							const paths = call.name === 'ReadFiles' && Array.isArray(input?.paths) ? input.paths as unknown[] : [input?.file_path];
-							for (const path of paths) if (typeof path === 'string' && !/^https?:/iu.test(path)) {
+							for (const path of paths) if (typeof path === 'string' && path !== residentPath && !/^https?:/iu.test(path)) {
 								const location = await resolveToolPath(ctx, path, 'read').catch(() => undefined);
 								if (location?.vaultPath) ctx.promptContext.directories.add(location.vaultPath);
 							}

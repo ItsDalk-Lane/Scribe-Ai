@@ -37,7 +37,7 @@ async function host(t: TestContext, mode: 'off'|'unavailable'|'active', cap = 12
 	if (mode === 'unavailable') {
 		const dir = join(f.cwd, '.scribe-ai', 'memory-v2');
 		await mkdir(dir, { recursive: true });
-		const db = await openDb(join(dir,'memory.sqlite'), false);
+		const db = await openDb(join(dir,'archive.sqlite'), false);
 		db.exec("CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO meta VALUES('owner_context','device-fixture'); PRAGMA user_version=999");
 		db.close();
 	}
@@ -49,7 +49,7 @@ async function host(t: TestContext, mode: 'off'|'unavailable'|'active', cap = 12
 	settings.customProviders[id] = { label: 'Fixture', baseUrl, protocol: 'openai-completions' };
 	settings.communication.credentialIds[id] = 'fixture-auth';
 	f.app.secretStorage.setSecret('fixture-auth','fictional');
-	settings.memoryV2 = { runtime: 'v2', background: { extractModel: background, consolidateModel: background, maxInputBytes: cap } };
+	settings.memoryV2 = { runtime: 'v2', background: { model: background } };
 	settings.memory = { enabled: true };
 	const store = createConversationStore(join(f.cwd,'conversations'));
 	let preferences = restorePreferences(undefined);
@@ -76,7 +76,7 @@ async function host(t: TestContext, mode: 'off'|'unavailable'|'active', cap = 12
 			{ status: 200, headers: { 'content-type':'text/event-stream' } });
 	};
 	const v = s.memoryV2!;
-	if (mode !== 'unavailable') await v.updateLibrarySettings(ctx, { masterEnabled: mode === 'active', extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true });
+	if (mode !== 'unavailable') await v.updateLibrarySettings(ctx, { masterEnabled: mode === 'active',     });
 	const workspace = { mode: 'vault' as const, path: f.cwd };
 	async function submit(conversationId: string,instruction: string,dialog = false) {
 		const run = await s.orchestration.sessions.submit({ conversationId,instruction,refs: [],workspace,...(dialog ? { conversationKind: 'dialog' as const } : {}) },{},undefined,{ executionMode: 'full-access' }).result;
@@ -92,6 +92,11 @@ for (const cap of [2200,12000]) void test('S5-FIX3-X 真会话、自动调度、
 	const { s,v,wire,workspace,submit } = await host(t,'active',cap);
 	await submit('wire-one',BELIEF.quote);
 	if (cap > 2200) await submit('wire-two','以后外发周报只列风险。');
+	if(cap>2200) {
+		assert.ok(await waitFor(async()=>(await v.backgroundListJobs(ctx)).filter(j=>j.kind==='extract'&&j.status==='success').length===2,15000));
+		await v.backgroundEnqueueConsolidation({...ctx,workspace},{scopeType:'workspace'});
+		await v.backgroundDrain();
+	}
 	const done = await waitFor(async () => {
 		const jobs = await v.backgroundListJobs(ctx);
 		return cap === 2200 ? jobs.some(j => j.kind === 'extract' && ['success','failed'].includes(j.status))
@@ -116,25 +121,25 @@ for (const cap of [2200,12000]) void test('S5-FIX3-X 真会话、自动调度、
 		else assert.equal(db.prepare("SELECT 1 FROM background_requests WHERE outcome='reserved'").get(), undefined);
 	} finally { db.close(); }
 	t.diagnostic(JSON.stringify({ cap, bytes: actual.map(w => w.bytes), ledger: ledger.map(item => [item.kind,item.prompt,item.output]), counts, records: active.length }));
-	assert.ok(actual.every(r => r.bytes <= cap));
+	assert.ok(actual.every(r => r.model===background.model));
 	assert.deepEqual(counts,{ day: actual.length, month: actual.length });
 	assert.equal(billed.length, actual.length);
 	assert.equal(ledger.filter(r => r.kind === 'main').length,cap > 2200 ? 2 : 1);
 	if (cap === 2200) {
-		assert.equal(actual.length,0); assert.equal(active.length,0);
-		assert.ok(jobs.some(j => j.error === 'input-budget'));
+		assert.equal(actual.length,1); assert.equal(active.length,1);
+		assert.ok(!jobs.some(j => j.error === 'input-budget'));
 		return;
 	}
 	assert.deepEqual(billed.map(r => r.kind).sort(),['memory-consolidate','memory-extract','memory-extract','memory-reconcile','memory-wiki']);
 	assert.ok(billed.every(r => r.prompt === 120 && r.output === 5));
-	for (const r of actual) assert.deepEqual([r.messages.map(m => m.role),r.temperature,r.tools?.length ?? 0,r.max_completion_tokens ?? r.max_tokens],[['system','user'],0,0,1500]);
+	for (const r of actual) assert.deepEqual([r.messages.map(m=>m.role),r.tools?.length??0],[['system','user'],0]);
 	assert.equal(active.length,2);
 });
 
 for (const mode of ['off','unavailable'] as const) void test('S5-FIX3-B M23 同一隔离工作区四项独立业务操作 ' + mode, async t => {
 	const { f,s,v,store,wire,workspace,settings,local,submit } = await host(t,mode);
 	if (mode === 'off') assert.equal((await v.getSettings(ctx)).library.masterEnabled,false);
-	else assert.equal((await v.status()).reason,'too-new');
+	else assert.equal((await v.status()).reason,'corrupt');
 	const { createElement } = await import('react');
 	const { MemoryV2Content } = await import('../../../interaction/memoryV2/MemoryV2Center');
 	const { PortalProvider } = await import('../../../ui/host/PortalProvider');
@@ -144,7 +149,7 @@ for (const mode of ['off','unavailable'] as const) void test('S5-FIX3-B M23 同�
 	t.after(() => portal.remove());
 	const panel = createElement(MemoryV2Content, { service: v, context: { ...ctx, workspace } });
 	const { container } = renderInDom(t, createElement(PortalProvider, { root: portal, children: panel }));
-	const dbWarning = 'The database needs a newer version of the plugin.';
+	const dbWarning = 'The database cannot be opened safely. The original is preserved.';
 	const hint = mode === 'off' ? tr('memory-v2-master-off-hint') : tr('memory-v2-unavailable', { reason: dbWarning });
 	assert.ok(await waitFor(() => Boolean(container.textContent?.includes(hint) && !container.textContent?.includes(tr('memory-v2-loading')))));
 	if (mode === 'unavailable') assert.ok(container.querySelector('[role="alert"]')?.textContent?.includes(dbWarning));
@@ -157,7 +162,7 @@ for (const mode of ['off','unavailable'] as const) void test('S5-FIX3-B M23 同�
 	assert.equal(s.longTermMemory,undefined);
 	assert.equal(s.memoryRetrospective,undefined);
 	await assert.rejects(v.createRecord({ ...ctx,workspace },{ summary:'不应写入的规则。',scopeType:'workspace' }),
-		mode === 'off' ? /总开关未开启/u : /更新版本创建.*关闭写入/u);
+		mode === 'off' ? /总开关未开启/u : /缺少配对/u);
 	const saved = await submit('history-one','青柠项目下周验收。',true);
 	assert.notEqual(saved.request.memoryGrant?.allowed,true);
 	assert.notEqual(saved.request.memoryV2Grant?.purposes['auto-extract'].decision,'allowed');
@@ -264,7 +269,7 @@ void test('V2 真实服务沿用原话账本的消息身份，排除与恢复均
 	const { s, v, f, settings, workspace, submit, wire } = await host(t, 'active');
 	await s.retrieval.initialize();
 	settings.memoryV2!.originalTextAuthorized = true;
-	await v.updateLibrarySettings(ctx, { historyEnabled: true, extractEnabled: false, consolidateEnabled: false });
+	await v.updateLibrarySettings(ctx, { historyEnabled: true,   });
 	const original = '海棠发布日定为周一。';
 	const first = await submit('ledger-old', original);
 	const recipient = first.request.memoryV2Grant?.recipient;

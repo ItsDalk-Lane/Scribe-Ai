@@ -217,18 +217,10 @@ void test('常驻顺序独立于正文版本：调序、取消常驻、停用、
 	assert.equal(closedPreview.budget.recall.items.some(item => String(item.id).startsWith('draft')), false, '关闭常驻块不能借快速召回绕过');
 
 	// 预算极小：长条不截断，跳过后续继续装入短条；否定词与条件不截断。
-	await service.updateLibrarySettings(ctx, { residentEnabled: true, residentBudgetTokens: 200 });
+	await service.updateLibrarySettings(ctx, { residentEnabled: true, residentBytes: 384 });
 	const longText = '这是一条包含否定词“不要外发原文”的长规则，'.repeat(8);
-	const longPreview = await service.previewForm(ctx, { summary: longText, conditions: '仅当用户要求外发时', scopeType: 'personal', pinned: true });
-	const overflow = longPreview.budget.resident.overflow.find(item => item.reason === '常驻超额');
-	assert.ok(overflow, '超限条目应有明确原因');
-	const shortAndLong = await service.previewForm(ctx, {
-		summary: longText, conditions: '仅当用户要求外发时', scopeType: 'personal', pinned: true,
-	});
-	assert.ok(shortAndLong.budget.resident.overflow.length >= 1);
-	const shortPreview = await service.previewForm(ctx, { summary: '短规则', scopeType: 'personal', pinned: true });
-	assert.equal(shortPreview.budget.resident.overflow.length, 0);
-	assert.equal(shortPreview.budget.resident.usedTokens <= 200, true);
+	const saved = await service.createRecord(ctx, {summary:longText, scopeType:'personal', confirmations:{scopeExpansion:true}});
+	assert.equal((await service.getRecord(ctx,saved.record.id))?.summary,longText,'开场字节上限不限制存储');
 	// 有效期区间 [开始, 结束)
 	const timed = await service.createRecord(ctx, {
 		summary: '限时规则', scopeType: 'personal', validity: { from: 100, until: 200 }, confirmations: { scopeExpansion: true },
@@ -252,39 +244,39 @@ void test('设置默认值、范围校验、工作区覆盖与恢复继承', asy
 	const beta = await service.resolveWorkspace({ mode: 'directory', path: betaDir, device: TEST_DEVICE });
 	const alphaCtx = ownerContext({ workspace: { mode: 'directory', path: alphaDir, device: TEST_DEVICE, version: '11111111-1111-4111-8111-111111111111' } });
 	const initial = await service.getSettings(alphaCtx);
-	assert.equal(initial.library.residentBudgetTokens, 1_200);
+	assert.equal(initial.library.residentBytes, 25_000);
 	assert.equal(initial.library.recallBudgetTokens, 800);
 	assert.equal(initial.library.recallLimit, 3);
 	assert.equal(initial.library.residentEnabled, true);
 	assert.equal(initial.library.recallEnabled, true);
 	assert.equal(initial.library.masterEnabled, true);
-	await rejectsCode(service.updateLibrarySettings(ctx, { residentBudgetTokens: 199 }), 'invalid');
-	assert.equal((await service.getSettings(alphaCtx)).library.residentBudgetTokens, 1_200, '非法值不得替换上次有效值');
-	await rejectsCode(service.updateLibrarySettings(ctx, { residentBudgetTokens: 20_001 }), 'invalid');
-	await rejectsCode(service.updateLibrarySettings(ctx, { recallBudgetTokens: 50_001 }), 'invalid');
-	await rejectsCode(service.updateLibrarySettings(ctx, { recallLimit: 11 }), 'invalid');
-	await service.updateLibrarySettings(ctx, { residentBudgetTokens: 20_000, recallBudgetTokens: 50_000, recallLimit: 10 });
-	assert.equal((await service.getSettings(alphaCtx)).library.residentBudgetTokens, 20_000);
-	await service.updateLibrarySettings(ctx, { residentBudgetTokens: 200, recallBudgetTokens: 200, recallLimit: 1 });
-	await service.updateWorkspaceSettings(alphaCtx, alpha.key, { residentBudgetTokens: 2_000, recallEnabled: false, recallLimit: 5 });
+	assert.equal(initial.library.residentLines,200);
+	for(const patch of [{residentLines:4},{residentBytes:383},{residentLines:5.5},{residentBytes:Number.MAX_SAFE_INTEGER+1}]) {
+		await rejectsCode(service.updateLibrarySettings(ctx,patch),'invalid');
+	}
+	assert.equal((await service.getSettings(alphaCtx)).library.residentBytes,25_000);
+	await service.updateLibrarySettings(ctx, { residentLines: 5,residentBytes:384,recallLimit:10,recallBudgetTokens:200 });
+	await rejectsCode(service.updateWorkspaceSettings(alphaCtx,alpha.key,{ residentBytes:999 } as never),'invalid');
+	await service.updateWorkspaceSettings(alphaCtx, alpha.key, { residentBudgetTokens: 2_000, recallEnabled:false, recallLimit:5 });
 	const alphaSettings = await service.getSettings(alphaCtx);
-	assert.equal(alphaSettings.effective.residentBudgetTokens, 2_000);
-	assert.equal(alphaSettings.effective.recallEnabled, false);
-	assert.equal(alphaSettings.effective.recallLimit, 5);
-	assert.deepEqual(alphaSettings.overrides, { residentBudgetTokens: 2_000, recallEnabled: false, recallLimit: 5 });
+	assert.equal(alphaSettings.effective.residentBytes,384);
+	assert.equal(alphaSettings.effective.recallEnabled,false);
+	assert.equal(alphaSettings.effective.recallLimit,3);
+	assert.equal(alphaSettings.effective.recallBudgetTokens,800);
+	assert.deepEqual(alphaSettings.overrides, { recallEnabled:false });
 	const betaSettings = await service.getSettings(ownerContext({ workspace: { mode: 'directory', path: betaDir, device: TEST_DEVICE, version: '11111111-1111-4111-8111-111111111111' } }));
-	assert.equal(betaSettings.effective.residentBudgetTokens, 200, '其他工作区不被覆盖');
+	assert.equal(betaSettings.effective.residentBytes, 384, '其他工作区不被覆盖');
 	assert.equal(betaSettings.effective.recallEnabled, true);
 	await rejectsCode(service.updateWorkspaceSettings(alphaCtx, alpha.key, { masterEnabled: false } as never), 'invalid');
-	await service.updateWorkspaceSettings(alphaCtx, alpha.key, { residentBudgetTokens: 1_999 });
+	await service.updateWorkspaceSettings(alphaCtx, alpha.key, { residentEnabled:false });
 	await service.clearWorkspaceSettings(alphaCtx, alpha.key);
 	const restored = await service.getSettings(alphaCtx);
-	assert.equal(restored.effective.residentBudgetTokens, 200);
+	assert.equal(restored.effective.residentBytes, 384);
 	assert.deepEqual(restored.overrides, {});
 	assert.notEqual(alpha.key, beta.key);
 });
 
-void test('数据库不可用、版本过新与迁移失败：保留原库、关闭写入、不假成功也不回退旧系统', async t => {
+void test('数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统', async t => {
 	// sqlite 不可用
 	const vaultA = await tempVault(t);
 	const unavailable = makeService(t, vaultA, { sqliteLoader: async () => undefined });
@@ -293,13 +285,16 @@ void test('数据库不可用、版本过新与迁移失败：保留原库、关
 	assert.equal(statusA.available, false);
 	assert.equal(statusA.reason, 'sqlite-unavailable');
 	await rejectsCode(unavailable.updateLibrarySettings(ctx, { masterEnabled: true }), 'unavailable');
-	await assert.rejects(readFile(join(vaultA, '.scribe-ai', 'memory-v2', 'memory.sqlite')), /ENOENT/);
+	await assert.rejects(readFile(join(vaultA, '.scribe-ai', 'memory-v2', 'archive.sqlite')), /ENOENT/);
 
 	// 版本过新：文件字节保持不变
 	const vaultB = await tempVault(t);
 	const folderB = join(vaultB, '.scribe-ai', 'memory-v2');
 	await mkdir(folderB, { recursive: true });
-	const dbB = join(folderB, 'memory.sqlite');
+	const dbB = join(folderB, 'archive.sqlite');
+	const initialized = makeService(t,vaultB);
+	await initialized.updateLibrarySettings(ctx,{masterEnabled:true});
+	await initialized.dispose();
 	const rawDb = new DatabaseSync(dbB);
 	rawDb.exec('PRAGMA user_version = 99; CREATE TABLE future_only(x TEXT); INSERT INTO future_only VALUES (\'保留原库\');');
 	rawDb.close();
@@ -312,11 +307,11 @@ void test('数据库不可用、版本过新与迁移失败：保留原库、关
 	await rejectsCode(tooNew.createRecord(ctx, { summary: '不能写入过新库' }), 'too-new');
 	assert.equal(createHash('sha256').update(await readFile(dbB)).digest('hex'), createHash('sha256').update(bytesBefore).digest('hex'));
 
-	// 迁移失败：保留原库字节，关闭后续写入
+	// 缺少配对库：保留原库字节，关闭后续写入
 	const vaultC = await tempVault(t);
 	const folderC = join(vaultC, '.scribe-ai', 'memory-v2');
 	await mkdir(folderC, { recursive: true });
-	const dbC = join(folderC, 'memory.sqlite');
+	const dbC = join(folderC, 'archive.sqlite');
 	const oldDb = new DatabaseSync(dbC);
 	oldDb.exec('CREATE TABLE legacy_only(value TEXT); INSERT INTO legacy_only VALUES (\'旧数据保留\');');
 	oldDb.close();
@@ -324,10 +319,10 @@ void test('数据库不可用、版本过新与迁移失败：保留原库、关
 	const migrationFailed = makeService(t, vaultC, {
 		migrationFault: stage => { if (stage === 'after-schema') throw new Error('模拟迁移中断'); },
 	});
-	await rejectsCode(migrationFailed.updateLibrarySettings(ctx, { masterEnabled: true }), 'migration-failed');
+	await rejectsCode(migrationFailed.updateLibrarySettings(ctx, { masterEnabled: true }), 'unavailable');
 	assert.equal(createHash('sha256').update(await readFile(dbC)).digest('hex'), createHash('sha256').update(bytesC).digest('hex'));
 	const statusC = await migrationFailed.status();
 	assert.equal(statusC.available, false);
-	assert.equal(statusC.reason, 'migration-failed');
-	await rejectsCode(migrationFailed.updateLibrarySettings(ctx, { masterEnabled: true }), 'migration-failed');
+	assert.equal(statusC.reason, 'corrupt');
+	await rejectsCode(migrationFailed.updateLibrarySettings(ctx, { masterEnabled: true }), 'unavailable');
 });

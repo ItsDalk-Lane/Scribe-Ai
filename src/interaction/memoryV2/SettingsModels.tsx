@@ -4,23 +4,17 @@ import {
 	actualRoute, assertRoute, modelKey, publicRoute, routeFor, selectedModel, ui, type Purpose, type SettingsPanel,
 } from './SettingsData';
 import { Limits, type Group } from './SettingsLimits';
-import { Recipient, unavailableReason } from './SettingsRecipients';
+import { OrganizerPicker, Recipient, unavailableReason } from './SettingsRecipients';
 
 function Pause({ panel, group }: { panel: SettingsPanel; group: Group }) {
 	const { plugin, busy, locked, canSaveOptions, apply } = panel;
-	const background = group === 'background';
 	const paused = Boolean(plugin[group]?.paused);
-	const title = background ? ui('Background queue', '后台队列', '背景佇列') : ui('Deep recall requests', '深度回忆请求', '深度回憶請求');
+	const title = ui('Deep recall requests', '深度回忆请求', '深度回憶請求');
 	const save = () => apply(async ({ options }) => {
 		// 宿主完成持久化后通知队列暂停或恢复，避免提前恢复尚未保存的任务。
-		if (background) await options({ ...plugin, background: { extractModel: null, consolidateModel: null, ...plugin.background, paused: !paused } });
-		else await options({ ...plugin, deep: { model: null, ...plugin.deep, paused: !paused } });
+		await options({ ...plugin, deep: { model: null, ...plugin.deep, paused: !paused } });
 	});
-	return <SettingRow title={title} note={background
-		? ui('Pausing keeps permissions, interrupts current background work and also delays local index maintenance.',
-			'暂停保留授权，会中断正在进行的后台任务，也会延后本地索引维护。',
-			'暫停保留授權，會中斷進行中的背景工作，也會延後本機索引維護。')
-		: ui('Pausing blocks new calls. Revoke access to cancel running deep recall tasks.',
+	return <SettingRow title={title} note={ui('Pausing blocks new calls. Revoke access to cancel running deep recall tasks.',
 			'暂停阻止后续调用。若需取消运行中的深度任务，请撤回授权。',
 			'暫停會阻擋後續呼叫。若要取消執行中的深度工作，請撤回授權。')}>
 		{paused && <strong className="smv2-state">{ui('Paused', '已暂停', '已暫停')}</strong>}
@@ -71,7 +65,7 @@ function Consent({ panel, kind }: { panel: SettingsPanel; kind: ConsentKind }) {
 		const confirm = () => { if (!active) assertRoute(expected, route()); };
 		if (kind === 'chat') await options({ ...plugin, originalTextAuthorized: !active }, confirm);
 		else if (kind === 'deep') await options({ ...plugin, deep: { model: null, ...plugin.deep, originalTextAuthorized: !active } }, confirm);
-		else await options({ ...plugin, background: { extractModel: null, consolidateModel: null, ...plugin.background, skillsEnabled: !active } }, confirm);
+		await options({ ...plugin, background: { model:null, ...plugin.background, skillsEnabled: !active } }, confirm);
 	});
 	return <SettingRow title={title} note={<>
 		{explanation}
@@ -111,13 +105,10 @@ export function ModelSections({ panel }: { panel: SettingsPanel }) {
 		<Section title={ui('Chat model & sources', '主对话与来源', '主對話與來源')}>
 			<Consent kind="chat" panel={panel} />
 		</Section>
-		<Section title={ui('Background learning', '后台学习', '背景學習')}
-			summary={plugin.background?.paused ? paused : ui('Extraction · consolidation', '提取 · 整理', '擷取 · 整理')}>
-			<Pause group="background" panel={panel} />
-			{row('extract')}
-			{row('consolidate')}
+		<Section title={ui('Memory organization','记忆整理','記憶整理')}>
+			<OrganizerPicker panel={panel} />
 			<Consent kind="skills" panel={panel} />
-			<Limits group="background" panel={panel} />
+
 		</Section>
 		<Section title={ui('Deep recall', '深度回忆', '深度回憶')}
 			summary={plugin.deep?.paused ? paused : plugin.deep?.model?.model ?? ui('No model', '未选择模型', '未選擇模型')}>

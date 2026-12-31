@@ -20,7 +20,7 @@ This guide tracks the **development branch**. Its manifest still says **1.2.5**,
 | [References and attachments](workflows/attachments.md) | Notes and selections, paths and line numbers, images, PDF, Office documents, and video |
 | [Workspaces](workflows/projects.md) | Local folders, instructions and the local knowledge base |
 | [Novel studio](workflows/novel.md) | Create a book, organize chapters and story details, review AI suggestions, export and back up |
-| [Memory](workflows/memory-v2.md) | Scopes, pinned text, chat originals, deep recall, model permissions and legacy memory imports |
+| [Memory](workflows/memory-v2.md) | Personal rules, topic archives, automatic learning and chat originals |
 | [Legacy memory](workflows/memory.md) | Archived guide for identifying older files and settings |
 | [Agent tasks, plans, and goals](workflows/agent.md) | Review changes, approve a plan, track a checklist, and verify a goal |
 | [Editor, quick actions, and annotations](workflows/editor.md) | Work on selected text, use completion, and create comments or remarks |

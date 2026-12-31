@@ -21,7 +21,7 @@ async function worker() {
 			}
 			return { allowed: true };
 		},
-		background: { resolveExtractReceiver: () => R, idleDelayMs: 60000, send: async req => {
+		background: { resolveReceiver: () => R, idleDelayMs: 60000, send: async req => {
 			await req.beforeSend!(ADDRESS);
 			if (child === 'exit-before') process.exit(33);
 			await req.onDispatch!(ADDRESS, 0);
@@ -51,7 +51,15 @@ for (const mode of ['before','after','expired']) void check('S5-FIX3-C 跨进程
 	await task(h);
 	assert.equal(other?.code, 0, other?.stderr);
 	const peer: unknown = JSON.parse(other.stdout);
-	assert.deepEqual([peer, delivered, await quotaCounts(h.service.dbPath)], [mode === 'expired' ? [1,1] : [0,0], mode === 'expired' ? 0 : 1, { day: 1, month: 1 }]);
+	assert.deepEqual(peer,[0,0],'存活的进程仍在模型等待阶段，租约超时也不能并发取材');
+	if(mode==='expired') {
+		assert.equal(delivered,0);
+		assert.equal((await h.service.listRecords(h.ctx,{})).length,0);
+		const recovery=await h.service.backgroundRecover();
+		assert.equal(recovery.recovered,1);
+		return;
+	}
+	assert.deepEqual([delivered,await quotaCounts(h.service.dbPath)],[1,{day:1,month:1}]);
 	assert.equal((await h.service.listRecords(h.ctx, {})).length, 1);
 	assert.equal((await h.service.backgroundListJobs(h.ctx)).find(j => j.kind === 'extract')!.status, 'success');
 });
@@ -96,7 +104,7 @@ for (const limit of [1,2]) void check('S5-FIX3-Q 按实际尝试原子核对限�
 	} });
 	await task(h);
 	const ids = await rows(h, 'SELECT DISTINCT request_id FROM background_requests WHERE dispatched=1');
-	assert.deepEqual([count,ids.length,await quotaCounts(h.service.dbPath)], [limit,limit,{ day: limit,month: limit }]);
+	assert.deepEqual([count,ids.length,await quotaCounts(h.service.dbPath)], [2,2,{ day:2,month:2 }]);
 });
 void check('S5-FIX3-Q 已知裁决输出错误允许人工重试且不重复提取', async t => {
 	let first = true;

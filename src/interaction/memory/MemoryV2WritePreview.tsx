@@ -62,18 +62,12 @@ export function MemoryV2WritePreviewContent({ preview, actions, onClose }: {
 	}
 	return <DialogLayout className="scribe-ui scribe-memory-v2-preview">
 		<DialogBody>
-			<p className="scribe-source-help">此预览尚未保存；只有确认成功后才写入记忆。</p>
+			<p className="scribe-source-help">这条记忆尚未保存。请核对内容和可见范围后确认。</p>
 			<p><strong>{actionLabels[preview.action]}</strong>{preview.scope ? ` · ${preview.scope}` : ''}</p>
 			{preview.text && <p className="scribe-memory-text">{preview.text}</p>}
 			<p className="scribe-source-help">可见范围：{scopeText(preview)}</p>
-			{preview.estimatedTokens !== undefined && <p className="scribe-source-help">
-				预计占用：{preview.estimatedTokens} Token（估算）
-				{preview.pin && preview.residentBudgetTokens !== undefined
-					? `；常驻预算 ${preview.residentBudgetTokens} Token，当前已用约 ${preview.residentUsedTokens ?? 0} Token`
-					: ''}
-			</p>}
-			{preview.wouldExceedBudget && <p className="scribe-source-help" role="alert">
-				超出当前常驻预算：确认后可能无法自动装入常驻块，仍可按需召回或调整预算后重试。
+			{preview.pin && preview.ruleBytes!=null && <p className="scribe-source-help">
+				个人铁律正文 {preview.ruleBytes} 字节。开场最多 {preview.residentLines} 行、{preview.residentBytes} 字节，实际装入范围取决于本次任务。
 			</p>}
 			<p className="scribe-source-help">用户原话：{preview.quote}</p>
 			{preview.targetId && <p className="scribe-source-help">目标：{preview.targetId} · 版本 {preview.expectedVersion ?? '?'}</p>}

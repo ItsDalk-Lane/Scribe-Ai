@@ -1,7 +1,12 @@
+import { ruleSupportIds } from './habits';
+import { personalProofs,fitResident, residentSheet, rebuildResident, logicalOrder, type ResidentSheet } from './resident';
+import { inTransaction } from './db';
+import { recordUse, topicSignals } from './topics';
+import { issuePage, projectPage, saveDeliveredView, type ViewInput } from './residentPages';
 import { createHash } from 'node:crypto';
 import { setImmediate as nextImmediate } from 'node:timers/promises';
 import {
-	compareResidents, recordBudgetCard, planRecallBlock, planResidentBlock, recallSectionText, residentSectionText,
+	estimateTokens, residentPayload, recordBudgetCard, planRecallBlock, recallSectionText, residentSectionText,
 	type BudgetCard,
 } from './budget';
 import type { MemoryV2BudgetOverflow, MemoryV2BudgetPreview } from './types';
@@ -39,6 +44,7 @@ const VECTOR_MIN_COSINE = 0.55;
 const dependencyEdges = fixedRead("SELECT id, from_version, to_id, to_version FROM relations WHERE kind = 'depends' AND from_id = ? ORDER BY id");
 
 interface QuickContextInfo {
+	sheet?:ResidentSheet;
 	db: Db;
 	libraryId: string;
 	workspaceKey: string | null;
@@ -199,41 +205,6 @@ function bindingMatches(a: MemoryV2QuickBinding | undefined, b: MemoryV2QuickBin
 	return recipientMatches(a.recipient, b.recipient);
 }
 
-function dataRevision(db: Db): string {
-	const scalar = (sql: string): number => {
-		try {
-			const row = db.prepare(sql).get() as { v?: unknown } | undefined;
-			const value = Number(row?.v ?? 0);
-			return Number.isFinite(value) ? value : 0;
-		} catch { return 0; }
-	};
-	return [
-		scalar('SELECT COALESCE(MAX(id), 0) AS v FROM change_log'),
-		scalar('SELECT COALESCE(MAX(updated_at), 0) AS v FROM records'),
-		scalar("SELECT COUNT(*) AS v FROM records WHERE status != 'purged'"),
-		scalar('SELECT COALESCE(MAX(verified_at), 0) AS v FROM sources'),
-		scalar('SELECT COUNT(*) AS v FROM sources'),
-		scalar('SELECT COALESCE(MAX(created_at), 0) AS v FROM relations'),
-		scalar('SELECT COALESCE(MAX(rowid), 0) AS v FROM relations'),
-		scalar('SELECT COUNT(*) AS v FROM relations'),
-		scalar('SELECT COALESCE(MAX(config_version), 0) AS v FROM settings'),
-	].join(':');
-}
-
-/** 记录未来有效期边界；跨过任一开始/结束时刻都必须让常驻缓存失效重建。 */
-function validityRevision(db: Db, now: number): string {
-	try {
-		const row = db.prepare(`SELECT
-			COALESCE(MIN(CASE WHEN v.valid_from IS NOT NULL AND v.valid_from > ? THEN v.valid_from END), 0) AS next_from,
-			COALESCE(MIN(CASE WHEN v.valid_until IS NOT NULL AND v.valid_until > ? THEN v.valid_until END), 0) AS next_until
-			FROM record_versions v JOIN records r ON r.id = v.record_id AND v.version = r.current_version
-			WHERE r.status = 'active'`).get(now, now) as { next_from?: unknown; next_until?: unknown } | undefined;
-		return `${Number(row?.next_from ?? 0)}:${Number(row?.next_until ?? 0)}`;
-	} catch {
-		return `now:${now}`;
-	}
-}
-
 function emptyBlock(enabled: boolean, budgetTokens: number) {
 	return { enabled, budgetTokens, tokens: 0, items: [] as MemoryV2SelectionItem[], overflow: [] as MemoryV2BudgetOverflow[] };
 }
@@ -295,7 +266,7 @@ function resultOf(
 		mainRule: allowed && mainRuleText !== undefined,
 		...(extra.reason ?? info?.reason ? { reason: extra.reason ?? info?.reason } : {}),
 		selection,
-		residentCards,
+		residentCards, residentSheet:info?.sheet,
 		recallCards,
 		cardsPayload: payloads.join('\n'),
 		effective: extra.effective !== undefined ? extra.effective : (info?.effective ?? null),
@@ -527,14 +498,6 @@ function canceledRecord(record: MemoryV2Record, signals: QuerySignals): boolean 
 	return signals.canceledTerms.some(term => haystack.includes(term));
 }
 
-function residentEligible(record: MemoryV2Record, info: QuickContextInfo): boolean {
-	if (!info.residentScopes.includes(record.scope.type)) return false;
-	if (!record.pinned) return false;
-	if (record.kind === 'task' || record.kind === 'topic' || record.evidenceKind === 'derived') return false;
-	if (record.kind === 'experience' && record.evidenceKind !== 'verified') return false;
-	return true;
-}
-
 function recallEligible(record: MemoryV2Record, info: QuickContextInfo): boolean {
 	if (!info.recallScopes.includes(record.scope.type)) return false;
 	if (record.kind === 'topic' || record.evidenceKind === 'derived') return false;
@@ -545,44 +508,14 @@ function recallEligible(record: MemoryV2Record, info: QuickContextInfo): boolean
 		if (record.verification !== 'ok' || record.status !== 'active') return false;
 		if (!directSourcesReady(info.db, record.id, record.version, record.evidenceKind)) return false;
 	}
-	if (!info.effective.residentEnabled && record.pinned) return false;
 	return true;
 }
 
-function dedupeCardsByFact(cards: readonly MemoryV2QuickCard[]): MemoryV2QuickCard[] {
-	const kept: FactDescriptor[] = [];
-	const result: MemoryV2QuickCard[] = [];
-	for (const card of cards) {
-		const descriptor = descriptorFromCard(card);
-		if (descriptor.key.length >= 2 && kept.some(other => sameFact(descriptor, other))) continue;
-		if (descriptor.key.length >= 2) kept.push(descriptor);
-		result.push(card);
-	}
-	return result;
-}
-
-function planResidentFromCards(cards: MemoryV2QuickCard[], info: QuickContextInfo): { cards: MemoryV2QuickCard[]; preview: MemoryV2BudgetPreview; overflow: MemoryV2BudgetOverflow[] } {
-	const ordered = dedupeCardsByFact([...cards].sort(compareResidents));
-	const prepared = ordered.map((card, index) => ({ ...card, order: index }));
-	const preview = planResidentBlock(prepared.map(toBudgetCard), info.effective.residentBudgetTokens, info.allowed && info.effective.residentEnabled);
-	const byId = new Map(prepared.map(card => [card.id, card] as const));
-	const selected = preview.items.flatMap((item, index) => {
-		const card = byId.get(item.id);
-		return card ? [{ ...card, order: index }] : [];
-	});
-	return { cards: selected, preview, overflow: preview.overflow };
-}
-
-function planOrderedResident(cards: readonly MemoryV2QuickCard[], info: QuickContextInfo): { cards: MemoryV2QuickCard[]; preview: MemoryV2BudgetPreview; overflow: MemoryV2BudgetOverflow[] } {
-	const prepared = dedupeCardsByFact([...cards].sort((a, b) => a.order - b.order || a.recordId.localeCompare(b.recordId)))
-		.map((card, index) => ({ ...card, order: index }));
-	const preview = planResidentBlock(prepared.map(toBudgetCard), info.effective.residentBudgetTokens, info.allowed && info.effective.residentEnabled);
-	const byId = new Map(prepared.map(card => [card.id, card] as const));
-	const selected = preview.items.flatMap((item, index) => {
-		const card = byId.get(item.id);
-		return card ? [{ ...card, order: index }] : [];
-	});
-	return { cards: selected, preview, overflow: preview.overflow };
+function planOrderedResident(cards:MemoryV2QuickCard[],info:QuickContextInfo) {
+	const overflow:MemoryV2BudgetOverflow[]=[];
+	const preview:MemoryV2BudgetPreview={estimate:'estimate',blockEnabled:info.allowed && info.effective.residentEnabled,
+		capTokens:info.effective.residentBudgetTokens,usedTokens:cards.length?estimateTokens(residentPayload(cards)):0,items:[],overflow};
+	return {cards,preview,overflow};
 }
 
 function planRecallCards(cards: readonly MemoryV2QuickCard[], info: QuickContextInfo): RecallPlan {
@@ -598,13 +531,15 @@ function planRecallCards(cards: readonly MemoryV2QuickCard[], info: QuickContext
 }
 
 export interface QuickEngine {
+	residentPage(ctx: MemoryV2Context,input:ViewInput):Promise<string>;
+	dispatched(selection:MemoryV2QuickSelection,sheet?:ResidentSheet,extra?:string[],pages?:string[]):Promise<void>;
 	prepare(ctx: MemoryV2Context | undefined, input: MemoryV2QuickPrepareInput): Promise<MemoryV2QuickResult>;
 	restore(ctx: MemoryV2Context | undefined, input: MemoryV2QuickRestoreInput): Promise<MemoryV2QuickResult>;
 	validate(ctx: MemoryV2Context | undefined, input: MemoryV2QuickValidateInput): Promise<MemoryV2QuickValidateResult>;
 }
 
 export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOptions = {}): QuickEngine {
-	const residentCache = new Map<string, { cards: MemoryV2QuickCard[] }>();
+
 	const timeoutMs = options.optionalTimeoutMs ?? OPTIONAL_RETRIEVAL_TIMEOUT_MS;
 	const vectorPath = options.vectorCachePath ?? memoryV2VectorCachePath(rt.options.vaultRoot);
 	const embedder = options.embedder;
@@ -715,14 +650,14 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		now: number,
 		scopes: ReadonlySet<MemoryV2ScopeType>,
 		path: ReadonlySet<string> = new Set(),
+		personalProof = false,
 	): boolean {
 		if (path.has(record.id)) return false;
 		const next = new Set(path);
 		next.add(record.id);
 		if (record.status !== 'active' || record.verification !== 'ok') return false;
 		if (!isEffectiveRecord(record, now)) return false;
-		if (!scopes.has(record.scope.type)) return false;
-		if (!recordScopeAllowed(info.db, ctx, record, info.workspaceKey)) return false;
+		if (!personalProof && (!scopes.has(record.scope.type) || !recordScopeAllowed(info.db, ctx, record, info.workspaceKey))) return false;
 		const sources = checkedDirectSources(info.db, record.id, record.version, record.evidenceKind);
 		if (!sources) return false;
 		if (!dependenciesReady(info.db, record.id, now)) return false;
@@ -744,6 +679,28 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 	function finalCardLive(info: QuickContextInfo, ctx: MemoryV2Context, card: MemoryV2QuickCard, now: number): boolean {
 		try {
 			const scopes = new Set<MemoryV2ScopeType>([...info.residentScopes, ...info.recallScopes]);
+			if(card.recordId.startsWith('view:')) {
+				if(card.recordId==='view:notice') return true;
+				const table=card.recordId.startsWith('view:R')?'rules':'directory';
+				const row=table==='rules'
+					? info.db.prepare('SELECT * FROM resident.rules WHERE id=? AND deleted=0').get(card.id)
+					: info.db.prepare('SELECT version FROM resident.directory WHERE id=?').get(card.id);
+				if(row?.version!==card.version) return false;
+				const ids=card.refs.map(pair=>pair.slice(0,pair.lastIndexOf('@')));
+				if(table==='rules') {
+					if(!info.residentScopes.includes('personal') || row.text!==card.text) return false;
+					const sent=new Set(ids);
+					const required=ruleSupportIds(info.db,row,id=>sent.has(id));
+					if(!required || required.length!==ids.length || required.some((id,i)=>id!==ids[i])) return false;
+				}
+				return card.refs.every((pair,i)=>{
+					const r=loadRecord(info.db,ids[i]!);
+					if(!r || pair!==r.id+'@'+r.version) return false;
+					const personal=table==='rules' && r.scope.type==='workspace' &&
+						(row.channel==='observed'||row.channel==='identity'||row.channel==='direct');
+					return finalRecordSyncReady(info,ctx,r,now,scopes,undefined,personal);
+				});
+			}
 			const latest = loadRecord(info.db, card.recordId);
 			if (!latest || latest.version !== card.version || latest.scope.type !== card.scope) return false;
 			if (!finalRecordSyncReady(info, ctx, latest, now, scopes)) return false;
@@ -786,7 +743,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		queryText: string,
 		rejectedIds?: ReadonlySet<string>,
 	): Set<string> {
-		const ids = [...new Set(cards.map(card => card.recordId))];
+		const ids = [...new Set(cards.filter(c=>!c.recordId.startsWith('view:')).map(card => card.recordId))];
 		if (!ids.length) return new Set();
 		const scopes = new Set<MemoryV2ScopeType>([...info.residentScopes, ...info.recallScopes]);
 		const placeholders = ids.map(() => '?').join(',');
@@ -837,9 +794,9 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 
 	async function loadVisibleRecords(
 		info: QuickContextInfo, ctx: MemoryV2Context, now: number, liveCache: LiveSourceCheckCache,
-		rejectedIds?: Set<string>,
+		rejectedIds?: Set<string>, selectedIds?: Set<string>,
 	): Promise<MemoryV2Record[]> {
-		const rows = info.db.prepare("SELECT id FROM records WHERE status = 'active' AND verification = 'ok' ORDER BY id").all() as { id?: unknown }[];
+		const rows = selectedIds ? Array.from(selectedIds,id=>({id})) : info.db.prepare("SELECT id FROM records WHERE status = 'active' AND verification = 'ok' ORDER BY id").all() as { id?: unknown }[];
 		const scopes = new Set<MemoryV2ScopeType>([...info.residentScopes, ...info.recallScopes]);
 		// 权限与数据库状态先行过滤；异步来源核验并发执行，避免多个无关来源串行阻塞主请求。
 		const candidates: MemoryV2Record[] = [];
@@ -919,54 +876,21 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		return best;
 	}
 
-	function selectResident(
-		info: QuickContextInfo, ctx: MemoryV2Context, visible: MemoryV2Record[], now: number, signals: QuerySignals,
-	): { cards: MemoryV2QuickCard[]; preview: MemoryV2BudgetPreview; overflow: MemoryV2BudgetOverflow[]; reused: boolean; completeCards: MemoryV2QuickCard[] } {
-		const key = [
-			rt.ownerContext, info.libraryId, info.workspaceKey ?? '-', info.entry, info.binding.conversationId,
-			info.residentScopes.join(','), info.binding.recipient?.fingerprint ?? '-', info.binding.recipient?.model ?? '-',
-			info.configVersion, info.pinConfigVersion, info.effective.residentEnabled ? '1' : '0', info.effective.residentBudgetTokens,
-			signals.dateFilter ?? '-', dataRevision(info.db), validityRevision(info.db, now),
-		].join('|');
-		void ctx;
-		const conflicts = (info.db.prepare("SELECT * FROM relations WHERE kind = 'conflict' ORDER BY id").all()).map(mapRelation);
-		const visibleMap = new Map(visible.map(record => [record.id, record] as const));
-		const losers = conflictLosers(conflicts, visibleMap, signals.conditionText);
-		// 常驻与动态使用同一事件日期过滤：无事件日期或日期不符的条目在指定日期查询中安全省略。
-		const eligiblePool = visible.filter(record => residentEligible(record, info) && dateMatches(record, signals.dateFilter));
-		if (info.allowed) {
-			const cached = residentCache.get(key);
-			if (cached) {
-				const visibleById = new Map(eligiblePool.map(record => [record.id, record] as const));
-				const filtered = cached.cards.filter(card => {
-					const record = visibleById.get(card.recordId);
-					return Boolean(record && record.version === card.version && !losers.has(record.id)
-						&& !canceledRecord(record, signals) && dateMatches(record, signals.dateFilter));
-				});
-				if (filtered.length === cached.cards.length) {
-					const plan = planResidentFromCards(filtered, info);
-					return { ...plan, reused: true, completeCards: filtered };
-				}
-			}
-		}
-		const poolCards: MemoryV2QuickCard[] = [];
-		const completeCards: MemoryV2QuickCard[] = [];
-		try {
-			eligiblePool.forEach((record, index) => {
-				try {
-					const card = cardForRecord(info.db, record, index);
-					completeCards.push(card);
-					if (!losers.has(record.id) && !canceledRecord(record, signals)) poolCards.push(card);
-				} catch { /* 单条记录损坏不影响其他记忆与正常聊天 */ }
-			});
-		} catch { /* 忽略异常条目 */ }
-		const plan = planResidentFromCards(poolCards, info);
-		if (info.allowed) {
-			if (residentCache.size >= 256) residentCache.delete(residentCache.keys().next().value!);
-			// 缓存完整候选（不含按查询条件裁决的冲突与取消结果），命中时按当前查询与有效期重新裁剪。
-			residentCache.set(key, { cards: completeCards });
-		}
-		return { ...plan, reused: false, completeCards };
+	async function sheetFor(info:QuickContextInfo,visible:MemoryV2Record[],selected?:Set<string>) {
+		if(!info.effective.residentEnabled) return {rules:[],topics:[]};
+		const row=info.db.prepare('SELECT items FROM task_views WHERE binding=?').get(bindingKey(info.binding));
+		const order=row?(JSON.parse(String(row.items)) as MemoryV2SelectionItem[]).map(c=>c.recordId):[];
+		info.sheet=residentSheet(info.db,visible,info.residentScopes,order,await personalProofs(rt,info.db,info.residentScopes,visible,selected));
+		return info.sheet;
+	}
+
+	async function selectResident(info:QuickContextInfo,visible:MemoryV2Record[],input:MemoryV2QuickPrepareInput) {
+		const sheet=await sheetFor(info,visible);
+		const cards=fitResident(sheet,{...info.effective,readAvailable:input.readAvailable,queryAvailable:input.queryAvailable});
+		const plan=planOrderedResident(cards,info);
+		for(const c of logicalOrder(sheet,cards).slice(cards.filter(c=>c.id!=='notice').length))
+			plan.overflow.push({id:c.id,recordId:c.recordId,version:c.version,title:c.title,reason:cards.at(-1)?.sourceFingerprints[1]??'常驻空间不足'});
+		return {...plan,reused:false};
 	}
 
 	function startVectorTask(
@@ -1130,8 +1054,9 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 			info, usable, signals.searchText, signals.targetKey,
 			options.cache, options.signal, options.deadlineAt, options.allowNewEmbed, options.allowCachedVector,
 		);
+		const hints=topicSignals(info.db,visible,signals.searchText);
 		for (const record of usable) {
-			const score = scoreRecord(record, { query: signals.searchText, queryTerms, ...(activeSubject ? { subjectActive: activeSubject } : {}) });
+			const score = (hints.get(record.id)??0)+scoreRecord(record, { query: signals.searchText, queryTerms, ...(activeSubject ? { subjectActive: activeSubject } : {}) });
 			if (score > 0) scores.set(record.id, score);
 		}
 		let vectorStatus: MemoryV2QuickVectorStatus = 'skipped';
@@ -1205,7 +1130,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		invalidResident: number; invalidRecall: number; refreshed: boolean;
 		rejectedIds: Set<string>;
 	}> {
-		const validateBlock = async (items: readonly MemoryV2SelectionItem[], block: 'resident' | 'recall'): Promise<{ cards: MemoryV2QuickCard[]; invalid: number; refreshed: boolean; records: MemoryV2Record[] }> => {
+		const validateBlock = async (items: readonly MemoryV2SelectionItem[]): Promise<{ cards: MemoryV2QuickCard[]; invalid: number; refreshed: boolean; records: MemoryV2Record[] }> => {
 			const cards: MemoryV2QuickCard[] = [];
 			const records: MemoryV2Record[] = [];
 			let invalid = 0;
@@ -1214,16 +1139,16 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 				try {
 					const record = loadRecord(info.db, item.recordId);
 					if (!record) { invalid += 1; continue; }
-					const allowedScope = block === 'resident' ? info.residentScopes : info.recallScopes;
+					const allowedScope = info.recallScopes;
 					if (!allowedScope.includes(record.scope.type) || record.scope.type !== item.scope) { invalid += 1; continue; }
-					const eligible = block === 'resident' ? residentEligible(record, info) : recallEligible(record, info);
+					const eligible = recallEligible(record, info);
 					if (!eligible || !isEffectiveRecord(record, now)
 						|| !directSourcesReady(info.db, record.id, record.version, record.evidenceKind)
 						|| !dependenciesReady(info.db, record.id, now)
 						|| !recordScopeAllowed(info.db, ctx, record, info.workspaceKey)) { invalid += 1; continue; }
-					if (block === 'recall' && !conditionsMatch(record.conditions, options.queryText)) { invalid += 1; continue; }
+					if (!conditionsMatch(record.conditions, options.queryText)) { invalid += 1; continue; }
 					if (!dateMatches(record, options.dateFilter)) { invalid += 1; continue; }
-					if (block === 'recall' && options.canceled && canceledRecord(record, options.canceled)) { invalid += 1; continue; }
+					if (options.canceled && canceledRecord(record, options.canceled)) { invalid += 1; continue; }
 					let liveReady = false;
 					try {
 						liveReady = await recordAndDependenciesLiveReady(rt, info.db, record, now, options.cache,
@@ -1251,10 +1176,17 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 			}
 			return { cards, invalid, refreshed, records };
 		};
-		const resident = await validateBlock(selection.resident.items, 'resident');
-		const recall = await validateBlock(selection.recall.items, 'recall');
+		const items=selection.resident.items;
+		// 完整页仅复核已选主题和铁律的证据。含未读统计时必须重算全部可见项。
+		const linked=items.some(item=>item.recordId==='view:notice') ? undefined : new Set<string>();
+		if(linked) for(const item of items) {
+			for(const row of info.db.prepare('SELECT record_id FROM members WHERE topic_id=? UNION SELECT record_id FROM resident.rules WHERE id=? AND record_id IS NOT NULL').all(item.alias,item.alias)) linked.add(String(row.record_id));
+		}
+		const sheet=items.length ? await sheetFor(info,await loadVisibleRecords(info,ctx,now,options.cache,undefined,linked),linked):{rules:[],topics:[]};
+		const residentCards=rebuildResident(sheet,selection.resident.items,info.effective);
+		const recall = await validateBlock(selection.recall.items);
 		const allRecords = new Map<string, MemoryV2Record>();
-		for (const record of resident.records) allRecords.set(record.id, record);
+
 		for (const record of recall.records) allRecords.set(record.id, record);
 		const rejectedIds = new Set<string>();
 		const losers = await conflictLosersForRecords(info, ctx, [...allRecords.values()], now, options.queryText, options.cache, rejectedIds);
@@ -1267,16 +1199,15 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 			record.id,
 			freshResults[index] === true && dependsEdgesSignature(info.db, [record.id]) === dependsBefore.get(record.id),
 		] as const));
-		const residentCards = resident.cards.filter(card => !losers.has(card.recordId) && freshOk.get(card.recordId) === true);
 		const recallCards = recall.cards.filter(card => !losers.has(card.recordId) && freshOk.get(card.recordId) === true);
-		const droppedResident = resident.cards.length - residentCards.length;
+		const droppedResident = selection.resident.items.length - residentCards.length;
 		const droppedRecall = recall.cards.length - recallCards.length;
 		return {
 			resident: residentCards,
 			recall: recallCards,
-			invalidResident: resident.invalid + droppedResident,
+			invalidResident: droppedResident,
 			invalidRecall: recall.invalid + droppedRecall,
-			refreshed: resident.refreshed || recall.refreshed,
+			refreshed: recall.refreshed,
 			rejectedIds,
 		};
 	}
@@ -1385,6 +1316,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 						selectedResident: residentPlan.cards.length, selectedRecall: recallPlan.cards.length,
 						elapsedMs: performance.now() - started,
 					};
+					latest.sheet=info.sheet;
 					return resultOf(latest, selection, residentPlan.cards, recallPlan.cards, diagnostics);
 				}
 				let recallPlan = planRecallCards(presentFiltered, info);
@@ -1438,7 +1370,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 			rejectedVisibleIds.clear();
 			visible = await loadVisibleRecords(info, ctx!, now, createLiveSourceCheckCache(), rejectedVisibleIds);
 		}
-		let residentSelection = selectResident(info, ctx!, visible, now, signals);
+		let residentSelection = await selectResident(info, visible, input);
 		const residentIds = new Set(residentSelection.cards.map(card => card.recordId));
 		const recallDisabled = !info.effective.recallEnabled;
 		let recallCards: MemoryV2QuickCard[] = [];
@@ -1533,7 +1465,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		}
 
 		// 异步检索与向量等待结束后再次确认所选记录版本、依赖与来源授权；失效条目移除后按原预算重排。
-		const allSelectedIds = new Set([...residentSelection.cards, ...recallCards].map(card => card.recordId));
+		const allSelectedIds = new Set(recallCards.map(card => card.recordId));
 		if (allSelectedIds.size) {
 			const visibleById = new Map(visible.map(record => [record.id, record] as const));
 			const expectedRecords: MemoryV2Record[] = [];
@@ -1551,10 +1483,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 				freshResults[index] === true && dependsEdgesSignature(info.db, [record.id]) === dependsBefore.get(record.id),
 			] as const));
 			if (missing || [...freshOk.values()].some(ok => !ok)) {
-				const validResident = residentSelection.cards.filter(card => freshOk.get(card.recordId) === true);
 				const validRecall = recallCards.filter(card => freshOk.get(card.recordId) === true);
-				const rebuiltResident = planOrderedResident(validResident, info);
-				residentSelection = { ...rebuiltResident, reused: residentSelection.reused, completeCards: validResident };
 				recallPlan = planRecallCards(validRecall, info);
 				recallCards = recallPlan.cards;
 			}
@@ -1580,7 +1509,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		const finalRecall = liveFinalRecall.filter(card => !finalRelationLosers.has(card.recordId));
 		if (finalResident.length !== residentSelection.cards.length) {
 			const rebuiltResident = planOrderedResident(finalResident, finalInfo);
-			residentSelection = { ...rebuiltResident, reused: residentSelection.reused, completeCards: finalResident };
+			residentSelection = { ...rebuiltResident, reused: residentSelection.reused };
 		}
 		if (finalRecall.length !== recallCards.length) {
 			recallPlan = planRecallCards(finalRecall, finalInfo);
@@ -1756,7 +1685,42 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		return { valid: true, residentCards, recallCards };
 	}
 
-	return { prepare, restore, validate };
+	function bindingKey(binding:MemoryV2QuickBinding) {
+		return sha256(JSON.stringify([binding.libraryId,binding.workspaceKey,binding.conversationId,binding.taskId,binding.targetVersion,
+			binding.entry,binding.grantId,binding.recipient?.fingerprint]));
+	}
+
+	async function residentPage(ctx:MemoryV2Context,input:ViewInput) {
+		const info=await resolveInfo(ctx,input);
+		if('unavailable' in info||!info.allowed||!info.effective.residentEnabled||!info.binding.taskId) throw new Error('当前任务不能读取记忆。');
+		const key=bindingKey(info.binding);
+		const visible=await loadVisibleRecords(info,ctx,rt.now(),createLiveSourceCheckCache());
+		const sheet=await sheetFor(info,visible);
+		const latest=await resolveInfo(ctx,input);
+		if('unavailable' in latest||!latest.allowed||latest.configVersion!==info.configVersion||bindingKey(latest.binding)!==key
+			|| ![...sheet.rules,...sheet.topics].every(card=>finalCardLive(latest,ctx,card,rt.now()))) throw new Error('记忆已更新。');
+		if(input.marker) return projectPage(info.db,key,input.marker,sheet);
+		return inTransaction(info.db,()=>issuePage(info.db,key,input,sheet,rt.now()));
+	}
+
+	async function dispatched(selection:MemoryV2QuickSelection,sheet?:ResidentSheet,extra:string[]=[],pages:string[]=[]) {
+		const db=await rt.db.readDb();
+		if(!db||!selection.binding.taskId) return;
+		inTransaction(db,()=>{
+			if(sheet && selection.resident.enabled) {
+				const cards=rebuildResident(sheet,selection.resident.items,{residentLines:Number.MAX_SAFE_INTEGER,residentBytes:Number.MAX_SAFE_INTEGER});
+				const sent=cards.filter(c=>c.id!=='notice').length;
+				const refs=selectionItems(logicalOrder(sheet,cards));
+				saveDeliveredView(db,bindingKey(selection.binding),refs,sent,pages,rt.now());
+				for(const card of cards) if(card.id.startsWith('R')) {
+					db.prepare('UPDATE resident.rules SET displayed=? WHERE id=? AND version=?').run(rt.now(),card.id,card.version);
+				}
+			}
+			const dispatchedAt=rt.now();
+			for(const id of new Set([...selection.recall.items.map(item=>item.recordId),...extra])) recordUse(db,id,selection.binding.taskId,dispatchedAt);
+		});
+	}
+	return { prepare, restore, validate, residentPage,dispatched };
 }
 
 export function quickSelectionFromDeliveries(deliveries: readonly { kind: string }[]): MemoryV2QuickSelection | undefined {

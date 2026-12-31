@@ -118,7 +118,7 @@ void test('S2-FIX3 修复2b：已提交快照引用授权编号必须核对数�
 	const deniedGrant = await service.captureGrant(ctx, {
 		request: { conversationId, instruction, refs: [] }, entry: 'agent', capturedBy: 'submit', recipient, taskId: 'task-denied-decision',
 	});
-	await service.updateLibrarySettings(ctx, { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await service.updateLibrarySettings(ctx, { masterEnabled: true,   });
 	assert.equal(deniedGrant.purposes.read.decision, 'denied');
 	const allowedGrantForOtherTask = await service.captureGrant(ctx, {
 		request: { conversationId, instruction, refs: [] }, entry: 'agent', capturedBy: 'submit', recipient, taskId: 'task-other-owner',

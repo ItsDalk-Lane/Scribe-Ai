@@ -124,6 +124,7 @@ export const searchMemoryV2: ToolDefinition = defineTool({
 				await service.issueSearchReceipt(context, token, output, {
 					mode,
 					...(callId ? { callId } : {}),
+					...(mode==='detail' && raw.id && /^T[a-f0-9]+$/u.test(raw.id)?{topicId:raw.id}:{}),
 					...(mode === 'detail' && output.truncated ? { detailTruncated: true } : {}),
 					...(output.truncated ? { truncated: true } : {}),
 					...(output.excerpt ? { excerptRef: output.excerpt.ref } : {}),

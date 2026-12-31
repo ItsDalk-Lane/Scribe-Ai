@@ -1,3 +1,4 @@
+import {estimateTokens,residentPayload} from '../budget';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { makeService, ownerContext, tempVault, tempDirectory, workspaceObject } from './fixtures';
@@ -8,7 +9,7 @@ async function setup(t: TestContext) {
 	const service = makeService(t, vault, { background: { idleDelayMs: 60000 } });
 	const recipient = { providerId:'test', model:'model', protocol:'openai-completions', baseUrl:'https://model.example/v1', fingerprint:'fixture' };
 	const ctx = ownerContext({ workspace:workspaceObject(vault), conversationId:'c', taskId:'t', targetVersion:'v', entry:'agent', recipient });
-	await service.updateLibrarySettings(ctx,{ masterEnabled:true, residentBudgetTokens:200 });
+	await service.updateLibrarySettings(ctx,{ masterEnabled:true, residentBytes:500 });
 	const grant = await service.captureGrant(ctx,{request:{conversationId:'c',instruction:'写周报',refs:[]},entry:'agent',capturedBy:'submit',recipient,taskId:'t',targetVersion:'v'});
 	return { service, ctx, actual: () => service.quickPrepare(ctx, {instruction:'写周报', grant}) };
 }
@@ -38,33 +39,30 @@ for (const change of ['body','order','settings']) void test('S6 M06 常驻预览
 		expectedConfigVersion:(await service.getPinOrder(ctx)).configVersion,expectedSettingsVersion:(await service.getSettings(ctx)).configVersion};
 	if (change==='body') await service.correctRecord(ctx,{id:r.id,expectedVersion:r.version,summary:'尚未确认的规则'});
 	if (change==='order') await service.createRecord(ctx,{scopeType:'workspace',summary:'插入新常驻',pinned:true,confirmations:{pin:true}});
-	if (change==='settings') await service.updateLibrarySettings(ctx,{residentBudgetTokens:400});
+	if (change==='settings') await service.updateLibrarySettings(ctx,{residentBytes:600});
 	await assert.rejects(service.setPin(ctx,pin),{code:'conflict'});
 	assert.equal((await service.getRecord(ctx,r.id))?.pinned,false);
 });
 void test('S6 M07 事件日期参与预算并且不会用有效期冒充日期',async t=>{
 	const {service,ctx,actual}=await setup(t);
 	const draft:MemoryV2FormDraft={kind:'episode',summary:'x'.repeat(196),scopeType:'workspace',pinned:true,eventDate:'2021-04-06'};
-	const planned=await service.previewForm(ctx,draft);
-	await service.createRecord(ctx,{...draft,confirmations:{pin:true}});
-	const actualBudget=(await actual()).selection!.resident;
-	assert.equal(actualBudget.tokens,0);
-	assert.equal(planned.budget.resident.usedTokens,actualBudget.tokens);
-	assert.equal(planned.budget.resident.overflow.length,1);
+	const saved=await service.createRecord(ctx,{...draft,confirmations:{pin:true}});
+	const result=await actual();
+	assert.equal(result.selection!.resident.tokens,estimateTokens(residentPayload(result.residentCards)));
+	assert.ok(result.residentCards[0]?.refs.includes(saved.record.id+'@1'));
+	assert.equal((await service.getRecord(ctx,saved.record.id))?.eventDate,draft.eventDate);
 });
-void test('S6 M07 正文编辑后沿用原来的常驻顺序，预览和实发编号及占用相同',async t=>{
+void test('S6 M07 正文编辑后两条目录均引用最新版本，计量与实发一致',async t=>{
 	const {service,ctx,actual}=await setup(t);
 	const create=(summary:string)=>service.createRecord(ctx,{scopeType:'workspace',summary,pinned:true,confirmations:{pin:true}});
 	const {record:a}=await create('A'.repeat(121));
 	const {record:b}=await create('B'.repeat(91));
 	const draft={scopeType:'workspace' as const,summary:'C'.repeat(121),pinned:true};
-	const {resident}= (await service.previewForm(ctx,{...draft,recordId:a.id})).budget;
 	await service.correctRecord(ctx,{...draft,id:a.id,expectedVersion:a.version,confirmations:{pin:true}});
 	const prepared=await actual();
-	assert.deepEqual(prepared.residentCards.map(c=>c.recordId),[a.id]);
-	assert.deepEqual(resident.items.map(c=>c.id),[a.id]);
-	assert.deepEqual(resident.overflow.map(c=>c.id),[b.id]);
-	assert.equal(resident.usedTokens,prepared.selection?.resident.tokens);
+	const refs=prepared.residentCards.flatMap(c=>c.refs);
+	assert.deepEqual(refs.sort(),[a.id+'@2',b.id+'@1'].sort());
+	assert.equal(estimateTokens(residentPayload(prepared.residentCards)),prepared.selection?.resident.tokens);
 });
 void test('S6 M07 一次失败后重发成功与取消、未确认严格分开，重开后无错误原文',async t=>{
 	const {conversationStore,startEntry,finishEntry}=await import('./fixtures');
@@ -113,7 +111,7 @@ for(const edit of [false,true])for(const offset of [-1,0,1,2]){
 		const root=await tempVault(t);
 		const service=makeService(t,root,{now:()=>now,background:{idleDelayMs:60000}});
 		const ctx=ownerContext({workspace:workspaceObject(root)});
-		await service.updateLibrarySettings(ctx,{masterEnabled:true,residentBudgetTokens:200});
+		await service.updateLibrarySettings(ctx,{masterEnabled:true,residentBytes:500});
 		const seed={scopeType:'workspace' as const,summary:'限定期常驻',pinned:true,confirmations:{pin:true}};
 		const r=edit?(await service.createRecord(ctx,seed)).record:undefined;
 		const validity={from:10000,until:10002};
@@ -130,7 +128,7 @@ for(const edit of [false,true])for(const offset of [-1,0,1,2]){
 			request:{conversationId:'c',instruction:'限定期常驻',refs:[]}});
 		const sent=await service.quickPrepare(run,{grant,instruction:'限定期常驻'});
 		assert.equal(sent.residentCards.length,allowed?1:0);
-		assert.equal(sent.selection!.resident.tokens,preview.budget.resident.usedTokens);
+		assert.equal(sent.selection!.resident.tokens,allowed?estimateTokens(residentPayload(sent.residentCards)):0);
 	});
 }
 for(const change of ['text','source','expiry'])void test('S6-FIX2 已确认后另一个常驻改变 '+change,async t=>{
@@ -138,7 +136,7 @@ for(const change of ['text','source','expiry'])void test('S6-FIX2 已确认后�
 	const root=await tempVault(t);
 	const service=makeService(t,root,{now:()=>now,background:{idleDelayMs:60000}});
 	const ctx=ownerContext({workspace:workspaceObject(root)});
-	await service.updateLibrarySettings(ctx,{masterEnabled:true,residentBudgetTokens:200});
+	await service.updateLibrarySettings(ctx,{masterEnabled:true,residentBytes:500});
 	const {record:a}=await service.createRecord(ctx,{scopeType:'workspace',summary:'短文一',pinned:true,confirmations:{pin:true},validity:{until:20000}});
 	const {record:b}=await service.createRecord(ctx,{scopeType:'workspace',summary:'B'.repeat(12)});
 	const draft={scopeType:'workspace' as const,summary:b.summary,pinned:true,pinOnly:true,recordId:b.id};

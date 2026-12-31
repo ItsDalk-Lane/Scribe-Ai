@@ -1,7 +1,7 @@
 import type { ScribeServices } from '../../types';
 import { createInternal } from './internal';
 import { updateLibrarySettings } from './settingsOps';
-import { routeDigest } from './recipientConsent';
+import { organizerKey,routeDigest } from './recipientConsent';
 import { recipientMatches } from './grants';
 import { consentVersionAfter, normalizeMemoryV2Settings, type MemoryV2PluginSettings } from './settings';
 import { memoryOptionsForSave, sameMemoryModel, type createMemoryLifetime, type MemoryDestination, type MemoryRuntimeLifecycle } from './runtime';
@@ -15,7 +15,7 @@ interface Wiring extends Pick<ScribeServices, 'settings' | 'memoryV2'> {
 	lifetime: ReturnType<typeof createMemoryLifetime>;
 	vaultRoot: string;
 	ownerContext: string;
-	destinations: () => Destinations;
+	destinations: (options?:MemoryV2PluginSettings) => Destinations;
 	persistRevocations?: () => Promise<void>;
 	cancelWarming: () => void;
 	detach: (unload: boolean) => void;
@@ -35,16 +35,6 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 	const unsubscribe = service?.subscribe(event => {
 		if (event.kind === 'settings' || event.kind === 'grant') wiring.cancelWarming();
 	});
-
-	async function cancelBackground(affected: Set<Purpose>) {
-		if (!service || (!affected.has('extract') && !affected.has('consolidate'))) return;
-		for (const job of await service.backgroundListJobs(ctx)) {
-			if (job.kind === 'index' || !['queued', 'running', 'waiting-auth', 'waiting-quota'].includes(job.status)) continue;
-			if (affected.has(job.kind === 'extract' || job.kind === 'reconcile' ? 'extract' : 'consolidate')) {
-				await service.backgroundCancel(job.id, ctx);
-			}
-		}
-	}
 
 	function requireActive() {
 		if (!service || !lifetime.active('v2')) throw new Error('当前记忆服务未启用或已退出，请重新加载插件。');
@@ -93,8 +83,8 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 	function transition(previous: MemoryV2PluginSettings, target: MemoryV2PluginSettings) {
 		const changedModels = new Set<Purpose>();
 		if (!sameMemoryModel(previous.deep?.model, target.deep?.model)) changedModels.add('deep');
-		if (!sameMemoryModel(previous.background?.extractModel, target.background?.extractModel)) changedModels.add('extract');
-		if (!sameMemoryModel(previous.background?.consolidateModel, target.background?.consolidateModel)) changedModels.add('consolidate');
+		if (!sameMemoryModel(previous.background?.model, target.background?.model)) changedModels.add('extract');
+		if (!sameMemoryModel(previous.background?.model, target.background?.model)) changedModels.add('consolidate');
 		const removeOriginal = previous.originalTextAuthorized === true && !target.originalTextAuthorized;
 		const removeDeep = previous.deep?.originalTextAuthorized === true && !target.deep?.originalTextAuthorized;
 		const blocked = new Set<MemoryDestination>(changedModels);
@@ -159,8 +149,14 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 		for (const key of affected) blocked.add(key);
 		lifetime.block([...blocked]);
 		if (blocked.size) wiring.cancelWarming();
+		const keyFor=(options:MemoryV2PluginSettings)=>organizerKey(wiring.destinations(options).extract,
+			options.background?.paused,options.background?.skillsEnabled);
+		let revisionToken:number|undefined;
 		try {
-			if (affected.size || removeOriginal || removeDeep) {
+			const organizerChanged=affected.has('extract') || affected.has('consolidate')
+				|| Boolean(previous.background?.paused)!==Boolean(target.background?.paused)
+				|| Boolean(previous.background?.skillsEnabled)!==Boolean(target.background?.skillsEnabled);
+			if (affected.size || removeOriginal || removeDeep || organizerChanged) {
 				const db = await service.status();
 				if (!db.available || db.readOnly) throw new Error('记忆库不可用，无法确认原授权已撤销。');
 				requireActive();
@@ -168,11 +164,9 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 					if (affected.size) {
 						await service.updateLibrarySettings(ctx, {
 							...(affected.has('deep') ? { deepAuthorized: false } : {}),
-							...(affected.has('extract') ? { extractAuthorized: false } : {}),
-							...(affected.has('consolidate') ? { consolidateAuthorized: false } : {}),
 						});
-						await cancelBackground(affected);
 					}
+					if(organizerChanged) revisionToken=await service.backgroundReconfigure(keyFor(target));
 					await lifetime.narrowOriginal(removeOriginal, removeDeep || affected.has('deep'));
 				}
 			}
@@ -182,7 +176,12 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 				if (version && [...pending].some(([purpose, id]) => external.get(purpose) !== id)) {
 					throw new Error('保存期间接收方已变化，请重新核对授权。');
 				}
-				await persist(target);
+				try { await persist(target); }
+				catch(error) {
+					// 持久化失败时只撤回自己登记的版本，其他窗口更晚的选择优先。
+					if(revisionToken!==undefined) await service.backgroundReconfigure(keyFor(previous),revisionToken);
+					throw error;
+				}
 			} else if (version) await writeRevocations?.();
 			if ((persist || writeRevocations) && narrowed === version) narrowed = 0;
 			requireActive();
@@ -194,7 +193,7 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 				for (const key of changedModels) last[key] = actual[key];
 			}
 			if (!previous.background?.paused && target.background?.paused) service.backgroundPause();
-			if (previous.background?.paused && !target.background?.paused) service.backgroundResume();
+			if (!target.background?.paused && (previous.background?.paused || affected.has('extract') || affected.has('consolidate'))) service.backgroundResume();
 		} finally {
 			// 选项写入失败沿用原选择，已撤销的授权不会恢复。已生效的外部地址变化则保持拦截，直到撤权成功。
 			lifetime.release([...blocked].filter(key => key === 'original' || key === 'legacy' || key === 'vector' || !pending.has(key)));
@@ -223,7 +222,7 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 					if (status.available && status.exists && !status.readOnly) {
 						// 整体停用收回投递、任务和模型权限。记录、来源、容量选项与账本原样保留。
 						await service.updateLibrarySettings(ctx, { masterEnabled: false });
-						await cancelBackground(new Set(purposes));
+
 					}
 				}
 			} finally {

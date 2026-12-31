@@ -47,7 +47,7 @@ async function runChildScenario(vault: string, scenario: string): Promise<void> 
 			return { allowed: true };
 		},
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			send: async request => {
 				await request.beforeSend?.(ADDRESS);
 				if (scenario === 'reserved') process.exit(0);
@@ -55,10 +55,9 @@ async function runChildScenario(vault: string, scenario: string): Promise<void> 
 				if (scenario === 'dispatched') process.exit(0);
 				return response(JSON.stringify({ candidates: [BELIEF, { ...BELIEF, cid: 'C2', subject: '归档', topic: '归档', summary: '归档前先校验清单。', when: '批量归档' }] }));
 			},
-			limits: { dailyLimit: 1, monthlyLimit: 1 },
 		},
 	});
-	await service.updateLibrarySettings({ actor: TEST_OWNER }, { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await service.updateLibrarySettings({ actor: TEST_OWNER }, { masterEnabled: true,   });
 	const grant = await captureTaskGrant(service, {
 		ownerContext: TEST_OWNER,
 		request: { conversationId: 'conv-child', instruction: '以后周报先列风险，再列进展。', refs: [], workspace: { mode: 'vault', path: vault } } as never,
@@ -112,7 +111,7 @@ void maybeTest('S5-FIX1-R01 隔离子进程在额度预留后、派发前中断�
 	// 真正重开数据库：全新服务实例读取磁盘状态。
 	const service = makeService(t, vault, { conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }) });
 	const before = await quotaCounts(service.dbPath);
-	assert.equal(before.day, 1, '中断前未预留额度');
+	assert.equal(before.day, 0, '派发前没有后台额度预留');
 	const recovered = await service.backgroundRecover();
 	assert.equal(recovered.recovered, 1, '未派发中断后没有恢复待办');
 	const after = await quotaCounts(service.dbPath);
@@ -132,7 +131,7 @@ void maybeTest('S5-FIX1-R02 隔离子进程在派发后中断：保留额度占�
 	const service = makeService(t, vault, { conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }) });
 	await service.backgroundRecover();
 	const counts = await quotaCounts(service.dbPath);
-	assert.equal(counts.day, 1, '已派发未知结果不应归还额度');
+	assert.equal(counts.day, 0, '未知派发无需额度');
 	const jobs = await service.backgroundListJobs(ownerContext());
 	assert.equal(jobs[0]!.status, 'failed');
 	assert.equal(jobs[0]!.error, 'unknown-dispatch');
@@ -169,8 +168,8 @@ async function harness(t: Parameters<typeof makeService>[0], options: {
 	const service = makeService(t, vault, {
 		conversations: raw, authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
-			resolveLimits: () => state.limits,
+			resolveReceiver: () => R,
+
 			idleDelayMs: 60_000,
 			send: async request => {
 				calls.push(request);
@@ -181,7 +180,7 @@ async function harness(t: Parameters<typeof makeService>[0], options: {
 			},
 		},
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,   });
 	const ctx: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: { mode: 'vault', path: vault } };
 	return { vault, service, ctx, calls, raw, state };
 }
@@ -272,18 +271,18 @@ void maybeTest('S5-FIX1-R06 提取与裁决逐次请求标识唯一；两次实�
 	assert.equal(reconcile[0]!.usageKind, 'memory-reconcile');
 });
 
-void maybeTest('S5-FIX1-R07 限额动态生效：服务装配后修改配置立即按新限额执行', async t => {
+void maybeTest('S5-FIX1-R07 服务装配后旧限额不再有效', async t => {
 	const h = await harness(t);
 	await seed(h, 'conv-a', 'task-a');
 	await seed(h, 'conv-b', 'task-b', '以后归档前先校验清单。');
 	h.state.limits = { dailyLimit: 1, monthlyLimit: 1 };
 	await h.service.backgroundDrain();
-	assert.equal(h.calls.length, 1, '限额在服务装配时读取，未动态生效');
+	assert.equal(h.calls.length, 2, '旧额度不生效');
 	const jobs = await h.service.backgroundListJobs(ownerContext());
-	assert.equal(jobs.some(job => job.status === 'waiting-quota'), true);
+	assert.equal(jobs.some(job => job.status === 'success'), true);
 });
 
-void maybeTest('S5-FIX1-R08 跨日月重读限额；四种后台用途共享额度而深度独立', async t => {
+void maybeTest('S5-FIX1-R08 后台不再写入旧额度计数', async t => {
 	const h = await harness(t, { limits: { dailyLimit: 2, monthlyLimit: 2 } });
 	await seed(h, 'conv-a', 'task-a');
 	await seed(h, 'conv-b', 'task-b', '以后归档前先校验清单。');
@@ -291,13 +290,13 @@ void maybeTest('S5-FIX1-R08 跨日月重读限额；四种后台用途共享额�
 	assert.equal(h.calls.length, 2);
 	await seed(h, 'conv-c', 'task-c', '以后发布前先跑测试。');
 	await h.service.backgroundDrain();
-	assert.equal(h.calls.length, 2, '超出共享日限额仍派发');
+	assert.equal(h.calls.length, 3, '旧额度不阻止第三次请求');
 	const sqlite = await import('../../knowledge/sqlite');
 	const Sqlite = await sqlite.loadNodeSqlite();
 	const handle = new Sqlite!.DatabaseSync(h.service.dbPath, { readOnly: true });
 	const rows = handle.prepare("SELECT key, value FROM meta WHERE key LIKE 'bg_calls:%'").all() as { key: string; value: string }[];
 	handle.close();
-	assert.equal(rows.length >= 2, true);
+	assert.equal(rows.length,0);
 	assert.equal(rows.every(row => Number(row.value) <= 2), true);
 });
 

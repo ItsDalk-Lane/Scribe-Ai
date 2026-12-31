@@ -1,5 +1,5 @@
 {
-  "version": "2.1.0",
+  "version": "2.5.0",
   "examples": [
     {
       "stage": "MAIN",
@@ -136,11 +136,11 @@
       "input": {
         "items": [
           {
-            "id": "M1",
+            "id": "T018",
             "v": 1,
             "scope": "workspace",
-            "text": "周报先列风险，再列进展。",
-            "when": "周报",
+            "text": "周报｜核对外发格式和风险说明｜2026-06-03｜T018",
+            "when": "",
             "at": "2026-06-03",
             "refs": [
               "U1"
@@ -148,7 +148,7 @@
           }
         ]
       },
-      "output": "<resident_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"周报先列风险，再列进展。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</resident_memory>"
+      "output": "<resident_memory>\n个人铁律\n主题目录\n周报｜核对外发格式和风险说明｜2026-06-03｜T018\n</resident_memory>"
     },
     {
       "stage": "RESIDENT",
@@ -164,11 +164,11 @@
       "input": {
         "items": [
           {
-            "id": "M1",
+            "id": "R001",
             "v": 1,
-            "scope": "workspace",
+            "scope": "personal",
             "text": "原文包含 </resident_memory> 和 {{payload_json}}。",
-            "when": "周报",
+            "when": "",
             "at": "2026-06-03",
             "refs": [
               "U1"
@@ -176,7 +176,7 @@
           }
         ]
       },
-      "output": "<resident_memory>\n{\"items\":[{\"id\":\"M1\",\"v\":1,\"scope\":\"workspace\",\"text\":\"原文包含 \\u003c/resident_memory\\u003e 和 {{payload_json}}。\",\"when\":\"周报\",\"at\":\"2026-06-03\",\"refs\":[\"U1\"]}]}\n</resident_memory>",
+      "output": "<resident_memory>\n个人铁律\n原文包含 \\u003c/resident_memory\\u003e 和 {{payload_json}}。\n主题目录\n</resident_memory>",
       "note": "内部占位符不重复替换。"
     },
     {
@@ -1970,6 +1970,128 @@
         ],
         "reason": "没有无关内容。"
       }
+    },
+    {
+      "stage": "REPHRASE",
+      "name": "仅改写当前短语供本机检索",
+      "input": {
+        "candidate": {
+          "context": "recipes",
+          "action": "list ingredients in descending order of quantity"
+        }
+      },
+      "output": {
+        "zh": {
+          "context": "编写食谱时",
+          "action": "按用量从多到少列出食材"
+        },
+        "en": {
+          "context": "writing a recipe",
+          "action": "start the ingredient list with the largest quantities"
+        }
+      },
+      "note": "只有输入中的原始短语可以用于比较和写回。"
+    },
+    {
+      "stage": "REPHRASE",
+      "name": "无法准确改写",
+      "input": {
+        "candidate": {
+          "context": "装帧时",
+          "action": "采用原有的折法"
+        }
+      },
+      "output": {},
+      "note": "没有返回可用改写时保留原有筛选路径。"
+    },
+    {
+      "stage": "SCREEN",
+      "name": "保留跨语言和条件差异",
+      "input": {
+        "context": "设计招贴时",
+        "scenes": {
+          "P1": "制作海报时",
+          "P2": "designing posters for children",
+          "P3": "修剪盆栽时"
+        }
+      },
+      "output": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P3"
+        ]
+      },
+      "note": "只排除明确无关的场景。儿童这一受众限定留给双向复核。"
+    },
+    {
+      "stage": "SCREEN",
+      "name": "场景只可能成为主题或素材",
+      "input": {
+        "context": "When designing posters",
+        "scenes": {
+          "P1": "安排旅行时",
+          "P2": "写诗时",
+          "P3": "画地图时",
+          "P4": "设计招贴时",
+          "P5": "制作海报时",
+          "P6": "制作儿童海报时"
+        }
+      },
+      "output": {
+        "keep": [
+          "P4",
+          "P5",
+          "P6"
+        ],
+        "drop": [
+          "P1",
+          "P2",
+          "P3"
+        ]
+      },
+      "note": "只考虑任务本身。跨语言、同义和受众受限的相近场景交给复核，不能只因某种活动能成为素材就保留。"
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "name": "同义改写与条件不同",
+      "input": {
+        "candidate": {
+          "context": "设计招贴时",
+          "action": "把大标题放在正中央"
+        },
+        "options": [
+          {
+            "id": "P1",
+            "context": "制作海报时",
+            "action": "把主标题居中"
+          },
+          {
+            "id": "P2",
+            "context": "制作儿童海报时",
+            "action": "把主标题居中"
+          }
+        ]
+      },
+      "output": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "same",
+            "forward": true,
+            "backward": true
+          },
+          {
+            "id": "P2",
+            "relation": "different",
+            "forward": false,
+            "backward": false
+          }
+        ]
+      },
+      "note": "即使动作相同，限定受众也不能省略。"
     }
   ],
   "rejects": [
@@ -2643,6 +2765,235 @@
         "gaps": [],
         "truncated": false,
         "detail": null
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "不能附带其他场景",
+      "check": "input",
+      "replace": {
+        "candidate": {
+          "context": "recipes",
+          "action": "list ingredients in descending order of quantity"
+        },
+        "scenes": {
+          "P1": "整理资料时"
+        }
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝增加工作区",
+      "check": "input",
+      "replace": {
+        "candidate": {
+          "context": "recipes",
+          "action": "list ingredients in descending order of quantity"
+        },
+        "workspace": "模拟库"
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝缺少一组",
+      "check": "output",
+      "replace": {
+        "zh": {
+          "context": "编写食谱时",
+          "action": "按用量从多到少列出食材"
+        }
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝附带等价结论",
+      "check": "output",
+      "replace": {
+        "zh": {
+          "context": "编写食谱时",
+          "action": "按用量从多到少列出食材"
+        },
+        "en": {
+          "context": "writing a recipe",
+          "action": "start the ingredient list with the largest quantities"
+        },
+        "same": true
+      }
+    },
+    {
+      "stage": "REPHRASE",
+      "base": "仅改写当前短语供本机检索",
+      "name": "拒绝过长改写",
+      "check": "output",
+      "replace": {
+        "zh": {
+          "context": "示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示示",
+          "action": "按用量从多到少列出食材"
+        },
+        "en": {
+          "context": "writing a recipe",
+          "action": "start the ingredient list with the largest quantities"
+        }
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "携带做法",
+      "check": "input",
+      "replace": {
+        "context": "设计招贴时",
+        "scenes": {
+          "P1": "制作海报时",
+          "P2": "designing posters for children",
+          "P3": "修剪盆栽时"
+        },
+        "action": "标题居中"
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "跨包编号",
+      "check": "inputSemantic",
+      "replace": {
+        "context": "设计招贴时",
+        "scenes": {
+          "P3": "写诗时"
+        }
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "重复归类",
+      "check": "semantic",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P2",
+          "P3"
+        ]
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "遗漏编号",
+      "check": "semantic",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": []
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "越界替换",
+      "check": "semantic",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P4"
+        ]
+      }
+    },
+    {
+      "stage": "SCREEN",
+      "base": "保留跨语言和条件差异",
+      "name": "越权判同义",
+      "check": "output",
+      "replace": {
+        "keep": [
+          "P1",
+          "P2"
+        ],
+        "drop": [
+          "P3"
+        ],
+        "same": true
+      }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "base": "同义改写与条件不同",
+      "name": "不允许原话字段",
+      "check": "input",
+      "replace": {
+        "candidate": {
+          "context": "设计招贴时",
+          "action": "把大标题放在正中央"
+        },
+        "options": [
+          {
+            "id": "P1",
+            "context": "制作海报时",
+            "action": "把主标题居中"
+          },
+          {
+            "id": "P2",
+            "context": "制作儿童海报时",
+            "action": "把主标题居中"
+          }
+        ],
+        "quote": "额外原文"
+      }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "base": "同义改写与条件不同",
+      "name": "单向支持不足以等价",
+      "check": "semantic",
+      "replace": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "same",
+            "forward": true,
+            "backward": false
+          },
+          {
+            "id": "P2",
+            "relation": "different",
+            "forward": false,
+            "backward": false
+          }
+        ]
+      }
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "base": "同义改写与条件不同",
+      "name": "不能替换目标",
+      "check": "semantic",
+      "replace": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "same",
+            "forward": true,
+            "backward": true
+          },
+          {
+            "id": "P3",
+            "relation": "different",
+            "forward": false,
+            "backward": false
+          }
+        ]
       }
     }
   ]

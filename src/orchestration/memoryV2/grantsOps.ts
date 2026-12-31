@@ -127,7 +127,7 @@ function historyGrantDenied(db: import('../knowledge/sqlite').SqliteDatabase, ru
 function recipientConstraint(purposes: Record<MemoryV2Purpose, MemoryV2PurposeGrant>, grant: MemoryV2TaskGrant,
 	actualByPurpose: Partial<Record<MemoryV2Purpose, MemoryV2RecipientBinding | undefined>>, fallback: MemoryV2RecipientBinding | undefined): void {
 	for (const purpose of purposesOrder) {
-		if (purposes[purpose].decision !== 'allowed') continue;
+		if (purposes[purpose].decision !== 'allowed' || ['auto-extract','consolidate'].includes(purpose)) continue;
 		const expected = purposes[purpose].recipient ?? grant.recipient;
 		const actual = purpose === 'deep' ? (actualByPurpose.deep ?? fallback)
 			: purpose === 'auto-extract' ? (actualByPurpose['auto-extract'] ?? fallback)
@@ -246,12 +246,6 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 		} else if (requestDisabled) {
 			purposes = rejectAll('request-disabled');
 		} else {
-			const extractAuth = (!rt.options.lifetime && input.extractAuthorized === true) ||
-				(settings.extractEnabled && settings.extractAuthorized && input.extractAuthorized !== false &&
-				(!rt.options.lifetime || routeDigest(extractRecipient)===currentRoute(rt,'extract')));
-			const consolidateAuth = (!rt.options.lifetime && input.consolidateAuthorized === true) ||
-				(settings.consolidateEnabled && settings.consolidateAuthorized && input.consolidateAuthorized !== false &&
-				(!rt.options.lifetime || routeDigest(consolidateRecipient)===currentRoute(rt,'consolidate')));
 			const deepAuth = (!rt.options.lifetime && input.deepAuthorized === true) ||
 				(settings.deepEnabled && settings.deepAuthorized && input.deepAuthorized !== false &&
 				(!rt.options.lifetime || routeDigest(deepRecipient)===currentRoute(rt,'deep')));
@@ -260,10 +254,8 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 					? (recipient ? allow(recipient) : deny('recipient-missing')) : deny('entry-denied'),
 				'tool-write': policy.tools.write
 					? (recipient ? allow(recipient) : deny('recipient-missing')) : deny('entry-denied'),
-				'auto-extract': policy.autoLearnAllowed
-					? (extractAuth ? (extractRecipient ? allow(extractRecipient) : deny('recipient-missing')) : deny('not-enabled')) : deny('entry-denied'),
-				consolidate: effectiveEntry === 'agent'
-					? (consolidateAuth ? (consolidateRecipient ? allow(consolidateRecipient) : deny('recipient-missing')) : deny('not-enabled')) : deny('entry-denied'),
+				'auto-extract': policy.autoLearnAllowed ? allow() : deny('entry-denied'),
+				consolidate: policy.autoLearnAllowed ? allow() : deny('entry-denied'),
 				deep: policy.deepAllowed
 					? (deepAuth ? (deepRecipient ? allow(deepRecipient) : deny('recipient-missing')) : deny('not-enabled')) : deny('entry-denied'),
 			};
@@ -528,8 +520,6 @@ export async function bindGrantSources(rt: MemoryV2Internal, ctx: MemoryV2Contex
 
 function featureSwitchesOf(settings: ReturnType<typeof readLibrarySettings>): MemoryV2FeatureSwitches {
 	return {
-		extractEnabled: settings.extractEnabled, extractAuthorized: settings.extractAuthorized,
-		consolidateEnabled: settings.consolidateEnabled, consolidateAuthorized: settings.consolidateAuthorized,
 		deepEnabled: settings.deepEnabled, deepAuthorized: settings.deepAuthorized,
 	};
 }
@@ -699,7 +689,7 @@ export async function evaluateTaskGrant(rt: MemoryV2Internal, ctx: MemoryV2Conte
 	const features = settings ? featureSwitchesOf(settings) : undefined;
 	// 直接以数据库中的授权记录为准，并检查父任务链；快照被篡改或编号不存在时一律不授权。
 	const evaluation = evaluateStoredGrant(db, grantId, current, effectiveDefaults, master, features ?? {
-		extractEnabled: false, extractAuthorized: false, consolidateEnabled: false, consolidateAuthorized: false, deepEnabled: false, deepAuthorized: false,
+		deepEnabled: false, deepAuthorized: false,
 	}, new Set());
 	const allowed = applyCurrentAuthorization(applyClaimMismatch(evaluation, true));
 	const history = stored.purposes.read.history;
@@ -717,9 +707,9 @@ export async function previewHistoryExtraction(rt: MemoryV2Internal, ctx: Memory
 	const db = await rt.db.writeDb();
 	const conversationIds = input.conversationIds ?? [];
 	const taskFilter = input.taskIds?.length ? new Set(input.taskIds) : undefined;
-	const dynamicLimits = rt.options.background?.resolveLimits?.() ?? {};
-	const maxInputBytes = input.maxInputBytes && input.maxInputBytes > 0 ? Math.floor(input.maxInputBytes) : (dynamicLimits.maxInputBytes ?? 12_000);
-	const maxOutputTokens = dynamicLimits.maxOutputTokens ?? 1_500;
+
+	const maxInputBytes = input.maxInputBytes && input.maxInputBytes > 0 ? Math.floor(input.maxInputBytes) : Number.MAX_SAFE_INTEGER;
+	const maxOutputTokens = 0;
 	const dateStart = input.dateStart;
 	const dateEnd = input.dateEnd;
 	const recipient = normalizeRecipientBinding(input.recipient ?? ctx?.recipient);
@@ -865,26 +855,16 @@ export async function previewHistoryExtraction(rt: MemoryV2Internal, ctx: Memory
 	const sortedDays = [...new Set(eventDays)].sort();
 	const dateRange = { start: sortedDays[0] ?? null, end: sortedDays[sortedDays.length - 1] ?? null };
 	// 费用估算只在费率可得时给出数值；缺失时明确未知，不当作零。
-	const price = recipient ? rt.options.background?.modelPrice?.(recipient) : undefined;
-	const requestCount = { extract: available.length, reconcileMax: available.length * 4 };
-	// 适配器与裁决卡片在预览时尚未生成。按每个实际请求允许的完整协议上限估算，
-	// 分开报告投影与上限，不能把字节或未知分词折算为精确的计费 Token。
-	const projectedExtractBytes = estimatedInputBytes;
-	const attempts = requestCount.extract + requestCount.reconcileMax;
-	estimatedInputBytes = attempts * maxInputBytes;
-	const costEstimate = {
-		known: Boolean(price), projectedExtractBytes, inputTokensKnown: false, method: 'protocol-limit' as const,
-		...(price ? { input: estimatedInputBytes * price.input / 1_000_000,
-			output: attempts * maxOutputTokens * price.output / 1_000_000, endpoint: price.endpoint } : {}),
-	};
-	const payload = { available, skipped, recipient: recipient ?? null, maxInputBytes, workspaceKey: currentWorkspaceKey, libraryId, dateRange, maxOutputTokens, costEstimate, requestCount };
+	const requestCount = { extract: available.length };
+	const costEstimate = { known:false, projectedExtractBytes:estimatedInputBytes, inputTokensKnown:false };
+	const payload = { available, skipped, recipient: recipient ?? null, maxInputBytes, workspaceKey: currentWorkspaceKey, libraryId, dateRange, costEstimate, requestCount };
 	inTransaction(db, () => {
 		actorOf(rt, ctx);
 		db.prepare('INSERT INTO history_previews(token, owner_context, payload_json, created_at) VALUES (?, ?, ?, ?)')
 			.run(token, actor, JSON.stringify(payload), now);
 	});
 	return { token, available, skipped, ...(recipient ? { recipient } : {}), estimatedInputBytes, maxInputBytes,
-		workspaceKey: currentWorkspaceKey, dateRange, maxOutputTokens, costEstimate, requestCount };
+		workspaceKey: currentWorkspaceKey, dateRange, costEstimate, requestCount };
 }
 
 export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined, input: { token: string; recipient?: MemoryV2CaptureGrantInput['recipient']; confirm: boolean }): Promise<MemoryV2TaskGrant> {
@@ -1074,7 +1054,7 @@ export async function confirmRebind(rt: MemoryV2Internal, token: string): Promis
 			|| rowNumber(inspected.db!.prepare('SELECT COUNT(*) AS c FROM grants').get(), 'c') !== pending.grantsToRevoke) {
 			throw new MemoryV2Error('conflict', '记忆库在预览后已有变化，请重新预览。');
 		}
-		rt.db.upgradeForRebind(inspected.db!, pending.libraryId, pending.schemaVersion);
+		if (databaseVersion(inspected.db!) !== pending.schemaVersion) throw new MemoryV2Error('conflict','记忆库版本已变化。');
 		const now = rt.now();
 		dbSetMeta(inspected.db!, 'owner_context', rt.ownerContext);
 		dbSetMeta(inspected.db!, 'library_id', pending.libraryId);
@@ -1084,17 +1064,10 @@ export async function confirmRebind(rt: MemoryV2Internal, token: string): Promis
 		inspected.db!.prepare('UPDATE purge_requests SET consumed_at = ? WHERE consumed_at IS NULL').run(now);
 		inspected.db!.prepare('UPDATE history_previews SET consumed_at = ? WHERE consumed_at IS NULL').run(now);
 		// 重新绑定作废旧身份的待办、未消费事件与相关在途任务；只归还尚未派发的预留。
-		const staleJobs = inspected.db!.prepare("SELECT id FROM background_jobs WHERE status IN ('queued', 'running', 'waiting-auth', 'waiting-quota')").all() as { id?: unknown }[];
+		const staleJobs = inspected.db!.prepare("SELECT id FROM background_jobs WHERE status IN ('queued', 'running', 'waiting-model')").all() as { id?: unknown }[];
 		for (const job of staleJobs) {
 			const jobId = typeof job.id === 'string' ? job.id : '';
 			if (!jobId) continue;
-			const pending = inspected.db!.prepare("SELECT quota_day, quota_month FROM background_requests WHERE job_id = ? AND dispatched = 0 AND outcome='reserved'").all(jobId) as { quota_day?: unknown; quota_month?: unknown }[];
-			for (const row of pending) {
-				const day = typeof row.quota_day === 'string' ? row.quota_day : '';
-				const month = typeof row.quota_month === 'string' ? row.quota_month : '';
-				if (day) inspected.db!.prepare("UPDATE meta SET value = CAST(MAX(0, CAST(value AS INTEGER) - 1) AS TEXT) WHERE key = ?").run('bg_calls:day:' + day);
-				if (month) inspected.db!.prepare("UPDATE meta SET value = CAST(MAX(0, CAST(value AS INTEGER) - 1) AS TEXT) WHERE key = ?").run('bg_calls:month:' + month);
-			}
 			inspected.db!.prepare("UPDATE background_requests SET outcome = 'released' WHERE job_id = ? AND dispatched = 0 AND outcome='reserved'").run(jobId);
 			inspected.db!.prepare("UPDATE background_jobs SET status = 'stale', error = 'rebind', claim_token = NULL, progress_json=NULL, updated_at = ? WHERE id = ?").run(now, jobId);
 		}
@@ -1109,5 +1082,6 @@ export async function confirmRebind(rt: MemoryV2Internal, token: string): Promis
 }
 
 function dbSetMeta(db: import('../knowledge/sqlite').SqliteDatabase, key: string, value: string): void {
-	db.prepare('INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+	db.prepare('UPDATE resident.meta SET value=? WHERE key=?').run(value,key);
+	db.prepare('UPDATE meta SET value=? WHERE key=?').run(value,key);
 }

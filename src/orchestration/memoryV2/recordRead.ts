@@ -218,7 +218,7 @@ export async function previewForm(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 		guard: { expectedResidents:residentBasis(existing),
 			previewExpiresAt:validityNotice==='future'?validity.from:eligibleNow?validity.until:undefined,
 			expectedConfigVersion: db ? metaNumber(db, 'pin_config_version') : 0,
-			expectedSettingsVersion: settings.configVersion, expectedPinned: editingWritable?.pinned },
+			expectedSettingsVersion: settings.configVersion, expectedVerification: editingWritable?.verification, expectedPinned: editingWritable?.pinned },
 		scopeType: resolved.scope.type,
 		visibility: {
 			scopeType: resolved.scope.type,

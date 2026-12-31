@@ -508,7 +508,7 @@ void test('S3-FIX2-WIRING 3：来源授权回调期间关闭总开关不发送�
 	assert.ok(recallText2.includes(manualText2), '手工来源与正常聊天继续');
 });
 
-void test('S3-FIX2-WIRING 4：指定日期查询不阻断聊天，无日期常驻安全省略且事件日期参与过滤', async t => {
+void test('S3-FIX2-WIRING 4：指定日期查询不阻断聊天，目录显示路标且动态事实按事件日期过滤', async t => {
 	const env = await setupFakeVault(t, 'date');
 	await env.memory.createRecord(memoryContext(env.cwd), {
 		summary: '会议常驻无日期 S3-FIX2-DATE-NONE：先列议程。', conditions: '', scopeType: 'workspace',
@@ -535,12 +535,13 @@ void test('S3-FIX2-WIRING 4：指定日期查询不阻断聊天，无日期常�
 	const resident = findSections(request, 'resident_memory');
 	assert.equal(resident.length, 1);
 	assert.ok(resident[0]!.section.text.includes('S3-FIX2-DATE-PIN'), '事件日期匹配的常驻条目应保留');
-	assert.equal(resident[0]!.section.text.includes('S3-FIX2-DATE-NONE'), false, '无事件日期常驻条目安全省略');
+	assert.equal(resident[0]!.section.text.includes('S3-FIX2-DATE-NONE'), true, '可见目录不因当前查询缺少日期而漏掉路标');
 	const recall = findSections(request, 'recalled_memory');
 	assert.equal(recall.length, 1);
 	const recallText = recall[0]!.section.text;
 	assert.ok(recallText.includes('S3-FIX2-DATE-RECALL'), '事件日期匹配的条目应进入动态块');
 	assert.equal(recallText.includes('S3-FIX2-DATE-OTHER'), false);
+	assert.equal(recallText.includes('S3-FIX2-DATE-NONE'),false);
 });
 
 void test('S3-FIX2-WIRING 5：真实会话目标替换撤销旧目标；下轮无关请求不重新召回旧主题', async t => {

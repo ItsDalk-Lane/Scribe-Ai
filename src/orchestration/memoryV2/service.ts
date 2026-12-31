@@ -1,3 +1,8 @@
+import {libraryView,archiveTopic} from './libraryView';
+import { editRule, type RuleRow, type RuleChange } from './habits';
+import { inTransaction } from './db';
+import { publish } from './pair';
+import { assertMasterEnabled } from './internal';
 import { clearHistoryIndex, invalidateHistoryDocument } from './history';
 import type { Workspace } from '../workspace';
 import type { SqliteModule } from '../knowledge/sqlite';
@@ -8,7 +13,7 @@ import {
 	setPin, getPinOrder, reorderPins, previewUndo, undoOperation, listUndoableOperations,
 } from './recordWrite';
 import { loadRecord } from './rows';
-import { listChanges, listImportBatches, listRelations, type ManagementPage, type VisibleImport, type VisibleOperation } from './managementHistory';
+import { listChanges, listRelations, type ManagementPage, type VisibleOperation } from './managementHistory';
 import { listConsolidationSuggestions, reviewConsolidation, type ConsolidationPage, type ConsolidationDecision } from './consolidationReview';
 import { listRecords, snapshotRecords, getRecord, getVersions, previewForm, addRelation, createDerivedItem, getDerivedItem, listInvalidations } from './recordRead';
 import {
@@ -30,7 +35,6 @@ import { createSearchEngine } from './searchOps';
 import { createDeepEngine, type DeepPanelResult, type DeepPreflightResult } from './deepOps';
 import { createWriteEngine } from './writeOps';
 import { createBackgroundEngine, type BackgroundJobInfo } from './backgroundOps';
-import { previewLegacyImport, confirmLegacyImport, undoLegacyImport, type LegacyImportPreview, type LegacyImportInput, type LegacyImportConfirmInput, type LegacyImportResult } from './legacyImportV2';
 import { createReceiptRuntime, type ProjectReceiptInput, type ProjectReceiptResult, type ReceiptIssueSearchMeta, type SavedMemoryV2Receipt } from './toolReceipts';
 import { DEFAULT_MEMORY_V2_DEEP_LIMITS, type MemoryV2DeepJobInfo, type MemoryV2SearchInput, type MemoryV2SearchResult, type MemoryV2ToolRunOptions, type MemoryV2WriteInput, type MemoryV2WritePreview, type MemoryV2WriteResult } from './toolTypes';
 import type { MemoryV2QuickCard } from './quickTypes';
@@ -51,6 +55,10 @@ export type { MemoryV2ServiceOptions } from './internal';
 export type { SourceAuthorizer } from './sources';
 
 export interface MemoryV2Service {
+	libraryView(ctx:MemoryV2Context):ReturnType<typeof libraryView>;
+	archiveTopic(ctx:MemoryV2Context,id:string,version:number,cold:boolean):Promise<void>;
+	listRules(ctx:MemoryV2Context):Promise<RuleRow[]>;
+	changeRule(ctx:MemoryV2Context,change:RuleChange):Promise<string>;
 	readonly vaultRoot: string;
 	readonly dbPath: string;
 	status(): Promise<MemoryV2DatabaseStatus>;
@@ -60,7 +68,6 @@ export interface MemoryV2Service {
 	getPinOrder(ctx: MemoryV2Context): Promise<{configVersion:number; orderedIds:string[]}>;
 	listRelations(ctx: MemoryV2Context): Promise<MemoryV2Relation[]>;
 	listChanges(ctx: MemoryV2Context, before?: number): Promise<ManagementPage<VisibleOperation>>;
-	listImportBatches(ctx: MemoryV2Context, before?: number): Promise<ManagementPage<VisibleImport>>;
 	backgroundPaused(): boolean;
 	management(ctx?: MemoryV2Context): Promise<MemoryV2ManagementView>;
 	// 记录与常驻
@@ -121,6 +128,8 @@ export interface MemoryV2Service {
 	confirmRebind(token: string): Promise<MemoryV2RebindResult>;
 	getOperation(idOrDedupe: string): Promise<MemoryV2Operation | undefined>;
 	// 第三阶段快速路径：双块、独立预算、本地检索与快照恢复
+	residentPage: import('./quickEngine').QuickEngine['residentPage'];
+	dispatched: import('./quickEngine').QuickEngine['dispatched'];
 	quickPrepare(ctx: MemoryV2Context | undefined, input: MemoryV2QuickPrepareInput): Promise<MemoryV2QuickResult>;
 	quickRestore(ctx: MemoryV2Context | undefined, input: MemoryV2QuickRestoreInput): Promise<MemoryV2QuickResult>;
 	quickValidate(ctx: MemoryV2Context | undefined, input: MemoryV2QuickValidateInput): Promise<MemoryV2QuickValidateResult>;
@@ -158,7 +167,6 @@ export interface MemoryV2Service {
 	projectToolReceipt(ctx: MemoryV2Context, input: ProjectReceiptInput): Promise<ProjectReceiptResult>;
 	validateToolReceipt(ctx: MemoryV2Context, descriptor: SavedMemoryV2Receipt, grant?: import('./types').MemoryV2TaskGrant | null): Promise<boolean>;
 	recordDeliveredReceipt(token: string, descriptor: SavedMemoryV2Receipt, content: string): void;
-	// 第五阶段后台提取/整理/主题重建与旧库导入
 	backgroundNotifyCommitted(conversationId: string, entries: readonly unknown[]): void;
 	backgroundPersistIntent(conversationId: string, entries: readonly unknown[]): Promise<void>;
 	backgroundNotifyConversationDeleted(conversationId: string): void;
@@ -171,16 +179,14 @@ export interface MemoryV2Service {
 	backgroundResume(): void;
 	backgroundCancel(jobId: string, ctx: MemoryV2Context): Promise<boolean>;
 	backgroundRetry(jobId: string, ctx: MemoryV2Context): Promise<boolean>;
-	memoryQuotas(ctx: MemoryV2Context): Promise<{ background: MemoryV2QuotaSnapshot; deep: MemoryV2QuotaSnapshot } | undefined>;
+	memoryQuotas(ctx: MemoryV2Context): Promise<{ deep: MemoryV2QuotaSnapshot } | undefined>;
 	backgroundRebuildIndex(ctx: MemoryV2Context): Promise<number>;
 	backgroundListJobs(ctx: MemoryV2Context | undefined): Promise<BackgroundJobInfo[]>;
 	backgroundInvalidateConversation(conversationId: string): Promise<number>;
 	/** 当前后台提取/整理接收方；提交入口必须把它们与主聊天接收方分别绑定。 */
+	backgroundReconfigure(configuration:string,expected?:number): Promise<number|undefined>;
 	backgroundReceivers(): { extract?: MemoryV2RecipientBinding; consolidate?: MemoryV2RecipientBinding };
 	backgroundNotifyRecordsChanged(ctx: MemoryV2Context | undefined, topics?: readonly string[]): void;
-	previewLegacyImport(ctx: MemoryV2Context | undefined, input: LegacyImportInput): Promise<LegacyImportPreview>;
-	confirmLegacyImport(ctx: MemoryV2Context | undefined, input: LegacyImportConfirmInput): Promise<LegacyImportResult>;
-	undoLegacyImport(ctx: MemoryV2Context | undefined, batchId: string): Promise<{ undone: number; protected: number }>;
 }
 
 export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2Service {
@@ -240,6 +246,27 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 		vaultRoot,
 		dbPath: rt.db.path,
 		status: () => rt.db.status(),
+		libraryView:ctx=>libraryView(rt,ctx),
+		archiveTopic:(ctx,id,version,cold)=>archiveTopic(rt,ctx,id,version,cold),
+		async listRules(ctx) {
+			actorOf(rt,ctx);
+			await assertContextWritable(rt,ctx);
+			const db=await rt.db.readDb();
+			return db?db.prepare('SELECT * FROM resident.rules ORDER BY rank,id').all() as unknown as RuleRow[]:[];
+		},
+		async changeRule(ctx,change) {
+			await assertContextWritable(rt,ctx);
+			const db=await rt.db.writeDb();
+			const id=inTransaction(db,()=>{
+				actorOf(rt,ctx);
+				assertMasterEnabled(db);
+				const rule=editRule(db,change,rt.now());
+				publish(db);
+				return rule;
+			});
+			notify({kind:'record'});
+			return id;
+		},
 		dispose: async () => { clearHistoryIndex(rt); receipts.dispose(); writes.dispose(); await background.dispose(); await deepEngine.dispose(); listeners.clear(); rt.db.close(); },
 		async resolveWorkspace(workspace?: Workspace) {
 			const libraryId = await libraryIdForVault(vaultRoot);
@@ -251,7 +278,6 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 		getPinOrder: ctx=>getPinOrder(rt,ctx),
 		listRelations: ctx=>listRelations(rt,ctx),
 		listChanges: (ctx,before)=>listChanges(rt,ctx,before),
-		listImportBatches: (ctx,before)=>listImportBatches(rt,ctx,before),
 		backgroundPaused: ()=>background.isPaused(),
 		async management(ctx?: MemoryV2Context): Promise<MemoryV2ManagementView> {
 			actorOf(rt, ctx);
@@ -381,6 +407,7 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 			const rows = await import('./rows');
 			return rows.getOperationById(db, idOrDedupe) ?? rows.getOperationByDedupe(db, idOrDedupe);
 		},
+		residentPage:(ctx,input)=>quick.residentPage(ctx,input),dispatched:(selection,sheet,ids,pages)=>quick.dispatched(selection,sheet,ids,pages),
 		quickPrepare: (ctx, input) => withRetrievalPriority(() => quick.prepare(ctx, input)),
 		quickRestore: (ctx, input) => withRetrievalPriority(() => quick.restore(ctx, input)),
 		quickValidate: (ctx, input) => withRetrievalPriority(() => quick.validate(ctx, input)),
@@ -465,19 +492,30 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 			const db = await rt.db.readDb();
 			if (!db) return undefined;
 			const at = rt.now();
-			return {background:background.quotaSnapshot(db,ctx,at),deep:deepEngine.quotaSnapshot(db,ctx,at)};
+			return {deep:deepEngine.quotaSnapshot(db,ctx,at)};
 		},
 		backgroundRebuildIndex: (ctx) => background.rebuildIndex(ctx),
 		backgroundListJobs: (ctx) => background.listJobs(ctx),
 		backgroundInvalidateConversation: (conversationId) => background.invalidateConversation(conversationId),
+		backgroundReconfigure: async (configuration,expected) => {
+			const db=await rt.db.readDb();
+			if(!db) return;
+			return inTransaction(db,()=>{
+				const row=db.prepare('UPDATE executor SET configuration=configuration+1 WHERE id=1 AND (? IS NULL OR configuration=?) RETURNING configuration')
+					.get(expected??null,expected??null);
+				if(!row) return;
+				db.prepare("INSERT INTO meta(key,value) VALUES('organizer',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(configuration);
+				db.exec(`UPDATE background_jobs SET status=CASE WHEN dispatch_outcome IN ('unknown','received') THEN 'failed' ELSE 'queued' END,
+				error=CASE WHEN dispatch_outcome IN ('unknown','received') THEN 'unknown-dispatch' ELSE 'receiver-changed' END,claim_token=NULL
+				WHERE status IN ('running','waiting-model') AND kind!='index'`);
+				return Number(row.configuration);
+			});
+		},
 		backgroundReceivers: () => ({
-			extract: normalizeRecipientBinding(options.background?.resolveExtractReceiver?.()),
-			consolidate: normalizeRecipientBinding(options.background?.resolveConsolidateReceiver?.()),
+			extract: normalizeRecipientBinding(options.background?.resolveReceiver?.()),
+			consolidate: normalizeRecipientBinding(options.background?.resolveReceiver?.()),
 		}),
 		backgroundNotifyRecordsChanged: (ctx, topics) => background.notifyRecordsChanged(ctx, topics),
-		previewLegacyImport: (ctx, input) => previewLegacyImport(rt, ctx, input),
-		confirmLegacyImport: async (ctx, input) => { const res = await confirmLegacyImport(rt, ctx, input); notifyCtx('record', ctx); return res; },
-		undoLegacyImport: async (ctx, batchId) => { const res = await undoLegacyImport(rt, ctx, batchId); notifyCtx('record', ctx); return res; },
 	};
 }
 

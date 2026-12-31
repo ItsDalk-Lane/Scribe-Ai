@@ -86,7 +86,7 @@ void test('S4-WRITE 2：普通对话仅写本对话；常驻和个人共享先�
 	const instruction = '记住并设为常驻：发布前先跑测试。';
 	let preview: MemoryV2WritePreview | undefined;
 	const before = (await service.listRecords(ctx, {})).length;
-	const pinned = await service.write(ctx, { action: 'remember', quote: instruction, scope: 'workspace', text: '发布前先跑测试。', pin: true },
+	const pinned = await service.write(ctx, { action: 'remember', quote: instruction, scope: 'personal', text: '发布前先跑测试。', pin: true },
 		writeOptions(grant, instruction, { onWritePreview: (item: MemoryV2WritePreview) => { preview = item; } }));
 	assert.equal(pinned.status, 'preview');
 	assert.equal(pinned.id, null);
@@ -99,7 +99,7 @@ void test('S4-WRITE 2：普通对话仅写本对话；常驻和个人共享先�
 	assert.equal((await service.listRecords(ctx, {})).length, before);
 	// 再次发起预览并确认两次：只保存一条，第二次返回相同结果。
 	const previews: MemoryV2WritePreview[] = [];
-	const again = await service.write(ctx, { action: 'remember', quote: instruction, scope: 'workspace', text: '发布前先跑测试。', pin: true },
+	const again = await service.write(ctx, { action: 'remember', quote: instruction, scope: 'personal', text: '发布前先跑测试。', pin: true },
 		writeOptions(grant, instruction, { onWritePreview: (item: MemoryV2WritePreview) => { previews.push(item); } }));
 	assert.equal(again.status, 'preview');
 	const pendingId = previews[0]!.id;
@@ -111,6 +111,9 @@ void test('S4-WRITE 2：普通对话仅写本对话；常驻和个人共享先�
 	assert.equal(first.id, confirmed.id);
 	const records = await service.listRecords(ctx, {});
 	assert.equal(records.length, before + 1);
+	assert.ok((await service.listRules(ctx)).some(row=>row.record_id===confirmed.id && !row.deleted));
+	const opened=await service.quickPrepare(ctx,{instruction,grant});
+	assert.ok(opened.residentCards.some(card=>card.id.startsWith('R') && card.text==='发布前先跑测试。'));
 	assert.equal((await service.getRecord(ctx, confirmed.id!))?.pinned, true);
 	// 另一个工作区无法确认该预览。
 	const otherDir = await tempDirectory(t);
@@ -208,7 +211,9 @@ void test('S4-WRITE 4：仅设为常驻走常驻设置不伪造更正版本；�
 	assert.equal(applied.status, 'applied');
 	const record = await service.getRecord(ctx, created.id!);
 	assert.equal(record?.version, 1, '只改常驻不得增加内容版本');
-	assert.equal(record?.pinned, true);
+	assert.equal(record?.pinned,false,'跨范围确认保留原记录');
+	assert.notEqual(applied.id,created.id);
+	assert.equal((await service.getRecord(ctx,applied.id!))?.pinned,true);
 	// 另一份常驻预览在确认前撤销工具写入用途：待办失效，不能继续写入。
 	const text2 = '记住：另一条常驻规则。';
 	const other = await service.write(ctx, { action: 'remember', quote: text2, text: '另一条常驻规则。' }, writeOptions(grant, text2));

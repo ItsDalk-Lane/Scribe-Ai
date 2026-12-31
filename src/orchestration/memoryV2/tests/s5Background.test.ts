@@ -23,8 +23,8 @@ async function setup(t: Parameters<typeof makeService>[0], options: {
 		conversations: store,
 		authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => EXTRACT_RECIPIENT,
-			resolveConsolidateReceiver: () => EXTRACT_RECIPIENT,
+			resolveReceiver: () => EXTRACT_RECIPIENT,
+
 			send: async request => {
 				calls.push(request);
 				await request.beforeSend?.('https://bg.example/v1/chat/completions');
@@ -32,10 +32,9 @@ async function setup(t: Parameters<typeof makeService>[0], options: {
 				await request.onDispatch?.('https://bg.example/v1/chat/completions', 0);
 				return response(JSON.stringify({ candidates: [] }));
 			},
-			limits: { ...(options.limits ?? {}) },
 		},
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true, ...(options.consolidate ? { consolidateEnabled: true, consolidateAuthorized: true } : {}) });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,   ...(options.consolidate ? {   } : {}) });
 	const ctx: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: { mode: 'vault', path: vault } };
 	return { vault, store, service, ctx, calls };
 }
@@ -49,7 +48,7 @@ async function seedAuthorizedTask(vault: string, service: ReturnType<typeof make
 	const grant = await service.captureGrant(ownerContext(), {
 		request: { conversationId: id, instruction, refs: [] },
 		entry: 'agent', capturedBy: 'submit', recipient: EXTRACT_RECIPIENT, workspace: { mode: 'vault', path: vault },
-		taskId, extractAuthorized: true, extractRecipient: EXTRACT_RECIPIENT,
+		taskId,  extractRecipient: EXTRACT_RECIPIENT,
 	});
 	await store.append(id, [
 		startEntry(id, taskId, instruction, { workspace: { mode: 'vault', path: vault }, memoryV2Grant: grant } as never),
@@ -77,7 +76,7 @@ void test('S5-BG M18：获准完成任务入队提取，固定两段请求，候
 	assert.equal(request.messages.length, 1);
 	assert.equal(request.messages[0]!.role, 'user');
 	assert.deepEqual(request.tools, []);
-	assert.equal(request.temperature, 0);
+	assert.equal(request.temperature,undefined);
 	assert.equal(request.usageKind, 'memory-extract');
 	const prefix = '本次输入（只读 JSON）\n';
 	assert.equal(request.messages[0]!.content.startsWith(prefix), true);
@@ -207,7 +206,7 @@ void test('S5-BG M19：来源撤回后在途与排队任务失效，重新提炼
 	assert.equal(jobs.every(job => job.status === 'stale' || job.status === 'cancelled'), true);
 });
 
-void test('S5-BG 配额：后台四项共用日限额，耗尽进入等待额度，未派发归还可重试', async t => {
+void test('S5-BG 后台派发忽略旧额度', async t => {
 	const { vault, service, calls } = await setup(t, { limits: { dailyLimit: 1 } });
 	await seedAuthorizedTask(vault, service, { id: 'c1', taskId: 't1' });
 	await seedAuthorizedTask(vault, service, { id: 'c2', taskId: 't2', instruction: '以后归档前先校验清单。' });
@@ -215,10 +214,10 @@ void test('S5-BG 配额：后台四项共用日限额，耗尽进入等待额度
 	service.backgroundNotifyCommitted('c2', [finishEntry('t2', 'done')]);
 	await service.backgroundFlush();
 	await service.backgroundDrain();
-	// 第一次成功，第二次因日限额等待。
-	assert.equal(calls.length, 1);
+	// 旧限额不会阻止第二次派发。
+	assert.equal(calls.length, 2);
 	const jobs = await service.backgroundListJobs(ownerContext());
-	assert.equal(jobs.some(job => job.status === 'waiting-quota'), true);
+	assert.equal(jobs.some(job => job.status === 'success'), true);
 });
 
 void test('S5-BG 重启恢复：未派发 running 重新入队，已派发未知保留占用不重试', async t => {

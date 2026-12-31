@@ -157,6 +157,7 @@ export interface MemoryV2RecordVersion {
 
 export interface MemoryV2PreviewGuard {
 	expectedResidents?: string;
+	expectedVerification?: MemoryV2Verification;
 	previewExpiresAt?: number;
 	expectedConfigVersion?: number;
 	expectedSettingsVersion?: number;
@@ -343,6 +344,9 @@ export interface MemoryV2FormPreview {
 export interface MemoryV2LibrarySettings {
 	masterEnabled: boolean;
 	residentEnabled: boolean;
+	residentLines: number;
+	residentBytes: number;
+	/** 仅用于兼容派发诊断，按字节换算。 */
 	residentBudgetTokens: number;
 	recallEnabled: boolean;
 	recallBudgetTokens: number;
@@ -350,10 +354,6 @@ export interface MemoryV2LibrarySettings {
 	localSemantic: boolean;
 	historyEnabled: boolean;
 	historyArchived: boolean;
-	extractEnabled: boolean;
-	extractAuthorized: boolean;
-	consolidateEnabled: boolean;
-	consolidateAuthorized: boolean;
 	deepEnabled: boolean;
 	deepAuthorized: boolean;
 }
@@ -462,8 +462,6 @@ export interface MemoryV2CaptureGrantInput {
 	parentGrant?: MemoryV2TaskGrant;
 	/** 额外约束（例如排队消息自身已捕获的授权）：中途指令与它们取交集。 */
 	narrowGrantIds?: string[];
-	extractAuthorized?: boolean;
-	consolidateAuthorized?: boolean;
 	deepAuthorized?: boolean;
 	deepRecipient?: MemoryV2RecipientInput;
 	extractRecipient?: MemoryV2RecipientInput;
@@ -539,14 +537,13 @@ export interface MemoryV2HistoryPreview {
 	recipient?: MemoryV2RecipientBinding;
 	estimatedInputBytes: number;
 	maxInputBytes: number;
-	/** S5-FIX1：预览必须给出工作区、完整日期范围、输出预算与费用估算；费率缺失时明确未知。 */
+	/** S5-FIX1：工作区、完整日期范围及实际可投影的字节。 */
 	workspaceKey: string;
 	dateRange: { start: string | null; end: string | null };
-	maxOutputTokens: number;
 	costEstimate: { known: boolean; input?: number; output?: number; endpoint?: string; projectedExtractBytes?: number;
 		inputTokensKnown?: boolean; method?: 'protocol-limit' };
 	/** S5-FIX2：按任务数与可能裁决估算的请求数。 */
-	requestCount?: { extract: number; reconcileMax: number };
+	requestCount?: { extract: number };
 }
 
 export interface MemoryV2DatabaseStatus {

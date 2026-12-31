@@ -1,5 +1,5 @@
 import { clearHistoryIndex } from './history';
-import { recordConsent, receivers } from './recipientConsent';
+import { recordConsent } from './recipientConsent';
 import { inTransaction } from './db';
 import {
 	actorOf, assertContextWritable, readLibrarySettings, readWorkspaceOverride, settingsConfigVersion, settingsViewFor,
@@ -18,7 +18,7 @@ function saveLibrary(db: import('../knowledge/sqlite').SqliteDatabase, library: 
 	const next = previous + 1;
 	db.prepare(`INSERT INTO settings(scope_key, values_json, updated_at, config_version) VALUES ('library', ?, ?, ?)
 		ON CONFLICT(scope_key) DO UPDATE SET values_json = excluded.values_json, updated_at = excluded.updated_at, config_version = excluded.config_version`)
-		.run(JSON.stringify(library), now, next);
+		.run(JSON.stringify(library,(key,value:unknown)=>['residentBudgetTokens','recallBudgetTokens','recallLimit'].includes(key)?undefined:value), now, next);
 	return next;
 }
 
@@ -54,17 +54,11 @@ export async function updateLibrarySettings(rt: MemoryV2Internal, ctx: MemoryV2C
 		recordConsent(rt,db,validated);
 		saveLibrary(db, next, now);
 		if ((next.masterEnabled === false && current.masterEnabled === true) || validated.masterEnabled === false) {
+			db.exec("UPDATE executor SET cancelled=1; DELETE FROM maintenance_requests; DELETE FROM background_events WHERE consumed_at IS NULL; UPDATE background_jobs SET status='cancelled',claim_token=NULL,error='master-off' WHERE status IN ('queued','running','waiting-model')");
 			revokeAllGrantsInDb(db, 'master-off', now);
 			invalidatePendingDeliveriesInDb(db, 'master-off', now);
 			clearModelAuthorizationsInDb(db, now);
 		} else {
-			// 旧接收方可能仍有单次历史批次授权。显式撤权不依赖自动学习开关曾经打开。
-			if (validated.extractAuthorized === false || (validated.extractEnabled === false && (current.extractEnabled || current.extractAuthorized))) {
-				revokePurposeInDb(db, 'auto-extract', 'extract-disabled', now);
-			}
-			if (validated.consolidateAuthorized === false || (validated.consolidateEnabled === false && (current.consolidateEnabled || current.consolidateAuthorized))) {
-				revokePurposeInDb(db, 'consolidate', 'consolidate-disabled', now);
-			}
 			if (validated.deepAuthorized === false || (validated.deepEnabled === false && (current.deepEnabled || current.deepAuthorized))) {
 				revokePurposeInDb(db, 'deep', 'deep-disabled', now);
 			}
@@ -77,8 +71,6 @@ export async function updateLibrarySettings(rt: MemoryV2Internal, ctx: MemoryV2C
 	if (validated.masterEnabled === false) lifetime?.cancel(['extract', 'consolidate', 'deep', 'vector']);
 	else {
 		if (validated.localSemantic === false) lifetime?.cancel(['vector']);
-		if (validated.extractAuthorized === false || validated.extractEnabled === false) lifetime?.cancel(['extract']);
-		if (validated.consolidateAuthorized === false || validated.consolidateEnabled === false) lifetime?.cancel(['consolidate']);
 		if (validated.historyEnabled === false || validated.historyArchived === false || validated.deepAuthorized === false || validated.deepEnabled === false) lifetime?.cancel(['deep']);
 	}
 	return view;
@@ -132,8 +124,8 @@ export async function recheckRecipients(rt:MemoryV2Internal,ctx:MemoryV2Context)
 	if(!db || !rt.options.lifetime?.accepts(undefined)) return;
 	const raw=readLibrarySettings(db), effective=readLibrarySettings(db,rt);
 	const patch:Partial<MemoryV2LibrarySettings>={};
-	for(const key of receivers) {
-		const name=(key+'Authorized') as 'deepAuthorized'|'extractAuthorized'|'consolidateAuthorized';
+	for(const key of ['deep'] as const) {
+		const name=(key+'Authorized') as 'deepAuthorized';
 		if(raw[name]&&!effective[name]) patch[name]=false;
 	}
 	if(Object.keys(patch).length) await updateLibrarySettings(rt,ctx,patch);

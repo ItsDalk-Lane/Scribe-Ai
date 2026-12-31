@@ -518,9 +518,13 @@ void test('S4-FIX1-W4：小窗口真实组装按完整证据组裁减回执并�
 		const host2 = openHost(t, vault.app, vault.cwd, reopened, reopenedStore, [
 			(request: ModelRequest) => {
 				const receipt = request.messages.find(message => message.toolCallId === 'window-search');
-				assert.ok(receipt);
-				const parsed = JSON.parse(receipt.content) as { status: string };
-				assert.equal(parsed.status, 'stale');
+				if (!receipt) {
+					assert.equal(contextWindow,12288,'较大窗口应保留失效回执');
+					assert.ok(!request.messages.some(m=>m.toolCalls?.some(call=>call.id==='window-search')),'不能只留下孤立调用');
+				} else {
+					const parsed = JSON.parse(receipt.content) as {status:string};
+					assert.equal(parsed.status,'stale');
+				}
 				return emptyModelResponse('继续。');
 			},
 		], { contextLimits: () => ({ contextWindow, maxTokens: 1024 }), modules: [createMemoryTools(() => 'v2')] });

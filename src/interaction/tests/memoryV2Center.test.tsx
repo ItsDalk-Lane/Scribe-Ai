@@ -33,7 +33,7 @@ async function chooseOption(label: string, optionText: string | RegExp) {
 	dispatchInDom(() => { fireEvent.pointerDown(option, { pointerType: 'mouse' }); fireEvent.click(option); });
 }
 
-void test('有旧版资料时，设置只管理 V2，旧版记忆仍可从整理与历史导入', async t => {
+void test('有旧资料时新库仍从空白开始，界面没有导入入口', async t => {
 	mockModalHost(t);
 	const { MemoryV2Content } = await import('../memoryV2/MemoryV2Center');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
@@ -46,7 +46,7 @@ void test('有旧版资料时，设置只管理 V2，旧版记忆仍可从整理
 		services: { memoryV2: service, settings, communication: { models: {} } },
 		saveMemoryV2Options: async () => assert.fail('切换总开关不应重写无附加授权的模型设置'),
 	} as unknown as MemoryHost;
-	await service.updateLibrarySettings(context, { masterEnabled: true, residentBudgetTokens: 2_100, recallBudgetTokens: 900, recallLimit: 5 });
+	await service.updateLibrarySettings(context,{masterEnabled:true,residentLines:210,residentBytes:21000});
 	const { record } = await service.createRecord(context, { scopeType: 'workspace', summary: '保留已有记忆' });
 	const portal = document.body.createDiv();
 	t.after(() => portal.remove());
@@ -66,19 +66,17 @@ void test('有旧版资料时，设置只管理 V2，旧版记忆仍可从整理
 		await until(async () => {
 			const { library } = await service.getSettings(context);
 			assert.equal(library.masterEnabled, enabled);
-			assert.deepEqual([library.residentBudgetTokens, library.recallBudgetTokens, library.recallLimit], [2_100, 900, 5]);
+			assert.deepEqual([library.residentLines,library.residentBytes],[210,21000]);
 		});
 	}
 	assert.equal((await service.getRecord(context, record.id))?.summary, record.summary);
 	dispatchInDom(() => fireEvent.click(screen.getByRole('tab', { name: 'Organize & history' })));
-	await click('Import legacy');
-	await until(() => assert.ok(screen.getByRole('heading', { name: 'Import legacy memories' })));
-	assert.ok(screen.getByText(/旧版资料/u));
-	await click('Preview');
-	await until(() => assert.ok(screen.queryByRole('button', { name: 'Refresh preview' })));
+	assert.equal(screen.queryByText('Import legacy'),null);
+	assert.equal((await service.listRecords(context,{})).length,1);
+
 });
 
-void test('记忆最小管理表单：无模型新建常驻、预览确认、调序、编辑冲突、停用恢复、忘记撤销、二次确认清除与跨区只读', async t => {
+void test('记忆最小管理表单：无模型建档、预览确认、编辑冲突、停用恢复、忘记撤销、二次确认清除与跨区只读', async t => {
 	mockModalHost(t);
 	const { MemoryV2Content } = await import('../memoryV2/MemoryV2Center');
 	const { PortalProvider } = await import('../../ui/host/PortalProvider');
@@ -106,8 +104,8 @@ void test('记忆最小管理表单：无模型新建常驻、预览确认、调
 
 	// 键盘切页必须同步焦点、选中状态和实际页面。
 	const tabs=screen.getAllByRole('tab');
-	for(const [from,key,to,page] of [[0,'ArrowRight',1,'sent'],[1,'End',3,'settings'],[3,'Home',0,'list'],
-		[0,'ArrowLeft',3,'settings'],[3,'ArrowRight',0,'list']] as const){
+	for(const [from,key,to,page] of [[2,'ArrowRight',3,'sent'],[3,'End',5,'settings'],[5,'Home',0,'rules'],[0,'ArrowLeft',5,'settings'],[5,'ArrowRight',0,'rules'],[0,'ArrowRight',1,'directory'],[1,'ArrowRight',2,'list']] as const){
+
 		dispatchInDom(()=>{tabs[from]!.focus();fireEvent.keyDown(tabs[from]!,{key});});
 		await until(()=>{
 			assert.equal(document.activeElement===tabs[to],true);
@@ -116,8 +114,8 @@ void test('记忆最小管理表单：无模型新建常驻、预览确认、调
 		});
 	}
 
-	// 新增常驻：预览可见范围、短文和预算，确认后保存。
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'New resident' })));
+	// 档案表单只保存项目资料。
+	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'New memory' })));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Title'), { target: { value: '引用保留出处' } }));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Short text'), { target: { value: '引用资料时保留来源链接。' } }));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Full content'), { target: { value: '引用外部资料时，在对应段落保留来源链接，区分原文与推断。' } }));
@@ -125,37 +123,29 @@ void test('记忆最小管理表单：无模型新建常驻、预览确认、调
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await waitFor(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
 	assert.match(container.textContent ?? '', /Only this verified workspace/u);
-	assert.match(container.textContent ?? '', /Estimated resident budget/u);
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save memory' })));
-	await until(() => assert.equal(screen.getByRole<HTMLButtonElement>('button', { name: 'New resident' }).disabled, false));
+	await until(() => assert.equal(screen.getByRole<HTMLButtonElement>('button', { name: 'New memory' }).disabled, false));
 	await until(async () => assert.equal((await service.listRecords(alphaCtx)).length, 1));
 	const firstList = await service.listRecords(alphaCtx);
 	const first = firstList[0]!;
-	assert.equal(first.pinned, true);
+	assert.equal(first.pinned, false);
 	assert.equal(first.version, 1);
 
-	// 第二条常驻，然后调序（不改变正文版本）与取消常驻。
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'New resident' })));
+	// 再保存一条档案。
+	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'New memory' })));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Short text'), { target: { value: '发布前先运行测试。' } }));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await waitFor(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save memory' })));
 	await until(async () => assert.equal((await service.listRecords(alphaCtx)).length, 2));
 	const second = (await service.listRecords(alphaCtx)).find(item => item.summary === '发布前先运行测试。')!;
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: /发布前先运行测试/u })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: /发布前先运行测试/u })));
-	await waitFor(() => assert.ok(within(screen.getByRole('group', { name: /发布前先运行测试/u })).getByRole('button', { name: 'Move up' })));
-	dispatchInDom(() => fireEvent.click(within(screen.getByRole('group', { name: /发布前先运行测试/u })).getByRole('button', { name: 'Move up' })));
-	await until(async () => {
-		const pinned = await service.listRecords(alphaCtx, { pinned: true });
-		assert.equal(pinned[0]!.id, second.id);
-	});
+
 	assert.equal((await service.getRecord(alphaCtx, second.id))?.version, 1);
-	await until(() => assert.equal(screen.getByRole<HTMLButtonElement>('button', { name: 'Unpin' }).disabled, false));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Unpin' })));
-	await until(async () => assert.equal((await service.getRecord(alphaCtx, second.id))?.pinned, false));
 
 	await awaitRefresh(() => {
 		assert.equal(Boolean(screen.queryByRole('button', { name: 'Unpin' })), false);
@@ -169,6 +159,8 @@ void test('记忆最小管理表单：无模型新建常驻、预览确认、调
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
 	await service.correctRecord(alphaCtx, { id: first.id, expectedVersion: 1, summary: '外部连接先完成的新短文。' });
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Short text'), { target: { value: '界面草稿短文。' } }));
+	assert.equal(screen.getByLabelText<HTMLTextAreaElement>('Full content').value,first.body);
+	assert.equal(screen.getByLabelText<HTMLInputElement>('Title').value,first.title);
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
 	await waitFor(() => assert.match(container.textContent ?? '', /changed elsewhere/u));
 	assert.match(container.textContent ?? '', /外部连接先完成的新短文/u);
@@ -227,36 +219,46 @@ void test('记忆最小管理表单：无模型新建常驻、预览确认、调
 		assert.equal((await service.getSettings(alphaCtx)).library.historyArchived, false);
 		assert.ok(!screen.queryByLabelText('Include archived chats'));
 	});
-	await chooseOption('Budget scope', 'Vault defaults');
-	const residentInput = await waitFor(() => screen.getByLabelText<HTMLInputElement>('Pinned budget'));
+
+	const residentInput = await waitFor(() => screen.getByLabelText<HTMLInputElement>('Opening bytes'));
 	dispatchInDom(() => fireEvent.change(residentInput, { target: { value: '199' } }));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save vault defaults' })));
 	await waitFor(() => assert.match(container.textContent ?? '', /Enter an integer in this range/u));
-	assert.equal((await service.getSettings(alphaCtx)).library.residentBudgetTokens, 1_200);
+	assert.equal((await service.getSettings(alphaCtx)).library.residentBytes, 25_000);
 	dispatchInDom(() => fireEvent.change(residentInput, { target: { value: '2000' } }));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save vault defaults' })));
-	await until(async () => assert.equal((await service.getSettings(alphaCtx)).library.residentBudgetTokens, 2_000));
+	await until(async () => assert.equal((await service.getSettings(alphaCtx)).library.residentBytes, 2_000));
 	await awaitRefresh(() => {
-		assert.equal(screen.getByLabelText<HTMLInputElement>('Pinned budget').value, '2000');
+		assert.equal(screen.getByLabelText<HTMLInputElement>('Opening bytes').value, '2000');
 		assert.equal(screen.getByRole<HTMLButtonElement>('combobox',{name:'Budget scope'}).disabled,false);
 		assert.match(container.textContent ?? '',/Settings saved/u);
 	});
 	await chooseOption('Budget scope', 'This workspace');
-	const limitInput = await waitFor(() => screen.getByLabelText<HTMLInputElement>('Items per task · inherited'));
-	dispatchInDom(() => fireEvent.change(limitInput, { target: { value: '5' } }));
+	assert.equal(screen.queryByLabelText('Opening bytes'),null);
+	dispatchInDom(()=>fireEvent.click(screen.getByLabelText('Automatic recall · inherited')));
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save for this workspace' })));
-	await until(async () => assert.equal((await service.getSettings(alphaCtx)).effective.recallLimit, 5));
+	await until(async()=>assert.equal((await service.getSettings(alphaCtx)).effective.recallEnabled,false));
 	await until(() => assert.equal(screen.getByRole<HTMLButtonElement>('button', { name: 'Restore inheritance' }).disabled, false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Restore inheritance' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Confirm · Restore inheritance' })));
-	await until(async () => assert.equal((await service.getSettings(alphaCtx)).effective.recallLimit, 3));
+	await until(async()=>assert.equal((await service.getSettings(alphaCtx)).effective.recallEnabled,true));
 
 	dispatchInDom(() => fireEvent.click(screen.getByRole('tab', { name: 'Memories' })));
 	// 跨区管理只读：切换工作区后隐藏新增，旧工作区条目不可见。
 	await chooseOption('Workspace', /beta/iu);
 	await until(() => assert.match(container.textContent ?? '', /read-only/u));
-	assert.equal(screen.queryByRole('button', { name: 'New resident' }), null);
+	assert.equal(screen.queryByRole('button', { name: 'New memory' }), null);
 	assert.equal(screen.queryByRole('button', { name: 'New memory' }), null);
 	await waitFor(() => assert.match(container.textContent ?? '', /Beta 工作区专属规则/u));
 	assert.doesNotMatch(container.textContent ?? '', /发布前先运行测试/u, '跨区视图不显示其他工作区条目');
+});
+
+void test('A05 记忆整理模型沿用全部可用文本模型，排除向量模型和已停用服务商',async t=>{
+	mockModalHost(t);
+	const {modelList}=await import('../memoryV2/SettingsData');
+	const settings={providerModels:{local:['local-text','vector'],custom:['custom-text','forced-thinking'],disabled:['text']},
+		disabledProviderIds:['disabled']};
+	const host={services:{settings,communication:{models:{modelType:(_provider:string,model:string)=>model==='vector'?'embedding':'text'}}}} as unknown as MemoryHost;
+	assert.deepEqual(modelList(host).map(item=>item.model),['local-text','custom-text','forced-thinking']);
 });

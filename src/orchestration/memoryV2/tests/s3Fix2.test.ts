@@ -237,8 +237,8 @@ void test('S3-FIX2 4：事件日期独立于生效时间，指定日期筛选统
 	const datedInstruction = '请只看2024年02月01日会议信息';
 	const datedGrant = await grantFor(t, service, ctx, datedInstruction);
 	const prepared = await service.quickPrepare(ctx, { instruction: datedInstruction, grant: datedGrant });
-	assert.equal(prepared.residentCards.some(card => card.recordId === undatedPin.record.id), false, '无事件日期的常驻条目在指定日期查询中安全省略');
-	assert.equal(prepared.residentCards.some(card => card.recordId === datedPin.record.id), true, '事件日期匹配的常驻条目应保留');
+	assert.equal(prepared.residentCards.some(card => card.refs.some(ref=>ref.startsWith(undatedPin.record.id+'@'))), true, '主题目录与动态事件日期筛选独立');
+	assert.equal(prepared.residentCards.some(card => card.refs.some(ref=>ref.startsWith(datedPin.record.id+'@'))), true, '事件日期匹配的常驻条目应保留');
 	assert.equal(prepared.recallCards.some(card => card.recordId === datedRecall.record.id), true, '事件日期匹配的动态条目应保留');
 	assert.equal(prepared.recallCards.some(card => card.recordId === otherRecall.record.id), false, '另一事件日期的条目不得命中');
 	assert.equal(prepared.recallCards.some(card => card.recordId === casualRecall.record.id), false, '正文偶然出现的日期不得当作事件日期');
@@ -249,13 +249,13 @@ void test('S3-FIX2 4：事件日期独立于生效时间，指定日期筛选统
 	const validated = await service.quickValidate(ctx, { selection: prepared.selection!, instruction: datedInstruction, grant: datedGrant });
 	assert.equal(validated.valid, true, '准备与复核的日期过滤必须一致');
 	// 普通查询仍能看见无日期与正文偶然日期条目。
-	const plainInstruction = '会议信息 常驻 条目';
+	const plainInstruction = '会议信息 动态正文偶然日期条目';
 	const plainGrant = await grantFor(t, service, ctx, plainInstruction);
 	const plain = await service.quickPrepare(ctx, { instruction: plainInstruction, grant: plainGrant });
 	const plainCard = plain.recallCards.find(card => card.recordId === casualRecall.record.id);
 	assert.ok(plainCard, '正文偶然日期条目在普通查询中可见');
 	assert.equal(plainCard?.at, null, '无事件日期时卡片日期保持为空');
-	assert.ok(plain.residentCards.some(card => card.recordId === undatedPin.record.id));
+	assert.ok(plain.residentCards.some(card => card.refs.some(ref=>ref.startsWith(undatedPin.record.id+'@'))));
 });
 
 void test('S3-FIX2 5：无“取消”的目标替换、无关请求不借近期对话召回，事实去重保护符号条件与来源', async t => {
@@ -316,11 +316,11 @@ void test('S3-FIX2 5：无“取消”的目标替换、无关请求不借近期
 	const dedupeInstruction = '冬季 夏季 电压 电流 温度 阈值';
 	const dedupeGrant = await grantFor(t, service, ctx, dedupeInstruction);
 	const both = await service.quickPrepare(ctx, { instruction: dedupeInstruction, grant: dedupeGrant });
-	assert.equal(both.residentCards.some(card => card.recordId === winterPin.record.id), true);
-	assert.equal(both.residentCards.some(card => card.recordId === summerPin.record.id), true, '常驻条目不得把 -5V 与 +5V 合并');
-	assert.ok(both.residentCards.some(card => card.text.includes('-5V')));
-	assert.ok(both.residentCards.some(card => card.text.includes('+5V')));
-	const dynamicIds = new Set(both.recallCards.map(card => card.recordId));
+	assert.equal(both.residentCards.some(card => card.refs.some(ref=>ref.startsWith(winterPin.record.id+'@'))), true);
+	assert.equal(both.residentCards.some(card => card.refs.some(ref=>ref.startsWith(summerPin.record.id+'@'))), true, '常驻条目不得把 -5V 与 +5V 合并');
+	const voltage=await service.quickPrepare(ctx,{instruction:'冬季 夏季 动态电压阈值',grant:dedupeGrant});
+	const temperature=await service.quickPrepare(ctx,{instruction:'冬季 夏季 温度阈值',grant:dedupeGrant});
+	const dynamicIds = new Set([...voltage.recallCards,...temperature.recallCards].map(card => card.recordId));
 	assert.equal(dynamicIds.has(winterDynamic.record.id), true, '动态块不得把 -5V 与 +5V 合并');
 	assert.equal(dynamicIds.has(summerDynamic.record.id), true);
 	assert.equal(dynamicIds.has(conditionA.record.id), true, '条件不同的相同文本不得合并');
@@ -591,7 +591,7 @@ void test('检索与空闲维护重叠时，全部前台核验结束后才登记
 	await scheduled;
 	await service.backgroundDrain();
 	const jobs = await service.backgroundListJobs(ctx);
-	assert.deepEqual(jobs.map(job => job.kind).sort(), ['dream', 'index', 'wiki']);
+	assert.deepEqual(jobs.map(job => job.kind).sort(), ['index']);
 });
 
 void test('检索抛错立即让出优先权，单个挂起的会话也不能无限期阻止后台维护', { timeout: 5_000 }, async t => {

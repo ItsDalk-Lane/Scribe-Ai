@@ -33,16 +33,11 @@ function previewReason(reason:string) {
 }
 
 function Bounds({preview}:{preview:MemoryV2HistoryPreview}) {
-	const {costEstimate:cost,requestCount:count}=preview;
-	const unknown=t('Unknown','未知','未知');
-	return <div className="mvc-stack">
+		return <div className="mvc-stack">
 		<p>{t('Dates','日期','日期')} · {preview.dateRange.start ?? '—'} — {preview.dateRange.end ?? '—'}</p>
-		<p>{t('Extraction calls','提炼请求','提煉請求')} {count?.extract ?? unknown} · {t('Max reconciliation calls','裁决请求上限','裁決請求上限')} {count?.reconcileMax ?? unknown}</p>
-		<p>{t('Projected input','预计提炼输入','預估提煉輸入')} {cost.projectedExtractBytes ?? unknown} B · {t('Total input ceiling','总输入上限','總輸入上限')} {preview.estimatedInputBytes} B</p>
-		<p>{t('Per request','每次请求','每次請求')} · {preview.maxInputBytes} B → {preview.maxOutputTokens} Token</p>
-		<p>{t('Estimated cost','费用估算','費用估算')} · {cost.known && cost.input!=null && cost.output!=null ?
-			'≈ '+(cost.input+cost.output).toLocaleString(undefined,{maximumSignificantDigits:5}) : unknown}</p>
-		<small>{t('Based on protocol limits. Billable input tokens are unknown.','按协议上限估算，实际计费的输入 Token 未知。','依通訊協定上限估算，實際計費的輸入 Token 未知。')}</small>
+		<p>{t('Eligible tasks','可提炼任务','可提煉任務')} · {preview.available.length}</p>
+		<p>{t('Projected input','预计提炼输入','預估提煉輸入')} · {preview.estimatedInputBytes} B</p>
+		<small>{t('Output size and cost depend on the model and results.','输出量与费用取决于模型及实际结果。','輸出量與費用取決於模型及實際結果。')}</small>
 	</div>;
 }
 

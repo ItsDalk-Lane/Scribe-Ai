@@ -295,7 +295,9 @@ void test('S4-DEEP-WIRING 3：并行深度结果只在下一次已有请求动�
 	assert.equal(JSON.stringify(store).includes('分析结论不应进尾块'), false);
 
 	// 动态条数已满：超出的并行结果不挤掉已有选择，保留在任务面板。
-	await service.updateLibrarySettings({ actor: '' }, { recallLimit: 1 });
+	for (const step of ['准备','交付']) {
+		await service.createRecord(admin, {summary:'项目甲当前进度：'+step+'阶段',scopeType:'personal',confirmations:{scopeExpansion:true}});
+	}
 	const other = '项目甲当前进度 S4-PARALLEL-FULL-19ZX';
 	await service.createRecord(admin, { summary: other, scopeType: 'personal', confirmations: { scopeExpansion: true } });
 	const host2 = openHost(t, f.app, f.cwd, service, store, [
@@ -305,6 +307,7 @@ void test('S4-DEEP-WIRING 3：并行深度结果只在下一次已有请求动�
 			const text = recall.map(section => section.text).join('\n');
 			assert.equal(recall.length, 1);
 			assert.ok(text.includes(other), '保留原有动态选择');
+			assert.equal((JSON.parse(text) as {items:unknown[]}).items.length,3);
 			assert.equal(text.includes(unique), false, '动态条数已满时不挤掉已有条目，也不重复');
 			return emptyModelResponse('完成。');
 		},

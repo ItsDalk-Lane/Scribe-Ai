@@ -121,12 +121,12 @@ export function revokePurposeInDb(db: SqliteDatabase, purpose: MemoryV2Purpose, 
 
 /** 关闭总开关或重新绑定库归属时撤销独立模型授权，重新打开不会自动恢复。 */
 export function clearModelAuthorizationsInDb(db: SqliteDatabase, now: number): void {
-	db.prepare("DELETE FROM meta WHERE key IN ('consent:extract','consent:consolidate','consent:deep')").run();
+	db.prepare("DELETE FROM meta WHERE key IN ('consent:deep')").run();
 	const row = db.prepare("SELECT values_json, config_version FROM settings WHERE scope_key = 'library'").get() as { values_json?: string; config_version?: number } | undefined;
 	const current = (() => {
 		try { return normalizeLibrarySettings(JSON.parse(row?.values_json ?? '{}')); } catch { return normalizeLibrarySettings(undefined); }
 	})();
-	const next = { ...current, historyEnabled: false, historyArchived: false, extractAuthorized: false, consolidateAuthorized: false, deepAuthorized: false };
+	const next = {...current,historyEnabled:false,historyArchived:false,deepAuthorized:false};
 	const version = Number(row?.config_version ?? 0) + 1;
 	db.prepare(`INSERT INTO settings(scope_key, values_json, updated_at, config_version) VALUES ('library', ?, ?, ?)
 		ON CONFLICT(scope_key) DO UPDATE SET values_json = excluded.values_json, updated_at = excluded.updated_at, config_version = excluded.config_version`)

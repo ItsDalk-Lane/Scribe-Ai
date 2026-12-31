@@ -18,11 +18,11 @@ async function setup(t: Parameters<typeof makeService>[0], send?: (request: Mode
 	const service = makeService(t, vault, {
 		conversations: store, authorizeSource: () => ({ allowed: true }),
 		background: {
-			resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R,
+			resolveReceiver: () => R,
 			send: async request => { calls.push(request); await request.beforeSend?.('https://bg.example/v1/chat/completions'); if (send) return await send(request); await request.onDispatch?.('https://bg.example/v1/chat/completions', 0); return response(JSON.stringify({ proposals: [] })); },
 		},
 	});
-	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true });
+	await service.updateLibrarySettings(ownerContext(), { masterEnabled: true,     });
 	const ctx: MemoryV2Context = { actor: TEST_OWNER, entry: 'agent', workspace: { mode: 'vault', path: vault } };
 	return { vault, store, service, ctx, calls };
 }
@@ -38,8 +38,8 @@ void test('S5-WIRE DREAM：整理建议只进待审核派生视图，不改写�
 	await service.backgroundEnqueueConsolidation(ctx, { scopeType: 'workspace' });
 	const drained = await service.backgroundDrain();
 	assert.equal(drained.succeeded >= 1, true);
-	assert.equal(calls.some(request => request.system === DREAM_SYSTEM_PROMPT), true);
-	assert.equal(calls.find(request => request.system === DREAM_SYSTEM_PROMPT)!.usageKind, 'memory-consolidate');
+	assert.equal(calls.some(request => request.system === DREAM_SYSTEM_PROMPT),false);
+	assert.equal(calls[0]?.usageKind,'memory-wiki');
 	// 原记录正文与版本不变。
 	assert.equal((await service.getRecord(ctx, a.record.id))!.version, 1);
 	assert.equal((await service.getRecord(ctx, b.record.id))!.version, 1);
@@ -70,7 +70,7 @@ void test('S5-WIRE 历史提炼：预览→单次明示授权→入队→提取�
 		return response(JSON.stringify({ candidates: [] }));
 	});
 	const store = conversationStore(vault);
-	const grant = await service.captureGrant(ownerContext(), { request: { conversationId: 'conv-h', instruction: '以后归档先校验清单。', refs: [] }, entry: 'agent', capturedBy: 'submit', recipient: R, workspace: { mode: 'vault', path: vault }, taskId: 'task-h', extractAuthorized: true, extractRecipient: R });
+	const grant = await service.captureGrant(ownerContext(), { request: { conversationId: 'conv-h', instruction: '以后归档先校验清单。', refs: [] }, entry: 'agent', capturedBy: 'submit', recipient: R, workspace: { mode: 'vault', path: vault }, taskId: 'task-h',  extractRecipient: R });
 	await store.append('conv-h', [ startEntry('conv-h', 'task-h', '以后归档先校验清单。', { workspace: { mode: 'vault', path: vault }, memoryV2Grant: grant } as never), messagesEntry('task-h', ordinaryMessages('以后归档先校验清单。')), finishEntry('task-h', 'done') ]);
 	const preview = await service.previewHistoryExtraction(ctx, { conversationIds: ['conv-h'], recipient: R });
 	assert.equal(preview.available.length, 1);

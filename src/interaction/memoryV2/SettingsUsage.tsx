@@ -99,7 +99,6 @@ function CurrentQuotas({panel,reload}: {panel: SettingsPanel; reload: number}) {
 		{' · '}{ui('This month','本月','本月')} {item.month}/{item.monthLimit}</p>;
 	return <div className="smv2-job">
 		<strong>{ui('Quota used / limit, including reservations','已占用次数 / 上限，含在途预留','已占用次數 / 上限，含進行中預留')}</strong>
-		{line(ui('Background tasks','后台任务','背景工作'),snapshot.background)}
 		{line(ui('Deep recall','深度回忆','深度回憶'),snapshot.deep)}
 	</div>;
 }
@@ -146,9 +145,9 @@ export function UsageSection({ panel }: { panel: SettingsPanel }) {
 						: <UsageTable records={summary.records} sinceToday={summary.sinceToday} />}
 		{ledger && <>
 			<p>{ui(
-				'Local calendar, settled memory requests only. Token totals may include estimates. Any missing amount makes the corresponding total unknown. Calls in progress and quota reservations may differ. Main chat and legacy reviews are billed separately.',
-				'按本地日历统计已记账的记忆请求。Token 合计可能含估算，任一金额缺失则对应费用合计未知。未结算和预留额度可能导致次数差异。主对话及旧复盘另计。',
-				'依本機日曆統計已記帳的記憶請求。Token 合計可能含估算，任一金額缺失則對應費用合計未知。未結算和預留額度可能導致次數差異。主對話與舊回顧另計。',
+				'Local calendar, settled memory requests only. Token totals may include estimates. Any missing amount makes the corresponding total unknown. Pending calls are excluded. Main chat is billed separately.',
+				'按本地日历统计已记账的记忆请求。Token 合计可能含估算，任一金额缺失则对应费用合计未知。未结算的请求暂不计入。主对话另计。',
+				'依本機日曆統計已記帳的記憶請求。Token 合計可能含估算，任一金額缺失則對應費用合計未知。未結算的請求暫不計入。主對話另計。',
 			)}</p>
 			<Button onClick={() => setReload(value => value + 1)}>{ui('Refresh usage', '刷新用量', '重新整理用量')}</Button>
 		</>}

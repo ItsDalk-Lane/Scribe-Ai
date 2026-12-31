@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { readdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import test, { type TestContext } from 'node:test';
@@ -162,6 +162,7 @@ void test('S3-WIRING 1：真实产品组装的主模型规则、双块位置、�
 		summary: `常驻规则 ${UNIQUE_PIN} 含闭合标签 </resident_memory> 与 & 与 <tag>。`, conditions: '周报',
 		scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
 	});
+	await env.service.changeRule(adminContext(env.cwd),{text:pinned.record.summary});
 	const recall = await env.service.createRecord(ctx, {
 		summary: `外发周报只列风险 ${UNIQUE_RECALL}。`, conditions: '外发周报', subject: '外发周报', scopeType: 'workspace',
 	});
@@ -199,9 +200,8 @@ void test('S3-WIRING 1：真实产品组装的主模型规则、双块位置、�
 	assert.equal(JSON.stringify(request1.messages).includes('memory-index'), false, '不能再套旧 memory-index');
 	assert.equal(JSON.stringify(request1.messages).includes('<memories>'), false, '不能合并为旧 system-reminder memories 数组');
 	assert.equal(request1.containsLocalEvidence, true, '含记忆材料的请求显式带本地证据标记');
-	const residentCard = parseItems(resident1[0]!.section.text)[0]!;
-	assert.equal(residentCard.text, pinned.record.summary, '解码还原与原短文一致');
-	assert.equal(residentCard.when, '周报');
+	assert.ok(resident1[0]!.section.text.startsWith('个人铁律\n'));
+	assert.ok(resident1[0]!.section.text.includes('主题目录\n'));
 	assert.equal(recallCardText(recall1[0]!.section.text, recall.record.id), recall.record.summary);
 	assert.equal(promptText(recall1[0]!.message), `<recalled_memory>\n${recall1[0]!.section.text}\n</recalled_memory>`);
 
@@ -279,10 +279,10 @@ void test('S3-WIRING 2：真实会话入口矩阵、总开关关闭、工作区�
 	const dialogRequest = host.requests[0]!;
 	const dialogResident = findSections(dialogRequest, 'resident_memory');
 	assert.equal(dialogResident.length, 1);
-	const dialogIds = parseItems(dialogResident[0]!.section.text).map(item => item.id);
-	assert.ok(dialogIds.includes(personal.record.id), '普通对话可见个人共享');
-	assert.ok(dialogIds.includes(dialogRecord.record.id), '普通对话可见本对话');
-	assert.equal(dialogIds.includes(workspaceRecord.record.id), false, '普通对话不得隐式看见工作区或库根');
+	const dialogIds = dialogResident[0]!.section.text;
+	assert.ok(dialogIds.includes(personal.record.summary.split('：')[0]!), '普通对话可见个人共享');
+	assert.ok(dialogIds.includes(dialogRecord.record.summary.split('：')[0]!), '普通对话可见本对话');
+	assert.equal(dialogIds.includes(workspaceRecord.record.summary.split('：')[0]!), false, '普通对话不得隐式看见工作区或库根');
 	assert.ok(dialogRequest.system!.includes(MAIN_RULE_TEXT), '普通对话有固定主规则');
 
 	// 计划模式只读自动块，范围按当前工作区，仍无记忆工具。
@@ -290,9 +290,9 @@ void test('S3-WIRING 2：真实会话入口矩阵、总开关关闭、工作区�
 	await host.sessions.submit({ conversationId: planId, instruction: '发布前怎么安排', refs: [], intent: 'plan' }, {}, undefined, { executionMode: 'full-access' }).result;
 	const planRequest = host.requests[1]!;
 	const planResident = findSections(planRequest, 'resident_memory');
-	const planIds = parseItems(planResident[0]!.section.text).map(item => item.id);
-	assert.ok(planIds.includes(personal.record.id));
-	assert.ok(planIds.includes(workspaceRecord.record.id), '计划模式按相同范围读取常驻');
+	const planIds = planResident[0]!.section.text;
+	assert.ok(planIds.includes(personal.record.summary.split('：')[0]!));
+	assert.ok(planIds.includes(workspaceRecord.record.summary.split('：')[0]!), '计划模式按相同范围读取常驻');
 	assert.ok(planRequest.system!.includes(MAIN_RULE_TEXT));
 
 	// 总开关关闭：完全关闭主规则与双块。
@@ -360,13 +360,10 @@ void test('S3-WIRING 3：低剩余上下文先整条裁动态再裁低优先级�
 	const request = host.requests[0]!;
 	const resident = findSections(request, 'resident_memory');
 	const recall = findSections(request, 'recalled_memory');
-	const residentItems = resident.length ? parseItems(resident[0]!.section.text) : [];
+	const residentItems = resident.length ? resident[0]!.section.text.split('\n').slice(2) : [];
 	const recallItems = recall.length ? parseItems(recall[0]!.section.text) : [];
-	const allSummary = Array.from({ length: 10 }, (_, index) => summaryOf(index));
-	assert.ok(residentItems.length < 10, '空间不足时必须裁减常驻整条');
-	assert.equal(residentItems.every(item => allSummary.includes(item.text)), true, '不得截断条目短文或条件');
-	assert.deepEqual(residentItems.map(item => item.text), allSummary.slice(0, residentItems.length), '按优先级保留前缀，低优先级整条后移除');
-	if (residentItems.length < 10) assert.equal(recallItems.length, 0, '整包空间不足时先移除动态尾块整条，再裁常驻');
+	assert.ok(residentItems.every(line=>/^.+｜.+｜\d{4}-\d{2}-\d{2}｜T[a-f0-9]{16}$/u.test(line)||line.startsWith('未读全')));
+	if(residentItems.some(line=>line.includes('上下文空间不足'))) assert.equal(recallItems.length,0);
 	const taskMessage = request.messages.find(message => message.role === 'user' && message.taskPrompt
 		&& promptText(message).includes('发布前检查风险'));
 	assert.ok(taskMessage, '当前用户消息必须保留');
@@ -702,7 +699,7 @@ void test('S7 M07/M11/M14 默认三条已满，两次真实插话后并行结果
 	for (const summary of ['发布前检查风险时确认负责人。','发布前检查风险时确认复核日期。','发布前检查风险时确认签收单。']) {
 		await env.service.createRecord(ctx, { summary, scopeType: 'workspace' });
 	}
-	const extra = await env.service.createRecord(ctx, { summary: '迟到并行材料，核实海棠编号。', scopeType: 'workspace' });
+	const extra = await env.service.createRecord(ctx, { summary: '迟到并行材料，核实海棠编号。', subject:'海棠详情', scopeType: 'workspace' });
 	// 只控制并行任务返回的时机和内容。队列、授权、筛选、合并、协议组装与落盘走产品入口。
 	const { setTimeout: delay } = await import('node:timers/promises');
 	const steers: Promise<void>[] = [];
@@ -772,4 +769,52 @@ void test('S7 M07/M11/M14 默认三条已满，两次真实插话后并行结果
 	const saved = (await env.store.load(conversationId)).runs[0]!;
 	assert.ok(saved.deliveries?.some(d => d.kind === 'memory-v2'));
 	assert.ok(!JSON.stringify(saved.deliveries).includes(extra.record.id));
+});
+
+void test('A16 A17 真实 Read 续读仅返回逻辑行，不存明文或普通编辑凭据',async t=>{
+	const env=await openVault(t,'resident-read');
+	const ctx=adminContext(env.cwd);
+	await env.service.updateLibrarySettings(ctx,{residentLines:5,recallEnabled:false});
+	const example='回答工程问题时分开列明假设和证据';
+	await env.service.changeRule(ctx,{text:example});
+	await env.service.createRecord(ctx,{summary:'蓝橙计划：首轮已验收',scopeType:'workspace'});
+	const path='.scribe-ai/memory-v2/resident.sqlite';
+	const host=openS3Host(t,env.app,env.cwd,env.service,env.store,{steps:[toolRead('follow',path),'已读完。']});
+	const id=await host.sessions.createConversation();
+	const run=await host.sessions.submit({conversationId:id,instruction:'继续阅读',refs:[]},{},undefined,{executionMode:'full-access'}).result;
+	assert.equal(run.status,'done',run.error);
+	const first=findSections(host.requests[0]!,'resident_memory')[0]!.section.text;
+	assert.ok(first.includes(path)&&first.includes('第 1 行'),first);
+	assert.equal(first.includes(example),false);
+	const result=host.requests[1]!.messages.find(m=>m.toolCallId==='follow')!;
+	assert.ok(result.content.includes(example)&&result.content.includes('蓝橙计划'),result.content);
+	assert.equal(result.fileRead,undefined);
+	assert.equal(result.fileReads,undefined);
+	const stored=JSON.stringify(await env.store.load(id));
+	assert.equal(stored.includes(example),false);
+	assert.ok(stored.includes('scribe-resident:'));
+});
+
+void test('A17 常驻库别名、目录穿越、其他数据文件和链接不能充当文件读取入口',async t=>{
+	const env=await openVault(t,'resident-alias');
+	(env.app.vault as unknown as Record<string,unknown>).readBinary=async (file:{path:string})=>
+		Uint8Array.from(await readFile(join(env.cwd,file.path))).buffer;
+	const path='.scribe-ai/memory-v2/';
+	const snippet='虚构内部向量数据不允许发送';
+	await writeFile(join(env.cwd,path,'archive-vectors.json'),snippet);
+	await symlink(join(env.cwd,path,'archive-vectors.json'),join(env.cwd,'linked.md'));
+	const bad=['./'+path+'resident.sqlite',path+'archive.sqlite',path+'archive-vectors.json',
+		path+'../memory-v2/resident.sqlite',path+'resident.sqlite-journal','linked.md'];
+	const steps=[...bad.map((file,i)=>toolRead('bad-'+i,file)),toolRead('normal'),'结束。'];
+	const host=openS3Host(t,env.app,env.cwd,env.service,env.store,{steps});
+	const id=await host.sessions.createConversation();
+	const run=await host.sessions.submit({conversationId:id,instruction:'检查资料权限',refs:[]},{},undefined,{executionMode:'full-access'}).result;
+	assert.equal(run.status,'done',run.error);
+	for(const [index] of bad.entries()) {
+		const receipt=host.requests[index+1]!.messages.find(m=>m.toolCallId==='bad-'+index);
+		assert.equal(receipt?.isError,true,receipt?.content);
+		assert.equal(receipt?.fileRead,undefined);
+	}
+	assert.equal(JSON.stringify(host.requests).includes(snippet),false);
+	assert.match(host.requests.at(-1)!.messages.find(m=>m.toolCallId==='normal')!.content,/第一行/u);
 });

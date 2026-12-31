@@ -140,7 +140,7 @@ void test('S3-FIX1 2：常驻更正与动态单条按预算整条重规划并保
 	const vault = await tempVault(t);
 	const service = makeService(t, vault);
 	const ctx = agentContext(vaultWorkspace(vault));
-	await service.updateLibrarySettings(ctx, { masterEnabled: true, residentBudgetTokens: 200, recallBudgetTokens: 200, recallLimit: 1 });
+	await service.updateLibrarySettings(ctx, { masterEnabled: true, residentBytes: 384 });
 	const instruction = '发布预算更正检查';
 	const grant = await grantFor(t, service, ctx, instruction);
 	const pinned = await service.createRecord(ctx, {
@@ -148,28 +148,23 @@ void test('S3-FIX1 2：常驻更正与动态单条按预算整条重规划并保
 	});
 	const first = await service.quickPrepare(ctx, { instruction, grant });
 	assert.equal(first.residentCards.length, 1);
-	assert.equal(first.residentCards[0]!.recordId, pinned.record.id);
+	assert.deepEqual(first.residentCards[0]!.refs,[pinned.record.id+'@1']);
 	assert.ok(first.selection!.resident.tokens <= 200);
 	await service.correctRecord(ctx, {
 		id: pinned.record.id, expectedVersion: 1,
 		summary: '预算更正条目：' + '更正后的很长规则必须整条装入。'.repeat(6),
 	});
 	const corrected = await service.quickPrepare(ctx, { instruction, grant, previous: { selection: first.selection!, deltaTexts: [] } });
-	assert.equal(corrected.residentCards.length, 0, '更正后超过 200 Token 的常驻必须整条移除');
-	assert.equal(corrected.selection!.resident.items.length, 0);
-	assert.ok(corrected.selection!.resident.tokens <= 200, `实际 ${corrected.selection!.resident.tokens}`);
-	assert.ok(corrected.selection!.resident.overflow.some(item => item.id === pinned.record.id && item.reason.length > 0), '被移除条目必须保留溢出原因');
-
-	// 单条动态卡片超过独立预算：候选 1、选入 0、溢出原因必须保留。
-	const long = await service.createRecord(ctx, {
-		summary: '超长动态单条：' + '这条动态内容故意超过二百 Token 预算。'.repeat(6),
-		conditions: '', scopeType: 'workspace',
+	assert.equal(corrected.residentCards.length,1);
+	assert.deepEqual(corrected.residentCards[0]!.refs,[pinned.record.id+'@2']);
+	assert.ok(!corrected.residentCards[0]!.text.includes('先列风险'));
+	for(let i=0;i<5;i++) await service.createRecord(ctx, {
+		summary: '超长动态单条'+i+'：'+'这条动态内容需要完整呈现。'.repeat(12), scopeType:'workspace',
 	});
 	const recall = await service.quickPrepare(ctx, { instruction: '超长动态单条', grant });
-	assert.equal(recall.recallCards.length, 0);
-	assert.equal(recall.selection!.recall.items.length, 0);
-	assert.ok(recall.selection!.recall.tokens <= 200);
-	assert.ok(recall.selection!.recall.overflow.some(item => item.id === long.record.id && item.reason.length > 0), '动态超额原因不能丢失');
+	assert.ok(recall.recallCards.length>0 && recall.recallCards.length<4);
+	assert.ok(recall.selection!.recall.tokens<=800);
+	assert.ok(recall.selection!.recall.overflow.some(item=>item.reason.length>0));
 });
 
 void test('S3-FIX1 3：有效期跨边界重建常驻缓存，先判条件再按同等依据裁决冲突', async t => {
@@ -191,12 +186,12 @@ void test('S3-FIX1 3：有效期跨边界重建常驻缓存，先判条件再按
 	} finally { raw.close(); }
 	const grant = await grantFor(t, service, ctx, '军舰期限规则');
 	const at100 = await service.quickPrepare(ctx, { instruction: '军舰期限规则', grant });
-	assert.ok(at100.residentCards.some(card => card.recordId === oldRecord.record.id));
-	assert.equal(at100.residentCards.some(card => card.recordId === newRecord.record.id), false);
+	assert.ok(at100.residentCards.some(card => card.refs.includes(oldRecord.record.id+'@1')));
+	assert.equal(at100.residentCards.some(card => card.refs.includes(newRecord.record.id+'@1')), false);
 	now = 200;
 	const at200 = await service.quickPrepare(ctx, { instruction: '军舰期限规则', grant });
-	assert.equal(at200.residentCards.some(card => card.recordId === oldRecord.record.id), false, '到期时刻不含，旧常驻必须退出');
-	assert.ok(at200.residentCards.some(card => card.recordId === newRecord.record.id), '新有效期开始后必须重建常驻快照');
+	assert.equal(at200.residentCards.some(card => card.refs.includes(oldRecord.record.id+'@1')), false, '到期时刻不含，旧常驻必须退出');
+	assert.ok(at200.residentCards.some(card => card.refs.includes(newRecord.record.id+'@1')), '新有效期开始后必须重建常驻快照');
 
 	// 条件先于冲突：默认规则与仅“机密项目”适用的例外不能互相误杀。
 	const defaultRule = await service.createRecord(ctx, {
@@ -213,7 +208,7 @@ void test('S3-FIX1 3：有效期跨边界重建常驻缓存，先判条件再按
 	assert.ok(secret.recallCards.some(card => card.recordId === exceptionRule.record.id), '命中例外条件时应保留例外');
 	assert.equal(secret.recallCards.some(card => card.recordId === defaultRule.record.id), false, '命中例外时默认规则退出');
 
-	// 同范围同等依据冲突的常驻双方都必须退出。
+	// 同范围冲突显示同一主题入口，不能将冲突结论当作正文投递。
 	const pinnedConflictA = await service.createRecord(ctx, {
 		summary: '冲突常驻甲：发布检查先列风险。', conditions: '', subject: '冲突常驻对象', scopeType: 'workspace',
 		pinned: true, confirmations: { pin: true },
@@ -224,8 +219,11 @@ void test('S3-FIX1 3：有效期跨边界重建常驻缓存，先判条件再按
 	});
 	await service.addRelation(ctx, { fromId: pinnedConflictA.record.id, toId: pinnedConflictB.record.id, kind: 'conflict' });
 	const pinnedResult = await service.quickPrepare(ctx, { instruction: '冲突常驻对象', grant });
-	assert.equal(pinnedResult.residentCards.some(card => card.recordId === pinnedConflictA.record.id), false);
-	assert.equal(pinnedResult.residentCards.some(card => card.recordId === pinnedConflictB.record.id), false);
+	const directory=pinnedResult.residentCards.filter(c=>c.refs.some(id=>id.startsWith(pinnedConflictA.record.id)));
+	assert.equal(directory.length,1);
+	assert.ok(directory[0]!.refs.includes(pinnedConflictB.record.id+'@1'));
+	assert.ok(!directory[0]!.text.includes('先列'));
+	assert.ok(!pinnedResult.recallCards.some(c=>[pinnedConflictA.record.id,pinnedConflictB.record.id].includes(c.recordId)));
 });
 
 void test('S3-FIX1 4：插话改目标、日期过滤、同源标点去重和输入覆盖去重', async t => {
@@ -242,7 +240,7 @@ void test('S3-FIX1 4：插话改目标、日期过滤、同源标点去重和输
 	});
 	const grant = await grantFor(t, service, ctx, '查军舰任务');
 	const first = await service.quickPrepare(ctx, { instruction: '查军舰任务', grant });
-	assert.deepEqual(first.recallCards.map(card => card.recordId), [warship.record.id]);
+	assert.equal(first.recallCards[0]?.recordId,warship.record.id);
 	const steering = ['取消军舰，改为海鸟'];
 	const second = await service.quickPrepare(ctx, {
 		instruction: '查军舰任务', steeringTexts: steering, grant,

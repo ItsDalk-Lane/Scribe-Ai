@@ -6,7 +6,7 @@ import type { MemoryV2EntryKind, MemoryV2ScopeType } from './types';
 export const MEMORY_V2_DELIVERY_KIND = 'memory-v2';
 export const MEMORY_V2_DELIVERY_VERSION = 1;
 export const MEMORY_V2_DELIVERY_PART_BYTES = 24 * 1024;
-export const MEMORY_V2_RESIDENT_MAX_ITEMS = 1_024;
+export const MEMORY_V2_RESIDENT_MAX_ITEMS = Number.MAX_SAFE_INTEGER;
 /** 动态块是整个任务同时携带的唯一条数上限：配置范围与实际解析上限都不得超过 10。 */
 export const MEMORY_V2_RECALL_MAX_ITEMS = 10;
 
@@ -113,7 +113,7 @@ function selectionItem(value: unknown): value is SavedMemoryV2Item {
 		&& positiveInt(value.version) && typeof value.scope === 'string' && scopes.has(value.scope as MemoryV2ScopeType)
 		&& Array.isArray(value.sourceFingerprints) && value.sourceFingerprints.length <= 64
 		&& value.sourceFingerprints.every(item => shortString(item, 256))
-		&& nonNegativeInt(value.order) && value.order < 10_000;
+		&& nonNegativeInt(value.order);
 }
 
 function recipientValid(value: unknown): boolean {
@@ -148,7 +148,7 @@ function headerValid(value: unknown): value is SavedMemoryV2Header {
 	if (!record(value) || !exactKeys(value, headerKeys) || value.version !== MEMORY_V2_DELIVERY_VERSION) return false;
 	if (!shortString(value.templateVersion, 64) || !shortString(value.budgetVersion, 64) || !hashPattern.test(String(value.queryHash)) || !bindingValid(value.binding)) return false;
 	if (!nonNegativeInt(value.configVersion) || !nonNegativeInt(value.pinConfigVersion)) return false;
-	if (typeof value.residentEnabled !== 'boolean' || !nonNegativeInt(value.residentBudgetTokens) || value.residentBudgetTokens > 100_000) return false;
+	if (typeof value.residentEnabled !== 'boolean' || !nonNegativeInt(value.residentBudgetTokens)) return false;
 	if (typeof value.recallEnabled !== 'boolean' || !nonNegativeInt(value.recallBudgetTokens) || value.recallBudgetTokens > 100_000
 		|| !positiveInt(value.recallLimit) || value.recallLimit > MEMORY_V2_RECALL_MAX_ITEMS) return false;
 	if (!nonNegativeInt(value.residentTokens) || !nonNegativeInt(value.recallTokens)
@@ -175,7 +175,7 @@ function canonicalHeader(header: SavedMemoryV2Header): SavedMemoryV2Header {
 /** 新格式每段交付的独立校验：严格限定字段，动态条数不得超过 10；分组摘要由整份选择恢复时复核。 */
 export function isMemoryV2DeliveryPart(value: unknown): value is SavedMemoryV2Delivery {
 	if (!record(value) || value.kind !== MEMORY_V2_DELIVERY_KIND || !nonNegativeInt(value.after)) return false;
-	if (!hashPattern.test(String(value.group)) || !positiveInt(value.parts) || value.parts > 64
+	if (!hashPattern.test(String(value.group)) || !positiveInt(value.parts)
 		|| !nonNegativeInt(value.part) || value.part >= value.parts) return false;
 	if (value.block !== 'resident' && value.block !== 'recall' && value.block !== 'empty') return false;
 	if (!headerValid(value.header)) return false;

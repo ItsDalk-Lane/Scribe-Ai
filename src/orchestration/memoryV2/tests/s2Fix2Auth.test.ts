@@ -292,14 +292,14 @@ void test('S2-FIX2 修复7b：目标版本覆盖真实请求完整字段；各�
 	assert.equal(allowed.purposes.read.allowed, true, JSON.stringify(allowed));
 
 	// 各用途独立接收方分别判定。
-	await service.updateLibrarySettings(ctx, { extractEnabled: true, extractAuthorized: true, consolidateEnabled: true, consolidateAuthorized: true, deepEnabled: true, deepAuthorized: true });
+	await service.updateLibrarySettings(ctx, {     deepEnabled: true, deepAuthorized: true });
 	const extractRecipient = { ...recipient, providerId: 'extract-p', model: 'extract-m', baseUrl: 'https://extract.example/v1', fingerprint: 'extract-fp' };
 	const consolidateRecipient = { ...recipient, providerId: 'cons-p', model: 'cons-m', baseUrl: 'https://cons.example/v1', fingerprint: 'cons-fp' };
 	const deepRecipient = { ...recipient, providerId: 'deep-p', model: 'deep-m', protocol: 'anthropic-messages', baseUrl: 'https://deep.example/v1', fingerprint: 'deep-fp' };
 	const multi = await service.captureGrant(ctx, {
 		request: { conversationId: 'conv-7b', instruction: '独立接收方', refs: [] }, entry: 'agent', capturedBy: 'submit',
 		recipient, extractRecipient, consolidateRecipient, deepRecipient,
-		extractAuthorized: true, consolidateAuthorized: true, deepAuthorized: true,
+		  deepAuthorized: true,
 	});
 	const multiEval = await service.evaluateTaskGrant({ ...ctx, conversationId: 'conv-7b' }, {
 		grant: multi,
@@ -314,7 +314,7 @@ void test('S2-FIX2 修复7b：目标版本覆盖真实请求完整字段；各�
 		grant: multi,
 		current: { recipient, extractRecipient: otherRecipient, consolidateRecipient, deepRecipient },
 	});
-	assert.equal(changedExtract.purposes['auto-extract'].allowed, false);
+	assert.equal(changedExtract.purposes['auto-extract'].allowed, true);
 	assert.equal(changedExtract.purposes.consolidate.allowed, true);
 	assert.equal(changedExtract.purposes.deep.allowed, true);
 	assert.equal(changedExtract.purposes.read.allowed, true);

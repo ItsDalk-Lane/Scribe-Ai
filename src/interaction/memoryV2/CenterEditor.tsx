@@ -6,7 +6,7 @@ import { Select, SelectOption } from '../../ui/Select';
 import { tr } from '../locales/translate';
 import { MemoryV2Error, type MemoryV2FormDraft, type MemoryV2FormPreview, type MemoryV2Kind,
 	type MemoryV2Record, type MemoryV2ScopeType } from '../../orchestration/memoryV2/types';
-import { Budget, Check, kindLabel, reasonText, scopeLabel, t, useRead, workspaceLabel,
+import { Check, kindLabel, reasonText, scopeLabel, t, useRead, workspaceLabel,
 	type CenterData, type EditorTarget } from './CenterShared';
 
 interface Fields {
@@ -18,7 +18,6 @@ interface Fields {
 	topic:string;
 	scopeType:MemoryV2ScopeType;
 	kind:MemoryV2Kind;
-	pinned:boolean;
 	from:string;
 	until:string;
 	eventDate:string;
@@ -45,7 +44,6 @@ function initialFields(target:EditorTarget, data:CenterData):Fields {
 		kind:manualKind ?? 'cognition', subject:r?.subject ?? '', topic:r?.topic ?? '', conditions:r?.conditions ?? seed?.conditions ?? '',
 		eventDate:r?.eventDate ?? '', from:iso(r?.validity.from), until:iso(r?.validity.until),
 		scopeType:r?.scope.type ?? seed?.scopeType ?? (dialog ? 'conversation' : 'workspace'),
-		pinned:target.pin ?? r?.pinned ?? false,
 	};
 }
 
@@ -53,7 +51,7 @@ function draftOf(fields:Fields, record?:MemoryV2Record):MemoryV2FormDraft {
 	const changingScope = record && record.scope.type !== fields.scopeType;
 	const summary = fields.summary.trim() || (!changingScope ? fields.body.trim() : '');
 	const draft: MemoryV2FormDraft = {
-		...(record && { recordId:record.id }), summary, kind:fields.kind, scopeType:fields.scopeType, pinned:fields.pinned,
+		...(record && { recordId:record.id }), summary, kind:fields.kind, scopeType:fields.scopeType, pinned:false,
 	};
 	if (changingScope) return draft;
 	const from = parseDate(fields.from,record?.validity.from), until = parseDate(fields.until,record?.validity.until);
@@ -80,12 +78,7 @@ export function Preview({preview,data}: {preview:MemoryV2FormPreview;data:Center
 			: t('Expired. Excluded from this budget.','已过期，当前不占用预算。','已過期，目前不占用預算。')}</p>}
 		<div className="mvc-caption">{tr('memory-v2-preview-visibility')} · {visibility(preview.scopeType)}
 			{preview.scopeType === 'workspace' && ' · ' + workspaceLabel(data.workspace)}</div>
-		<div className="mvc-meters"><Budget block="resident" data={preview.budget.resident}/><Budget block="recall" data={preview.budget.recall}/></div>
-		{preview.overflow.length > 0 && <details>
-			<summary>{t('Omitted in this preview','本次预览未装入','本次預覽未載入')} · {preview.overflow.length}</summary>
-			{preview.overflow.map((item,i)=><div className="mvc-between" key={i}><bdi>{item.title}</bdi><small>{reasonText(item.reason)}</small></div>)}
-			<small>{t('Shorten the text, change the order or adjust the budget.','可缩短短文、调整顺序或修改预算。','可縮短短文、調整順序或修改預算。')}</small>
-		</details>}
+
 	</section>;
 }
 
@@ -95,7 +88,7 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 	const [fields,setFields] = useState(()=>initialFields(target,data));
 	const [retry,setRetry] = useState(0);
 	const [share,setShare] = useState(false);
-	const [pin,setPin] = useState(false);
+
 	const [accepted,setAccepted] = useState(false);
 	const [stale,setStale] = useState(false);
 	const current = data.records.find(item=>item.id === record?.id);
@@ -105,15 +98,14 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 	const conflict = (!!record && current?.version !== record.version) || !!sourceStale || stale;
 	const changing = !!record && record.scope.type !== fields.scopeType;
 	const needsShare = changing || ((!record || review) && fields.scopeType === 'personal');
-	const rawDraft = useMemo(()=>{
+	const draft = useMemo(()=>{
 		try { return draftOf(fields,record); } catch { return undefined; }
 	},[fields,record]);
-	const tooLong = (rawDraft && Array.from(rawDraft.summary).length > 240) || (!changing && Array.from(fields.conditions.trim()).length > 100);
+	const tooLong = (draft && Array.from(draft.summary).length > 240) || (!changing && Array.from(fields.conditions.trim()).length > 100);
 	const verifiedEdit = !changing && !!record && record.kind === 'experience' && record.evidenceKind === 'verified' &&
-		(record.summary !== rawDraft?.summary || record.body !== rawDraft?.body || record.conditions !== rawDraft?.conditions ||
+		(record.summary !== draft?.summary || record.body !== draft?.body || record.conditions !== draft?.conditions ||
 			fields.subject.trim() !== (record.subject ?? '') || fields.topic.trim() !== (record.topic ?? '') || fields.eventDate !== (record.eventDate ?? ''));
-	const draft = useMemo(()=>rawDraft && (verifiedEdit || review) ? {...rawDraft,pinned:false} : rawDraft,[rawDraft,verifiedEdit,review]);
-	const needsPin = !!draft?.pinned && (!record?.pinned || changing);
+
 	const canPreview = !!draft?.summary && !tooLong && !conflict && data.enabled && !data.readOnly;
 	const previewLoad = useMemo(()=>canPreview && draft ? ()=>service.previewForm(context,draft) : undefined,
 		[canPreview,service,context,draft,retry,data.revision]);
@@ -121,11 +113,17 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 	const preview = response?.value;
 	const approvedContent=preview && JSON.stringify(preview);
 	useEffect(()=>{
-		setShare(false);setPin(false);setAccepted(false);
+		setShare(false);setAccepted(false);
 	},[approvedContent]);
 	const update = (patch:Partial<Fields>) => {
-		setFields(old=>({...old,...patch}));
-		setShare(false); setPin(false); setAccepted(false);
+		setFields(old=>{
+			if(!record || patch.summary===undefined || record.body!==record.summary) return {...old,...patch};
+			const copy={...old,...patch};
+			if(old.body===old.summary) copy.body=patch.summary;
+			if(old.title===old.summary.trim().slice(0,120)) copy.title=patch.summary.trim().slice(0,120);
+			return copy;
+		});
+		setShare(false);  setAccepted(false);
 	};
 	const scopes:MemoryV2ScopeType[] = [];
 	if (data.workspace && context.conversationKind !== 'dialog') scopes.push('workspace');
@@ -133,7 +131,7 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 	if (context.conversationId) scopes.push('conversation');
 	const kinds:MemoryV2Kind[] = ['cognition','episode'];
 	if (record?.kind === 'experience' && !review && !changing) kinds.push('experience');
-	const canSave = !!preview && !busy && canPreview && (!needsShare || share) && (!needsPin || pin) && (!review || accepted);
+	const canSave = !!preview && !busy && canPreview && (!needsShare || share) && (!review || accepted);
 	const save = () => {
 		if (!draft || !canSave || !preview) return;
 		void data.run(async()=>{
@@ -144,6 +142,10 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 						JSON.stringify(latestSource.inputs)!==JSON.stringify(origin.inputs)) throw new MemoryV2Error('conflict','');
 				}
 				const latest = await service.previewForm(context,draft);
+				if (latest.guard.expectedVerification !== preview.guard.expectedVerification) {
+					update({});
+					throw new MemoryV2Error('conflict','');
+				}
 				if (JSON.stringify(latest)!==JSON.stringify(preview)) {
 					update({}); setRetry(i=>i+1);
 					data.message(t('The preview changed. Check it again.','预览已变化，请重新核对。','預覽已變更，請重新核對。'));
@@ -151,7 +153,7 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 				}
 				const input = {
 					...preview.guard,summary:draft.summary,kind:fields.kind,scopeType:fields.scopeType,pinned:draft.pinned,
-					confirmations:{scopeExpansion:!!needsShare && share,pin:needsPin && pin},
+					confirmations:{scopeExpansion:!!needsShare && share,pin:false},
 					...(!changing && {title:draft.title,body:draft.body,conditions:draft.conditions,validity:draft.validity,
 						subject:fields.subject.trim(),topic:fields.topic.trim(),eventDate:fields.eventDate || null}),
 				};
@@ -165,7 +167,7 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 					data.saved(result.record.id,result.operationId);
 				}
 			} catch (cause) {
-				setPin(false); setShare(false); setAccepted(false);
+				 setShare(false); setAccepted(false);
 				if (cause instanceof MemoryV2Error && cause.code==='conflict') { setStale(true); data.refresh(); return; }
 				throw cause;
 			}
@@ -177,7 +179,7 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 	const conflictText = current && current.status!=='forgotten' && current.status!=='purged' && current.verification!=='invalid' ? current : undefined;
 	return <section className="mvc-stack mvc-editor">
 		<div className="mvc-between"><h2>{review ? reviewLabel : record ? tr('memory-v2-edit') :
-			fields.pinned ? tr('memory-v2-new-pin') : tr('memory-v2-new')}</h2>
+			tr('memory-v2-new')}</h2>
 			<Button variant="ghost" disabled={busy} onClick={close}>{tr('memory-v2-cancel')}</Button></div>
 		{conflict && <section role="alert" className="mvc-callout">
 			<p>{tr('memory-v2-conflict',{current:conflictText?.summary ?? '—'})}</p>
@@ -232,10 +234,8 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 				</div>
 				<small>{t('Validity starts at 00:00 UTC. The end date is excluded.','有效期按 UTC 零点计算，不含结束日期。','有效期按 UTC 零點計算，不含結束日期。')}</small>
 			</>}
-			{verifiedEdit && <p className="mvc-callout">{t('Editing a verified conclusion removes its verification and resident priority.',
-				'更改已验证的结论后将失去实证标记和常驻资格。','變更已驗證的結論後將失去實證標記與常駐資格。')}</p>}
-			<Check label={tr('memory-v2-pin-label')} checked={!!draft?.pinned} disabled={busy || !!verifiedEdit || !!review}
-				onChange={pinned=>update({pinned})}/>
+			{verifiedEdit && <p className="mvc-callout">{t('Editing a verified conclusion removes its verification.',
+				'更改已验证的结论后将失去实证标记。','變更已驗證的結論後將失去實證標記。')}</p>}
 			{!draft && <p role="alert">{reasonText('invalid')}</p>}
 			{tooLong && <p role="alert">{t('Use a short text up to 240 characters and conditions up to 100.',
 				'请将短文缩至 240 字以内，条件缩至 100 字以内。','請將短文縮至 240 字以內，條件縮至 100 字以內。')}</p>}
@@ -243,7 +243,6 @@ export function CenterEditor({data,target,close}: {data:CenterData;target:Editor
 			{canPreview && !response && <p role="status">{tr('memory-v2-loading')}</p>}
 			{preview && <Preview data={data} preview={preview}/>}
 			{preview && needsShare && <Check label={permissionLabel} checked={share} disabled={busy} onChange={setShare}/>}
-			{preview && needsPin && <Check label={tr('memory-v2-confirm-pin')} checked={pin} disabled={busy} onChange={setPin}/>}
 			{review && <Check label={reviewLabel} checked={accepted} disabled={busy} onChange={setAccepted}/>}
 			<div className="mvc-actions">
 				<Button disabled={!canPreview || busy} onClick={()=>{update({}); setRetry(i=>i+1);}}>{tr('memory-v2-preview')}</Button>

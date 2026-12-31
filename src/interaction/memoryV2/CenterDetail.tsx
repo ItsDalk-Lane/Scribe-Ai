@@ -1,14 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Select, SelectOption } from '../../ui/Select';
-import { Icon } from '../../ui/Icon';
 import { tr } from '../locales/translate';
 import { estimateTextTokens } from '../../orchestration/memoryV2/budget';
 import { describeSource, legacySourceRef, queryFromLocator } from '../../orchestration/memoryV2/sources';
 import { taskRequestUserText, userMessageText } from '../../orchestration/memory/userText';
 import { MemoryV2Error, type MemoryV2Record, type MemoryV2Source, type MemoryV2PurgePreview, type MemoryV2Relation } from '../../orchestration/memoryV2/types';
 import { Action, Check, dateText, kindLabel, loadingMode, reasonText, recordTitle, scopeLabel, statusLabel, t, useRead, verification, workspaceLabel, type CenterData } from './CenterShared';
-import { Preview } from './CenterEditor';
 import { CenterLastRequest } from './CenterLastRequest';
 
 function sourceLabel(source:MemoryV2Source) {
@@ -195,43 +193,6 @@ function Review({data,record}: {data:CenterData;record:MemoryV2Record}) {
 	</section>;
 }
 
-function PinControl({data,record}:{data:CenterData;record:MemoryV2Record}) {
-	const [open,setOpen]=useState(false);
-	const [confirmation,setConfirmation]=useState('');
-	const {service,context,busy}=data;
-	const draft=useMemo(()=>({recordId:record.id,scopeType:record.scope.type,summary:record.summary,title:record.title,
-		kind:record.kind,body:record.body,conditions:record.conditions,validity:record.validity,eventDate:record.eventDate,pinOnly:true,pinned:true}),[record]);
-	const load=useMemo(()=>open ? ()=>service.previewForm(context,draft) : undefined,[service,context,draft,open]);
-	const response=useRead(load);
-	const preview=response?.value;
-	const key=preview ? JSON.stringify(preview) : '';
-	if (data.readOnly || !data.enabled || record.kind==='task' || record.kind==='topic') return null;
-	if (!record.pinned && record.status!=='active') return null;
-	if (!record.pinned && record.kind==='experience' && record.evidenceKind!=='verified')
-		return <small>{tr('memory-v2-error-unverified-experience')}</small>;
-	const toggle=()=>void data.run(async()=>{
-		const latest=await service.getRecord(context,record.id);
-		if (latest?.version!==record.version || latest.pinned!==record.pinned) throw new MemoryV2Error('conflict','');
-		if (!record.pinned && (!key || confirmation!==key || JSON.stringify(await service.previewForm(context,draft))!==key)) {
-			setConfirmation('');data.refresh();throw new MemoryV2Error('confirmation-required','');
-		}
-		await service.setPin(context,{...preview?.guard,id:record.id,expectedVersion:record.version,expectedPinned:record.pinned,pinned:!record.pinned,confirmations:{pin:!record.pinned}});
-		setOpen(false);setConfirmation('');data.refresh();
-		data.message(record.pinned?t('Removed from residents','已取消常驻','已取消常駐'):t('Pinned','已设为常驻','已設為常駐'));
-	});
-	if (record.pinned) return <Action icon="pin-off" onClick={toggle} disabled={busy}>{tr('memory-v2-unpin')}</Action>;
-	if (!open) return <Action icon="pin" onClick={()=>setOpen(true)} disabled={busy}>{tr('memory-v2-pin')}</Action>;
-	return <section className="mvc-stack">
-		{preview ? <><Preview data={data} preview={preview}/>
-			<Check checked={confirmation===key} label={tr('memory-v2-confirm-pin')} disabled={busy} onChange={value=>setConfirmation(value?key:'')}/></> :
-			<small role="status">{response?.error ?? tr('memory-v2-loading')}</small>}
-		<div className="mvc-actions">
-			<Button variant="primary" disabled={busy || !key || confirmation!==key} onClick={toggle}>{tr('memory-v2-pin')}</Button>
-			<Action disabled={busy} onClick={()=>{setOpen(false);setConfirmation('');}}>{tr('memory-v2-cancel')}</Action>
-		</div>
-	</section>;
-}
-
 function Removal({data,record}:{data:CenterData;record:MemoryV2Record}) {
 	const {service,context,busy}=data;
 	const [forget,setForget]=useState(false);
@@ -315,7 +276,7 @@ export function CenterDetail({data,record}:{data:CenterData;record:MemoryV2Recor
 	return <article className="mvc-stack mvc-detail">
 		<div className="mvc-between">
 			<div className="mvc-actions">
-				{record.pinned && <Icon name="pin"/>}<span className="mvc-badge">{kindLabel(record.kind)}</span>
+				<span className="mvc-badge">{kindLabel(record.kind)}</span>
 				<span>{scopeLabel(record.scope.type)}{record.scope.type==='workspace' && ' · '+workspaceLabel(data.workspace)}</span>
 			</div>
 			{editable && <Action disabled={data.busy} icon="pencil" onClick={()=>data.edit({record})}>{tr('memory-v2-edit')}</Action>}
@@ -339,7 +300,6 @@ export function CenterDetail({data,record}:{data:CenterData;record:MemoryV2Recor
 				<div className="mvc-caption">{t('A preview does not confirm delivery.','预览不代表已发出。','預覽不代表已送出。')}</div>
 				<CenterLastRequest data={data} record={record}/>
 			</section>
-			<PinControl data={data} record={record}/>
 			{record.body && <details className="mvc-section" open={record.body!==record.summary}>
 				<summary>{tr('memory-v2-body-label')}</summary><p className="mvc-text">{record.body}</p>
 			</details>}

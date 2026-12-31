@@ -6,8 +6,9 @@ import { DREAM_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT, type BackgroundCard } from '..
 
 for (const mode of ['disable','forget','stale-disable','stale-forget','unchanged','unchanged-queued','return-twice','revoked']) {
 	void test('S5-FIX5-D 同一基础集合再次出现 '+mode,async t=>{
+		let now=100000;
 		const calls:string[]=[];
-		const h=await harness3(t,{consolidate:true,idleDelayMs:mode.startsWith('stale')||mode==='unchanged-queued'?60000:80,send:async req=>{
+		const h=await harness3(t,{now:()=>now,consolidate:true,idleDelayMs:mode.startsWith('stale')||mode==='unchanged-queued'?60000:80,send:async req=>{
 			await req.onDispatch!(ADDRESS,0);
 			const {items}=payloadOf(req) as {items:BackgroundCard[]};
 			calls.push((req.system===DREAM_SYSTEM_PROMPT?'dream':'wiki')+items.length);
@@ -19,10 +20,11 @@ for (const mode of ['disable','forget','stale-disable','stale-forget','unchanged
 		const queue=()=>h.service.backgroundEnqueueConsolidation(ctx,{scopeType:'workspace',topic:'周报'});
 		const valid=()=>rows(h,"SELECT id, content FROM derived_items WHERE kind='wiki' AND status='valid'");
 		async function settled(size:number) {
+			now+=600000;await h.service.backgroundDrain();
 			const ready=await waitFor(async()=>{
 				const jobs=await h.service.backgroundListJobs(ctx);
 				return calls.length>=size && !jobs.some(j=>j.status==='running'||j.status==='queued');
-			},15000);
+			},1500);
 			const jobs = await h.service.backgroundListJobs(ctx);
 			assert.ok(ready, JSON.stringify({calls,size,jobs:jobs.map(j=>[j.kind,j.status,j.error])}));
 			assert.equal(calls.length,size);
@@ -34,7 +36,7 @@ for (const mode of ['disable','forget','stale-disable','stale-forget','unchanged
 		const stale=mode.startsWith('stale');
 		if (stale || mode==='unchanged-queued') await queue();
 		else {
-			await settled(2);
+			await settled(1);
 			assert.equal((await valid()).length,1);
 		}
 		const rounds=mode.startsWith('unchanged')?0:mode==='return-twice'?2:1;
@@ -42,19 +44,19 @@ for (const mode of ['disable','forget','stale-disable','stale-forget','unchanged
 			const extra=await add('计划'+step);
 			if (stale) await queue();
 			else {
-				await settled(4+step*4);
+				await settled(2+step*2);
 				assert.match(String((await valid())[0]?.content),/计划/u);
 			}
-			if (mode==='revoked') await h.service.updateLibrarySettings(ctx,{consolidateAuthorized:false});
+			if (mode==='revoked') await h.service.updateLibrarySettings(ctx,{masterEnabled:false});
 			const input={id:extra.id,expectedVersion:extra.version};
 			if (mode.endsWith('forget')) await h.service.forgetRecord(ctx,input);
 			else await h.service.disableRecord(ctx,input);
 			if (stale) await queue();
-			else if (mode!=='revoked') await settled(6+step*4);
+			else if (mode!=='revoked') await settled(3+step*2);
 		}
 		if (mode==='revoked') {
 			await h.service.backgroundDrain();
-			assert.deepEqual([calls.length,(await valid()).length],[4,0]);
+			assert.deepEqual([calls.length,(await valid()).length],[2,0]);
 			return;
 		}
 		if (stale || mode==='unchanged-queued') {
@@ -70,10 +72,10 @@ for (const mode of ['disable','forget','stale-disable','stale-forget','unchanged
 		const pages=await valid();
 		const history=await h.service.backgroundListJobs(ctx);
 		t.diagnostic(JSON.stringify({calls,beforeExplicit,auto,valid:pages.length,jobs:history.filter(j=>j.kind!=='index').map(j=>[j.kind,j.status])}));
-		const count=stale?2:2+rounds*4;
+		const count=stale?1:1+rounds*2;
 		assert.deepEqual([auto,pages.length,beforeExplicit,calls.length,await quotaCounts(h.service.dbPath)],[1,1,count,count,{day:count,month:count}]);
-		const expected=['dream2','wiki2'];
-		if (!stale) for (let n=0;n<rounds;n++) expected.push('dream3','wiki3','dream2','wiki2');
+		const expected=['wiki2'];
+		if (!stale) for (let n=0;n<rounds;n++) expected.push('wiki3','wiki2');
 		assert.deepEqual(calls.sort(),expected.sort());
 		assert.doesNotMatch(String(pages[0]?.content),/计划/u);
 		assert.match(String(pages[0]?.content),/进度/u);
@@ -138,7 +140,7 @@ void test('S5-FIX5-D 暂停期间的单卡自动待办不会吞掉显式主题�
 	await h.service.createRecord(h.ctx,{scopeType:'workspace',subject:'周报',topic:'周报',summary:'周报注明进度。'});
 	await h.service.backgroundDrain();
 	const first=(await h.service.backgroundListJobs(h.ctx)).filter(j=>j.kind==='wiki'&&j.status==='queued');
-	assert.equal(first.length,1);
+	assert.equal(first.length,0);
 	await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace',topic:'周报'});
 	assert.equal(h.dispatches,0);
 	h.service.backgroundResume();

@@ -1,12 +1,15 @@
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, lstat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { loadNodeSqlite, type SqliteDatabase, type SqliteModule } from '../knowledge/sqlite';
+import { pairSchema, publishChanges } from './pair';
 import { libraryIdForVault } from './scope';
 import { MemoryV2Error, type MemoryV2DatabaseStatus } from './types';
 
 export const MEMORY_V2_SCHEMA_VERSION = 7;
 export const MEMORY_V2_DIRECTORY = join('.scribe-ai', 'memory-v2');
-export const MEMORY_V2_FILENAME = 'memory.sqlite';
+export const MEMORY_V2_FILENAME = 'archive.sqlite';
+export const RESIDENT_PATH = '.scribe-ai/memory-v2/resident.sqlite';
 
 export function databaseVersion(db: SqliteDatabase): number {
 	const version = Number(db.prepare('PRAGMA user_version').get()?.user_version);
@@ -34,7 +37,7 @@ const schemaV1 = `
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE workspaces(
 	key TEXT PRIMARY KEY, kind TEXT NOT NULL, canonical_path TEXT NOT NULL,
-	device_binding TEXT NOT NULL, library_id TEXT NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER
+	device_binding TEXT NOT NULL, library_id TEXT NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER, directory_version TEXT
 );
 CREATE TABLE scope_bindings(
 	scope_type TEXT NOT NULL, scope_key TEXT NOT NULL, workspace_key TEXT, conversation_id TEXT,
@@ -89,6 +92,7 @@ CREATE TABLE invalidations(
 	reason TEXT NOT NULL, detail TEXT, created_at INTEGER NOT NULL, resolved_at INTEGER
 );
 CREATE TABLE operations(
+	job_id TEXT,
 	id TEXT PRIMARY KEY, dedupe_key TEXT NOT NULL UNIQUE, action TEXT NOT NULL, actor TEXT NOT NULL,
 	targets_json TEXT NOT NULL, result_json TEXT NOT NULL, applied_at INTEGER NOT NULL,
 	undo_of TEXT, undone_by TEXT, undoable INTEGER NOT NULL
@@ -97,6 +101,8 @@ CREATE TABLE settings(
 	scope_key TEXT PRIMARY KEY, values_json TEXT NOT NULL, updated_at INTEGER NOT NULL, config_version INTEGER NOT NULL
 );
 CREATE TABLE grants(
+	deep_original INTEGER NOT NULL DEFAULT 0,
+	original_text INTEGER NOT NULL DEFAULT 0,
 	id TEXT PRIMARY KEY, owner_context TEXT NOT NULL, library_id TEXT NOT NULL, workspace_key TEXT,
 	conversation_id TEXT NOT NULL, conversation_kind TEXT, entry TEXT NOT NULL, task_id TEXT,
 	target_version TEXT NOT NULL, source_versions_json TEXT NOT NULL, purposes_json TEXT NOT NULL,
@@ -125,6 +131,9 @@ CREATE TABLE pending_deliveries(
 
 const schemaV3 = `
 CREATE TABLE IF NOT EXISTS pending_writes(
+	cancel_requested_at INTEGER,
+	input_key TEXT,
+	grant_id TEXT,
 	id TEXT PRIMARY KEY, actor TEXT NOT NULL, library_id TEXT NOT NULL, workspace_key TEXT, conversation_id TEXT,
 	task_id TEXT, target_version TEXT, action TEXT NOT NULL, quote TEXT NOT NULL, scope_type TEXT, scope_key TEXT,
 	text TEXT, pin INTEGER NOT NULL DEFAULT 0, target_id TEXT, expected_version INTEGER, operation_id TEXT,
@@ -132,11 +141,13 @@ CREATE TABLE IF NOT EXISTS pending_writes(
 	confirmed_at INTEGER, cancelled_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS write_undo_tokens(
+	duplicate INTEGER NOT NULL DEFAULT 0,
 	token TEXT PRIMARY KEY, operation_id TEXT NOT NULL, actor TEXT NOT NULL, conversation_id TEXT, task_id TEXT,
 	record_ids_json TEXT NOT NULL, versions_json TEXT NOT NULL, quote TEXT, created_at INTEGER NOT NULL,
 	expires_at INTEGER NOT NULL, consumed_at INTEGER
 );
 CREATE TABLE IF NOT EXISTS deep_jobs(
+	delivery TEXT NOT NULL DEFAULT 'sync',
 	id TEXT PRIMARY KEY, actor TEXT NOT NULL, library_id TEXT NOT NULL, workspace_key TEXT, conversation_id TEXT NOT NULL,
 	task_id TEXT NOT NULL, target_version TEXT NOT NULL, grant_id TEXT, receiver_json TEXT NOT NULL,
 	goal TEXT NOT NULL, status TEXT NOT NULL, result_meta_json TEXT, error TEXT, created_at INTEGER NOT NULL,
@@ -145,93 +156,54 @@ CREATE TABLE IF NOT EXISTS deep_jobs(
 );
 `;
 
-/** 第五阶段后台队列与旧库导入批次：只存来源定位与状态，不复制聊天正文。 */
 const schemaV5 = `
 CREATE TABLE IF NOT EXISTS background_jobs(
+	lease_expires_at INTEGER,
+	progress_json TEXT,
+	scope_key TEXT,
+	scope_type TEXT,
+	committed_at INTEGER,
+	dispatch_outcome TEXT,
+	request_id TEXT,
+	claim_generation INTEGER NOT NULL DEFAULT 0,
+	claim_token TEXT,
 	id TEXT PRIMARY KEY, kind TEXT NOT NULL, actor TEXT NOT NULL, library_id TEXT NOT NULL, workspace_key TEXT,
 	conversation_id TEXT, task_id TEXT, target_version TEXT, grant_id TEXT, receiver_json TEXT,
 	status TEXT NOT NULL, source_version TEXT, dedupe_key TEXT NOT NULL, payload_json TEXT NOT NULL,
 	result_json TEXT, error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-	dispatched INTEGER NOT NULL DEFAULT 0, quota_day TEXT, quota_month TEXT, retry_count INTEGER NOT NULL DEFAULT 0,
+	dispatched INTEGER NOT NULL DEFAULT 0, retry_count INTEGER NOT NULL DEFAULT 0,
 	batch_id TEXT, started_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS background_jobs_status ON background_jobs(status, kind);
 CREATE UNIQUE INDEX IF NOT EXISTS background_jobs_dedupe ON background_jobs(dedupe_key);
-CREATE TABLE IF NOT EXISTS import_batches(
-	id TEXT PRIMARY KEY, actor TEXT NOT NULL, library_id TEXT NOT NULL, workspace_key TEXT,
-	status TEXT NOT NULL, payload_json TEXT NOT NULL, result_json TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS import_items(
-	id TEXT PRIMARY KEY, batch_id TEXT NOT NULL, legacy_key TEXT NOT NULL, dedupe_key TEXT NOT NULL,
-	record_id TEXT, operation_id TEXT, status TEXT NOT NULL, created_at INTEGER NOT NULL
-);
-CREATE UNIQUE INDEX IF NOT EXISTS import_items_dedupe ON import_items(dedupe_key);
 `;
 
-/** S5-FIX1：持久事件收件箱、条件领取代次与逐次派发标识；旧库只补表补列，不改写既有记录。 */
 const schemaV6 = `
 CREATE TABLE IF NOT EXISTS background_events(
 	id TEXT PRIMARY KEY, conversation_id TEXT NOT NULL, task_id TEXT NOT NULL, status TEXT NOT NULL,
 	finished_at INTEGER, dedupe_key TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL, consumed_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS background_events_pending ON background_events(consumed_at, created_at);
-CREATE TABLE IF NOT EXISTS import_previews(
-	token TEXT PRIMARY KEY, owner_context TEXT NOT NULL, library_id TEXT NOT NULL,
-	payload_json TEXT NOT NULL, created_at INTEGER NOT NULL, consumed_at INTEGER
-);
 `;
 
-function ensureColumn(db: SqliteDatabase, table: string, column: string, definition: string): void {
-	const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: unknown }[];
-	if (!columns.some(item => item.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-}
-
-/** 第四阶段修复增量列：均允许旧库原样保留后补齐，不重写既有记录。 */
-export function ensureMemoryV2Columns(db: SqliteDatabase): void {
-	ensureColumn(db, 'pending_writes', 'grant_id', 'TEXT');
-	ensureColumn(db, 'pending_writes', 'input_key', 'TEXT');
-	ensureColumn(db, 'grants', 'original_text', 'INTEGER NOT NULL DEFAULT 0');
-	ensureColumn(db, 'grants', 'deep_original', 'INTEGER NOT NULL DEFAULT 0');
-	ensureColumn(db, 'deep_jobs', 'delivery', "TEXT NOT NULL DEFAULT 'sync'");
-	ensureColumn(db, 'write_undo_tokens', 'duplicate', 'INTEGER NOT NULL DEFAULT 0');
-	ensureColumn(db, 'pending_writes', 'cancel_requested_at', 'INTEGER');
-	// S5-FIX1：条件领取、逐次派发标识与提交关联；全部允许旧库原样保留后补齐。
-	ensureColumn(db, 'background_jobs', 'claim_token', 'TEXT');
-	ensureColumn(db, 'background_jobs', 'claim_generation', 'INTEGER NOT NULL DEFAULT 0');
-	ensureColumn(db, 'background_jobs', 'request_id', 'TEXT');
-	ensureColumn(db, 'background_jobs', 'dispatch_outcome', 'TEXT');
-	ensureColumn(db, 'background_jobs', 'committed_at', 'INTEGER');
-	ensureColumn(db, 'background_jobs', 'scope_type', 'TEXT');
-	ensureColumn(db, 'background_jobs', 'scope_key', 'TEXT');
-	ensureColumn(db, 'operations', 'job_id', 'TEXT');
-}
-
-/** S5-FIX1 增量表：与既有库结构版本升级一并执行，重复执行不产生重复表。 */
-export function ensureMemoryV2Fix1Tables(db: SqliteDatabase): void {
-	db.exec(schemaV6);
-}
-
-/** S5-FIX2：逐次请求独立预留台账、候选续跑进度与执行者租约；旧库只补表补列，不改写既有记录。 */
 const schemaFix2 = `
 CREATE TABLE IF NOT EXISTS background_requests(
 	id TEXT PRIMARY KEY, job_id TEXT NOT NULL, stage TEXT NOT NULL, request_id TEXT NOT NULL,
-	quota_day TEXT NOT NULL, quota_month TEXT NOT NULL, dispatched INTEGER NOT NULL DEFAULT 0,
+	dispatched INTEGER NOT NULL DEFAULT 0,
 	outcome TEXT NOT NULL DEFAULT 'reserved', created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS background_requests_job ON background_requests(job_id, dispatched);
 `;
 
-export function ensureMemoryV2Fix2(db: SqliteDatabase): void {
-	db.exec(schemaFix2);
-	ensureColumn(db, 'background_jobs', 'progress_json', 'TEXT');
-	ensureColumn(db, 'background_jobs', 'lease_expires_at', 'INTEGER');
-	ensureColumn(db, 'import_items', 'content_version', 'TEXT');
-}
+const transactions = new WeakMap<SqliteDatabase, { check: () => void; publish: () => void }>();
 
 export function inTransaction<T>(db: SqliteDatabase, fn: () => T): T {
 	db.exec('BEGIN IMMEDIATE');
 	try {
+		const hooks = transactions.get(db);
+		hooks?.check();
 		const result = fn();
+		hooks?.publish();
 		db.exec('COMMIT');
 		return result;
 	} catch (error) {
@@ -291,10 +263,6 @@ export class MemoryV2Database {
 		throw this.failure;
 	}
 
-	private async openReadOnly(Sqlite: SqliteModule): Promise<SqliteDatabase> {
-		return new Sqlite.DatabaseSync(this.path, { readOnly: true });
-	}
-
 	private ensureOpen(db?: SqliteDatabase | null): void {
 		if (!this.closed) return;
 		try { db?.close(); } catch { /* 与同步卸载同时发生时可能已经关闭。 */ }
@@ -321,149 +289,94 @@ export class MemoryV2Database {
 	}
 
 	private async fileInfo() {
-		try { return await stat(this.path); }
-		catch (error) {
-			// 回退后的访问失败不能被当成空库，否则可能在以后恢复读取时沿用旧授权。
-			if (this.options.existingOnly && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
-				throw new MemoryV2Error('unavailable', '无法确认现有记忆库的访问状态。');
+		const inspect = async (path: string) => {
+			try {
+				const info = await lstat(path);
+				if (!info.isFile() || info.nlink !== 1) throw new MemoryV2Error('unavailable', '记忆库文件路径无效。');
+				return info;
+			} catch (error) {
+				if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+				throw error;
 			}
-			return undefined;
-		}
+		};
+		const [archive, resident] = await Promise.all([inspect(this.path), inspect(this.residentPath)]);
+		if (!!archive !== !!resident) throw new MemoryV2Error('unavailable', '缺少配对的记忆库。', { reason: 'corrupt' });
+		return archive;
 	}
+
+	private get residentPath() { return join(this.options.vaultRoot, RESIDENT_PATH); }
 
 	private async load(): Promise<LoadedState> {
+		const sqlite = await this.module();
+		if (!sqlite) this.setFailure(new MemoryV2Error('unavailable', '当前环境不支持本地 SQLite，记忆不可用。'));
+		if (!await this.fileInfo()) return { exists: false, db: null, schemaVersion: null, readOnly: false, rebindRequired: false };
+		return this.connect(sqlite, false);
+	}
+
+	private async connect(sqlite: SqliteModule, create: boolean): Promise<LoadedState> {
+		const library = await this.libraryIdOf();
 		this.ensureOpen();
-		const Sqlite = await this.module();
-		this.ensureOpen();
-		if (!Sqlite) this.setFailure(new MemoryV2Error('unavailable', '当前环境不支持本地 SQLite，记忆主存不可用。'));
-		const fileInfo = await this.fileInfo();
-		if (!fileInfo) {
-			return { exists: false, db: null, schemaVersion: null, readOnly: false, rebindRequired: false };
-		}
-		if (!fileInfo.isFile()) this.setFailure(new MemoryV2Error('unavailable', '记忆主存路径不是数据库文件。'));
-		// 先只读检查版本；版本过新时不打开写连接，保持原库字节不变。
-		let version: number;
+		const db = new sqlite.DatabaseSync(this.path);
 		try {
-			const probe = await this.openReadOnly(Sqlite);
-			try {
-				version = databaseVersion(probe);
-			} finally { probe.close(); }
-		} catch (error) {
-			if (error instanceof MemoryV2Error) this.setFailure(error);
-			this.setFailure(new MemoryV2Error('unavailable', '记忆主存文件无法读取或已损坏。', { reason: 'corrupt' }));
-		}
-		const libraryId = await libraryIdForVault(this.options.vaultRoot);
-		if (version < MEMORY_V2_SCHEMA_VERSION && this.options.existingOnly) {
-			this.setFailure(new MemoryV2Error('unavailable', '已有记忆库版本不同，恢复前无法安全重置授权。'));
-		}
-		if (version < MEMORY_V2_SCHEMA_VERSION && !await this.ownershipMismatch(Sqlite, libraryId)) {
-			this.ensureOpen();
-			await this.migrate(Sqlite, version);
-		}
-		this.ensureOpen();
-		const db = new Sqlite.DatabaseSync(this.path);
-		try {
-			db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000;');
-		} catch { /* 旧驱动不支持 busy_timeout 时继续 */ }
-		const meta = this.readMeta(db);
-		const rebindRequired = meta.ownerContext !== this.options.ownerContext || meta.libraryId !== libraryId;
-		try {
-			const schemaVersion = databaseVersion(db);
-			if (!rebindRequired && schemaVersion < MEMORY_V2_SCHEMA_VERSION) throw new MemoryV2Error('conflict', '记忆库版本已变化，请重新打开。');
-			return { exists: true, db, schemaVersion, readOnly: rebindRequired, rebindRequired };
-		} catch (error) { db.close(); throw error; }
-	}
-
-	private async ownershipMismatch(Sqlite: SqliteModule, libraryId: string): Promise<boolean> {
-		try {
-			const probe = await this.openReadOnly(Sqlite);
-			try {
-				const table = probe.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
-				if (!table) return false;
-				const meta = this.readMeta(probe);
-				return (meta.ownerContext !== '' && meta.ownerContext !== this.options.ownerContext)
-					|| (meta.libraryId !== '' && meta.libraryId !== libraryId);
-			} finally { probe.close(); }
-		} catch { return false; }
-	}
-
-	/** 调用方在同一写事务中先核对归属，再补齐结构。所有步骤一起提交或回滚。 */
-	private applySchema(db: SqliteDatabase, libraryId: string): void {
-		this.options.migrationFault?.('before-schema');
-		const existingVersionTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'record_versions'").get();
-		if (!existingVersionTable) {
-			db.exec(schemaV1);
-		} else {
-			// 旧版库只补事件日期列与第四阶段工具表并升级版本号；既有记录、设置与元数据保持不变。
-			const columns = db.prepare('PRAGMA table_info(record_versions)').all() as { name?: unknown }[];
-			if (!columns.some(column => column.name === 'event_date')) db.exec('ALTER TABLE record_versions ADD COLUMN event_date TEXT');
-		}
-		db.exec(schemaV3);
-		db.exec(schemaV5);
-		ensureMemoryV2Fix1Tables(db);
-		ensureMemoryV2Columns(db);
-		ensureMemoryV2Fix2(db);
-		this.options.migrationFault?.('after-schema');
-		const now = this.clock();
-		if (!existingVersionTable) {
-			const insert = db.prepare('INSERT OR REPLACE INTO meta(key, value) VALUES (?, ?)');
-			insert.run('owner_context', this.options.ownerContext);
-			insert.run('library_id', libraryId);
-			insert.run('created_at', String(now));
-			insert.run('schema_version', String(MEMORY_V2_SCHEMA_VERSION));
-			insert.run('pin_config_version', '0');
-			const defaults = db.prepare('INSERT OR REPLACE INTO settings(scope_key, values_json, updated_at, config_version) VALUES (?, ?, ?, ?)');
-			defaults.run('library', JSON.stringify({}), now, 1);
-		} else {
-			db.prepare("INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)").run(String(MEMORY_V2_SCHEMA_VERSION));
-		}
-		db.exec(`PRAGMA user_version = ${MEMORY_V2_SCHEMA_VERSION}`);
-	}
-
-	upgradeForRebind(db: SqliteDatabase, libraryId: string, expected: number): void {
-		this.ensureOpen(db);
-		const version = databaseVersion(db);
-		if (version !== expected) throw new MemoryV2Error('conflict', '记忆库版本已变化，请重新预览。');
-		if (version === MEMORY_V2_SCHEMA_VERSION) return;
-		if (this.options.existingOnly) throw new MemoryV2Error('unavailable', '当前操作不能升级记忆库。');
-		try { this.applySchema(db, libraryId); }
-		catch { throw new MemoryV2Error('migration-failed', '记忆库升级失败，未更改绑定。', { fromVersion: version }); }
-	}
-
-	private async migrate(Sqlite: SqliteModule, fromVersion: number): Promise<void> {
-		const db = new Sqlite.DatabaseSync(this.path);
-		const libraryId = await libraryIdForVault(this.options.vaultRoot);
-		try {
-			db.exec('PRAGMA busy_timeout = 4000;');
-			// 独占事务覆盖整个检查与迁移过程：回滚由 SQLite 自身按回滚日志/WAL 完成，绝不回写旧文件字节覆盖其他连接的新提交。
-			db.exec('BEGIN EXCLUSIVE');
-			// 事务内再次核对版本、存在性与归属：另一个实例可能已迁移或拥有该库。
-			const currentVersion = databaseVersion(db);
-			if (currentVersion >= MEMORY_V2_SCHEMA_VERSION) {
-				db.exec('ROLLBACK');
-				try { db.close(); } catch { /* 忽略关闭异常 */ }
-				return;
+			db.exec('PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON');
+			db.prepare('ATTACH DATABASE ? AS resident').run(this.residentPath);
+			for (const side of ['main','resident']) {
+				if (create) db.exec('PRAGMA '+side+'.journal_mode=DELETE');
+				db.exec('PRAGMA '+side+'.synchronous=FULL');
 			}
-			const metaTable = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'meta'").get();
-			if (metaTable) {
-				const existingMeta = this.readMeta(db);
-				if ((existingMeta.ownerContext !== '' && existingMeta.ownerContext !== this.options.ownerContext)
-					|| (existingMeta.libraryId !== '' && existingMeta.libraryId !== libraryId)) {
-					db.exec('ROLLBACK');
-					try { db.close(); } catch { /* 忽略关闭异常 */ }
-					return;
+			if (create) inTransaction(db, () => {
+				if (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get()) return;
+				this.options.migrationFault?.('before-schema');
+				db.exec(schemaV1 + schemaV3 + schemaV5 + schemaV6 + schemaFix2 + pairSchema);
+				this.options.migrationFault?.('after-schema');
+				const now = this.clock();
+				const pair = randomUUID();
+				for (const side of ['main','resident']) {
+					const insert = db.prepare('INSERT INTO '+side+'.meta(key,value) VALUES (?,?)');
+					insert.run('owner_context',this.options.ownerContext);
+					insert.run('library_id',library);
+					insert.run('role',side==='main'?'archive':'resident');
+					insert.run('pair_id',pair);
+					insert.run('published','0');
+					insert.run('created_at',String(now));
+					insert.run('schema_version',String(MEMORY_V2_SCHEMA_VERSION));
+					db.exec('PRAGMA '+side+'.user_version='+MEMORY_V2_SCHEMA_VERSION);
 				}
-			}
-			this.applySchema(db, libraryId);
+				db.exec("INSERT INTO meta VALUES('pin_config_version','0')");
+				db.prepare("INSERT INTO settings VALUES('library','{}',?,1)").run(now);
+			});
+			const validate = () => {
+				const rows = db.prepare(`SELECT a.key,a.value AS a,r.value AS r FROM main.meta a JOIN resident.meta r USING(key)
+					WHERE a.key IN ('owner_context','library_id','pair_id','published','role','schema_version')`).all();
+				if (rows.length !== 6 || rows.some(row => row.key==='role' ? row.a!=='archive'||row.r!=='resident' :
+					(!row.a && row.key!=='owner_context') || row.a!==row.r || (row.key==='schema_version' && Number(row.a)!==MEMORY_V2_SCHEMA_VERSION) ||
+					(row.key==='published' && !/^\d+$/u.test(String(row.a))))) throw new MemoryV2Error('unavailable','记忆库配对失效。',{reason:'corrupt'});
+				for (const side of ['main','resident']) {
+					const version = Number(db.prepare('PRAGMA '+side+'.user_version').get()?.user_version);
+					if (version>MEMORY_V2_SCHEMA_VERSION) throw new MemoryV2Error('too-new','记忆库版本过新。');
+					if (version!==MEMORY_V2_SCHEMA_VERSION || db.prepare('PRAGMA '+side+'.journal_mode').get()?.journal_mode!=='delete'
+						|| db.prepare('PRAGMA '+side+'.synchronous').get()?.synchronous!==2) throw new MemoryV2Error('unavailable','记忆库版本或日志模式不兼容。',{reason:'corrupt'});
+				}
+			};
+			db.exec('BEGIN');
+			validate();
+			const owner = this.readMeta(db);
 			db.exec('COMMIT');
+			const rebindRequired = owner.ownerContext!==this.options.ownerContext || owner.libraryId!==library;
+			transactions.set(db,{
+				check: () => {
+					validate();
+					const meta = this.readMeta(db);
+					if (meta.ownerContext!==owner.ownerContext || meta.libraryId!==owner.libraryId) throw new MemoryV2Error('rebind-required','记忆库归属已变化。');
+				},
+				publish: () => publishChanges(db,this.clock()),
+			});
+			return { exists:true,db,schemaVersion:MEMORY_V2_SCHEMA_VERSION,readOnly:rebindRequired,rebindRequired };
 		} catch (error) {
-			// 只依赖事务回滚恢复迁移前状态；其他连接在恢复窗口内提交的数据必须原样保留。
-			try { db.exec('ROLLBACK'); } catch { /* 忽略回滚异常 */ }
-			try { db.close(); } catch { /* 忽略关闭异常 */ }
+			db.close();
 			if (error instanceof MemoryV2Error) throw error;
-			throw new MemoryV2Error('migration-failed', '记忆主存迁移失败；已保留原库并关闭写入。', { fromVersion });
+			throw new MemoryV2Error(create?'migration-failed':'unavailable','记忆库初始化中断或文件损坏，已保留原文件。',{reason:'corrupt'});
 		}
-		try { db.close(); } catch { /* 关闭后重新打开 */ }
 	}
 
 	readMeta(db: SqliteDatabase): { ownerContext: string; libraryId: string } {
@@ -513,7 +426,7 @@ export class MemoryV2Database {
 				? (error.code === 'too-new' ? 'too-new' : error.code === 'migration-failed' ? 'migration-failed'
 					: (error.details?.reason === 'corrupt' ? 'corrupt' : 'sqlite-unavailable'))
 				: 'sqlite-unavailable';
-			const exists = Boolean(await this.fileInfo());
+			const exists = Boolean(await this.fileInfo().catch(() => true));
 			return { available: false, reason, exists, readOnly: true, schemaVersion: null, path: this.path };
 		}
 	}
@@ -581,33 +494,10 @@ export class MemoryV2Database {
 	}
 
 	private async createFresh(): Promise<LoadedState> {
-		await mkdir(this.directory, { recursive: true, mode: 0o700 });
-		const Sqlite = await this.module();
-		if (!Sqlite) throw new MemoryV2Error('unavailable', '当前环境不支持本地 SQLite，记忆主存不可用。');
-		const db = new Sqlite.DatabaseSync(this.path);
-		const libraryId = await libraryIdForVault(this.options.vaultRoot);
-		try {
-			db.exec('PRAGMA busy_timeout = 4000;');
-			db.exec('BEGIN IMMEDIATE');
-			// 事务内重新检查：若其他实例或进程已经建立主库，直接复用而不重建。
-			const existingTables = db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get() as { c?: unknown } | undefined;
-			if (Number(existingTables?.c ?? 0) > 0) {
-				db.exec('ROLLBACK');
-				try { db.close(); } catch { /* 忽略 */ }
-				const existing = await this.load();
-				return existing;
-			}
-			this.applySchema(db, libraryId);
-			db.exec('COMMIT');
-			db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 4000;');
-		} catch (error) {
-			try { db.exec('ROLLBACK'); } catch { /* 忽略 */ }
-			try { db.close(); } catch { /* 忽略 */ }
-			// 绝不删除主库或已有 WAL 文件；失败后的空文件被保留，下次打开再按版本迁移。
-			if (error instanceof MemoryV2Error) throw error;
-			throw new MemoryV2Error('migration-failed', '记忆主存初始化失败；保留原文件并关闭写入。');
-		}
-		return { exists: true, db, schemaVersion: MEMORY_V2_SCHEMA_VERSION, readOnly: false, rebindRequired: false };
+		await mkdir(this.directory,{recursive:true,mode:0o700});
+		const sqlite = await this.module();
+		if (!sqlite) throw new MemoryV2Error('unavailable','当前环境不支持本地 SQLite。');
+		return this.connect(sqlite,!await this.fileInfo());
 	}
 
 	/** 需要越过隔离提示的特殊操作（预览/确认重新绑定）。 */

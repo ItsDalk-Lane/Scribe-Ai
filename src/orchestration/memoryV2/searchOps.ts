@@ -1,3 +1,5 @@
+import { topicSignals } from './topics';
+import { currentMembers, topicFor, topicDetail } from './topics';
 import { estimateTextTokens } from './budget';
 import { findHistory, historyResults } from './history';
 import { canTransferRecord, canTransferText } from './materialPolicy';
@@ -356,11 +358,11 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 		return { records: records.filter(record => record.scope.type === scope), denied: false };
 	}
 
-	function rank(records: readonly MemoryV2Record[], query: string): MemoryV2Record[] {
+	function rank(hints:Map<string,number>,records: readonly MemoryV2Record[], query: string): MemoryV2Record[] {
 		const terms = lexicalTerms(query);
 		return records.map(record => ({
 			record,
-			score: scoreRecord(record, { query, queryTerms: terms }),
+			score: (hints.get(record.id)??0)+scoreRecord(record, { query, queryTerms: terms }),
 		})).filter(item => item.score > 0)
 			.sort((a, b) => b.score - a.score || safeCardAlias(a.record.id).localeCompare(safeCardAlias(b.record.id)))
 			.map(item => item.record);
@@ -407,17 +409,28 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 		const records = await collectEligible(info, liveCtx, queryText, {
 			...(input.scope ? { scope: input.scope } : {}), ...(input.after ? { after: input.after } : {}), ...(input.before ? { before: input.before } : {}),
 		});
-		const matchesQuery = (record: MemoryV2Record): boolean => !hasQuery || rank([record], queryText).length > 0;
+		const hints=topicSignals(info.db,records,queryText);
+		const matchesQuery = (record: MemoryV2Record): boolean => !hasQuery || rank(hints,[record], queryText).length > 0;
 		const byId = async (id: string): Promise<MemoryV2Record | undefined> => {
 			const record = records.find(item => item.id === id || safeCardAlias(item.id) === id);
 			if (!record) return undefined;
 			return matchesQuery(record) ? record : undefined;
 		};
 		if (mode === 'fast') {
-			const matched = rank(records, queryText).filter(record => conditionsMatch(record.conditions, queryText) || !record.conditions.trim());
+			const matched = rank(hints,records, queryText).filter(record => conditionsMatch(record.conditions, queryText) || !record.conditions.trim());
 			const limited = matched.slice(0, limit);
 			if (!limited.length) return searchResult('empty');
 			return searchResult('ok', { items: limited.map(record => cardOf(info.db, record)) });
+		}
+		if (mode === 'detail' && /^T[a-f0-9]+$/u.test(input.id!)) {
+			const topic=topicFor(info.db,input.id!);
+			if (!topic) return searchResult('unavailable');
+			const versions=new Map(currentMembers(info.db,String(topic.id)).map(row=>[row.record_id,row.version]));
+			const members=records.filter(record=>versions.get(record.id)===record.version && canTransferRecord(record) && matchesQuery(record));
+			if (!members.length) return searchResult('unavailable');
+			const page=members.slice(0,20);
+			const {detail,truncated}=topicDetail(page,topic,page.length<members.length);
+			return searchResult('ok',{items:page.map(record=>cardOf(info.db,record)),detail,truncated:truncated||page.length<members.length});
 		}
 		if (mode === 'detail') {
 			const record = await byId(input.id!);
@@ -447,7 +460,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 					pool = pool.filter(record => record.id === base!.id || matchesQuery(record));
 				}
 			} else {
-				pool = rank(records, queryText);
+				pool = rank(hints,records, queryText);
 				base = pool[0];
 			}
 			if (!base) return searchResult('empty');
@@ -480,7 +493,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 				|| (base.topic && record.topic === base.topic));
 			if (hasQuery) pool = pool.filter(record => matchesQuery(record));
 		} else {
-			pool = rank(records, queryText);
+			pool = rank(hints,records, queryText);
 		}
 		const dated = pool.filter(record => record.eventDate !== null && record.eventDate !== undefined);
 		const undated = input.after || input.before ? [] : pool.filter(record => !record.eventDate);

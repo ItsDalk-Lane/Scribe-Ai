@@ -43,7 +43,8 @@ export function lexicalTerms(text: string): string[] {
 /** 适用条件的确定性词项：中文短语保留整段，剥离“仅当/用户/要求/时”等条件虚词。 */
 export function conditionTerms(text: string): string[] {
 	const normalized = normalizeText(text);
-	if (!normalized) return [];
+	// 单独的“以后默认”表示持续有效。保留“发布以后”等含具体事件、对象或例外的条件。
+	if (!normalized || /^(?:以后|今后|从现在起)(?:默认)?$/u.test(normalized)) return [];
 	const terms = new Set<string>();
 	const pieces = normalized
 		.replace(/([a-z0-9][a-z0-9._-]*)/gu, ' $1 ')
@@ -62,6 +63,12 @@ export function conditionTerms(text: string): string[] {
 }
 
 export function conditionsMatch(conditions: string, context: string): boolean {
+	const outward=/(?:外发|对外|发给客户|发送给客户|面向客户|给客户)/u;
+	const internal=/(?:内部|仅限内网|内用|不对外|禁止外发|不外发|不发给客户|不向外|无需外发|不再外发|不要外发)/u;
+	if(outward.test(conditions)&&!internal.test(conditions)) {
+		if(!outward.test(context)||internal.test(context)) return false;
+		conditions=conditions.replace(outward,' ');
+	} else if(internal.test(conditions)&&outward.test(context)&&!internal.test(context)) return false;
 	const terms = conditionTerms(conditions);
 	if (!terms.length) return true;
 	const normalized = normalizeText(context);

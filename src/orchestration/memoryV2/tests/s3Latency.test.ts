@@ -28,7 +28,7 @@ void test('S3-LATENCY 1：冷/热本地检索延迟、预算与安全降级路�
 	const vault = await tempVault(t);
 	const service = makeService(t, vault);
 	const baseCtx = ownerContext({ entry: 'agent', workspace: vaultWorkspace(vault), conversationId: 'latency-setup', taskId: 'setup', targetVersion: 'setup', recipient: RECIPIENT });
-	await service.updateLibrarySettings(baseCtx, { masterEnabled: true, residentBudgetTokens: 20_000, recallBudgetTokens: 50_000, recallLimit: 10 });
+	await service.updateLibrarySettings(baseCtx, { masterEnabled: true });
 	for (let index = 0; index < 5; index++) {
 		await service.createRecord(baseCtx, {
 			summary: `性能常驻条目${index + 1}：发布前检查风险并记录结果。`, conditions: '', scopeType: 'workspace',
@@ -59,7 +59,7 @@ void test('S3-LATENCY 1：冷/热本地检索延迟、预算与安全降级路�
 		const started = performance.now();
 		const result = await service.quickPrepare(item.ctx, { instruction: '发布前检查清单风险回滚计划', grant: item.grant, cache: {} });
 		coldTimes.push(performance.now() - started);
-		assert.equal(result.recallCards.length, 10);
+		assert.equal(result.recallCards.length, 3);
 		coldSelections.push(result.selection!);
 	}
 	const hotTimes: number[] = [];

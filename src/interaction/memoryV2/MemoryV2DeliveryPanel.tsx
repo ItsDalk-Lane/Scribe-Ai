@@ -3,7 +3,7 @@ import { Button } from '../../ui/Button';
 import { Select, SelectOption } from '../../ui/Select';
 import type { MemoryV2Service } from '../../orchestration/memoryV2/service';
 import type { MemoryV2Context, MemoryV2EffectiveSettings } from '../../orchestration/memoryV2/types';
-import { estimateTextTokens, renderBudgetCard } from '../../orchestration/memoryV2/budget';
+import { estimateTextTokens, renderBudgetCard, residentPayload } from '../../orchestration/memoryV2/budget';
 import type { MemoryV2QuickCard } from '../../orchestration/memoryV2/quickTypes';
 import type { DispatchAudit } from '../../orchestration/memoryV2/dispatchAudit';
 import type { MemoryHost } from '../memory/memoryCommon';
@@ -64,24 +64,26 @@ function CardList({ cards, dispatch, channel, show }: {
 	const audit = dispatch.attempt.audit;
 	const excluded = omissions(audit?.[channel]);
 	const pinned = channel === 'resident';
+	const payload=pinned && cards.length ? residentPayload(cards) : '';
 	return <section className="scribe-v2-sent-block">
 		<h4>{pinned ? ui('Pinned · position 1','常驻 · 位置一','常駐 · 位置一') : ui('Recalled · position 2','召回 · 位置二','召回 · 位置二')}</h4>
-		<p className="scribe-source-help">{ui('Estimated','估算','估算')} {block.tokens} / {block.budgetTokens} Token · {ui('Remaining','剩余','剩餘')} {Math.max(0,block.budgetTokens-block.tokens)}</p>
+		{pinned ? payload && <p className="scribe-source-help">{payload.split('\n').length} {ui('lines','行','行')} · {new TextEncoder().encode(payload).length} B (UTF-8)</p>
+			: <p className="scribe-source-help">{ui('Estimated','估算','估算')} {block.tokens} / {block.budgetTokens} Token · {ui('Remaining','剩余','剩餘')} {Math.max(0,block.budgetTokens-block.tokens)}</p>}
 		{!block.enabled ? <p>{ui('Off for this request','本次请求已关闭','本次請求已關閉')}</p>
 			: !cards.length && <p>{ui('No items sent','本次没有发送条目','本次沒有傳送項目')}</p>}
 		{cards.map((card,i) => <article key={card.recordId}>
-			<strong>{card.title || card.id}</strong>
+			<strong>{pinned ? card.id==='notice' ? ui('Unread','未读提示','未讀提示') : card.id.startsWith('R') ? ui('Personal rule','个人铁律','個人鐵律') : card.id : card.title || card.id}</strong>
 			<p>{card.text}</p>
 			{card.when && <p>{card.when}</p>}
 			<small>
-				{pinned ? ui('Loaded in pin order','按常驻顺序装入','依常駐順序載入')
+				{pinned ? ui('Personal rules and topic directory','个人铁律和主题目录','個人鐵律與主題目錄')
 					: audit?.parallel.includes(i) ? ui('Parallel deep recall','并行深度回忆','平行深度回憶')
 						: ui('Matched this task','与本次任务匹配','與本次任務相符')}
-				{' · '}{card.recordId} v{card.version} · ≈ {estimateTextTokens(renderBudgetCard(card))} Token
+				{!pinned && <> · {card.recordId} v{card.version} · ≈ {estimateTextTokens(renderBudgetCard(card))} Token</>}
 				{card.at && ' · '+card.at}
 			</small>
 			<p className="scribe-source-help">{ui('Sources','来源','來源')} {card.refs.join(' · ') || '—'}</p>
-			{show && <Button variant="ghost" size="sm" onClick={()=>show(card.recordId)}>
+			{show && !pinned && <Button variant="ghost" size="sm" onClick={()=>show(card.recordId)}>
 				{ui('Entry & sources','查看条目和来源','檢視項目與來源')}
 			</Button>}
 		</article>)}
@@ -140,7 +142,7 @@ function Preview({settings}: {settings: MemoryV2EffectiveSettings}) {
 		<h4>{ui('Budget preview','预算预览','預算預覽')}</h4>
 		<p>{ui('No confirmed dispatch. These limits do not indicate a send.','没有可确认的发送记录。这里仅显示当前设置。','沒有可確認的傳送記錄。這裡僅顯示目前設定。')}</p>
 		{!settings.masterEnabled ? <p>{statusLabel('denied')}</p> : <>
-			<p>{ui('Pinned','常驻','常駐')} · {settings.residentEnabled ? settings.residentBudgetTokens+' Token' : ui('Off','已关闭','已關閉')}</p>
+			<p>{ui('Pinned','常驻','常駐')} · {settings.residentEnabled ? settings.residentLines+ui(' lines · ',' 行 · ',' 行 · ')+settings.residentBytes+' B' : ui('Off','已关闭','已關閉')}</p>
 			<p>{ui('Recalled','召回','召回')} · {settings.recallEnabled ? settings.recallBudgetTokens+' Token · ≤ '+settings.recallLimit : ui('Off','已关闭','已關閉')}</p>
 		</>}
 	</section>;

@@ -73,16 +73,9 @@ void test('S2-FIX6 表单1：实际表单创建手工条目并屏蔽来源后，
 	// 3) 编辑时只勾选常驻并点预览 -> 必须拒绝，不显示可生效预览，不能保存版本 2。
 	await until(() => assert.equal(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
-	await waitFor(() => assert.ok(screen.getByLabelText('Make resident')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
-	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
-	await until(() => assert.ok(container.querySelector('[role="alert"]')));
-	const alertText = container.querySelector('[role="alert"]')?.textContent ?? '';
-	assert.match(alertText, /source|verification/iu);
-	assert.doesNotMatch(alertText, /required memory/u, '直接来源屏蔽不得误报为上游依赖失效');
-	assert.doesNotMatch(container.textContent ?? '', /Text sent to the model/u, '来源被屏蔽时不得显示可生效预览');
-	assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true);
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+	assert.equal((await service.libraryView(ctx)).sheet.topics.some(t=>t.refs.includes(created.id+'@1')),false);
+
 	await until(() => assert.equal(screen.getByRole('button', { name: 'Cancel' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Cancel' })));
 
@@ -98,14 +91,14 @@ void test('S2-FIX6 表单1：实际表单创建手工条目并屏蔽来源后，
 	});
 
 	// 5) 在表单中明确录入独立新结论可正常保存并常驻。
-	await until(() => assert.equal(screen.getByRole('button', { name: 'New resident' }).hasAttribute('disabled'), false));
-	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'New resident' })));
+	await until(() => assert.equal(screen.getByRole('button', { name: 'New memory' }).hasAttribute('disabled'), false));
+	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'New memory' })));
 	await waitFor(() => assert.ok(screen.getByLabelText('Short text')));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Title'), { target: { value: '独立新建常驻结论' } }));
 	dispatchInDom(() => fireEvent.change(screen.getByLabelText('Short text'), { target: { value: '独立新建常驻短文' } }));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await until(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save memory' })));
 	await until(async () => assert.equal((await service.listRecords(ctx)).length, 2));
 	unmount();
@@ -122,7 +115,7 @@ void test('S2-FIX6 表单1：实际表单创建手工条目并屏蔽来源后，
 	const restartPreview = await reopened.previewForm(ctx, { summary: '重启常驻核对', scopeType: 'workspace', pinned: false });
 	assert.equal(restartPreview.budget.resident.items.some(item => item.id === created.id), false);
 	assert.equal(restartPreview.budget.recall.items.some(item => item.id === created.id), false);
-	assert.equal(restartPreview.budget.resident.items.some(item => item.title === '独立新建常驻结论'), true);
+	assert.ok((await reopened.listRecords(ctx,{})).some(r=>r.title==='独立新建常驻结论'&&!r.pinned));
 });
 
 void test('S2-FIX6 表单2：已验证经验屏蔽唯一回执后在表单仅改标题，不换手工来源且复核与重启后不进入召回或主题', async t => {
@@ -226,11 +219,12 @@ void test('S2-FIX6 表单3：真实表单预览后保存前屏蔽原回执保存
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: /待常驻验证经验/u })));
 	await waitFor(() => assert.ok(screen.getByRole('button', { name: 'Edit' })));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
-	await waitFor(() => assert.ok(screen.getByLabelText('Make resident')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
+	assert.equal(screen.queryByLabelText('Make resident'),null);
+	dispatchInDom(()=>fireEvent.change(screen.getByLabelText('Title'),{target:{value:'仅更新标题以核对证据'}}));
+
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Preview' })));
 	await until(() => assert.match(container.textContent ?? '', /Text sent to the model/u));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('I confirm making this memory resident')));
+
 	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), false));
 
 	// 预览确认后、点击保存前屏蔽原回执：提交事务必须拒绝，表单清理过期预览并显示错误。
@@ -238,7 +232,7 @@ void test('S2-FIX6 表单3：真实表单预览后保存前屏蔽原回执保存
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
 	await until(() => assert.ok(container.querySelector('[role="alert"]')));
 	assert.doesNotMatch(container.textContent ?? '', /Text sent to the model/u, '提交因来源失效被拒后不得保留过期预览');
-	assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), true);
+	assert.equal(screen.queryByRole('button',{name:'Save changes'}),null);
 	const unchanged = (await service.getRecord(ctx, exp.record.id))!;
 	assert.equal(unchanged.version, 1, '预览后保存前屏蔽原回执不得写入新版本');
 	assert.equal(unchanged.pinned, false);
@@ -252,8 +246,9 @@ void test('S2-FIX6 表单3：真实表单预览后保存前屏蔽原回执保存
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: /受限后待取消常驻手工条/u })));
 	await until(() => assert.equal(screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Edit' })));
-	await waitFor(() => assert.ok(screen.getByLabelText('Make resident')));
-	dispatchInDom(() => fireEvent.click(screen.getByLabelText('Make resident')));
+	await waitFor(()=>assert.ok(screen.getByLabelText('Title')));
+	dispatchInDom(()=>fireEvent.change(screen.getByLabelText('Title'),{target:{value:'仅更新标题以核对证据'}}));
+
 	await waitFor(() => assert.equal(screen.getByRole('button', { name: 'Save changes' }).hasAttribute('disabled'), false));
 	dispatchInDom(() => fireEvent.click(screen.getByRole('button', { name: 'Save changes' })));
 	await until(async () => {

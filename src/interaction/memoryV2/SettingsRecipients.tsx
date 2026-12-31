@@ -14,21 +14,13 @@ export function permitted(panel: SettingsPanel, purpose: Purpose) {
 	const lib = panel.view.library;
 	switch (purpose) {
 		case 'deep': return lib.deepEnabled && lib.deepAuthorized;
-		case 'extract': return lib.extractEnabled && lib.extractAuthorized;
-		case 'consolidate': return lib.consolidateEnabled && lib.consolidateAuthorized;
+		case 'extract': case 'consolidate': return !!actualRoute(panel,purpose);
 	}
 }
 
 function material(purpose: Purpose) {
 	switch (purpose) {
-		case 'extract': return ui(
-			'Approved excerpts from completed tasks and related cards for extraction and update decisions.',
-			'向提取模型发送已获准的已完成任务片段和相关卡片，用于自动提取与更新裁决。',
-			'向擷取模型傳送已獲准的已完成任務片段和相關卡片，用於自動擷取與更新裁決。');
-		case 'consolidate': return ui(
-			'Approved memory cards and supporting material for consolidation and topic rebuilding.',
-			'向整理模型发送获准的记忆卡片和相关依据，用于整理及主题重建。',
-			'向整理模型傳送獲准的記憶卡片和相關依據，用於整理及主題重建。');
+		case 'extract': case 'consolidate': return '';
 		case 'deep': return ui(
 			'The current question and authorized evidence selected for deep recall. Source excerpts require separate consent.',
 			'向深度模型发送当前问题和筛选出的获准证据，用于深度回忆。来源原文须另行授权。',
@@ -43,8 +35,8 @@ export function unavailableReason(panel: SettingsPanel, purpose: Purpose) {
 	if (!publicRoute(actualRoute(panel, purpose))) return ui(
 		'Confirm the model and connection in model settings. The destination cannot be verified.',
 		'接收方无法核对，请在模型设置中检查模型及连接。', '接收方無法核對，請在模型設定中檢查模型及連線。');
-	if (panel.plugin[group]?.paused) return ui('Paused. Resume to allow calls.', '已暂停，恢复后才允许调用。', '已暫停，恢復後才允許呼叫。');
-	if (noQuota(panel.plugin, group)) return ui('A saved call limit is zero.', '已保存的次数限额为零。', '已儲存的次數限制為零。');
+	if (panel.plugin.deep?.paused) return ui('Paused. Resume to allow calls.', '已暂停，恢复后才允许调用。', '已暫停，恢復後才允許呼叫。');
+	if (group==='deep' && noQuota(panel.plugin, group)) return ui('A saved call limit is zero.', '已保存的次数限额为零。', '已儲存的次數限制為零。');
 	if (!permitted(panel, purpose)) return ui('Requires separate consent.', '需要单独授权。', '需要單獨授權。');
 	return undefined;
 }
@@ -53,7 +45,7 @@ export function unavailableReason(panel: SettingsPanel, purpose: Purpose) {
 export async function cancelVisible(panel: SettingsPanel, purpose?: Purpose) {
 	if (purpose === 'deep') return;
 	for (const job of await panel.service.backgroundListJobs(panel.context)) {
-		if (job.kind === 'index' || !['queued', 'running', 'waiting-auth', 'waiting-quota'].includes(job.status)) continue;
+		if (job.kind === 'index' || !['queued', 'running', 'waiting-model'].includes(job.status)) continue;
 		const extraction = job.kind === 'extract' || job.kind === 'reconcile';
 		if (!purpose || (purpose === 'extract') === extraction) await panel.service.backgroundCancel(job.id, panel.context);
 	}
@@ -111,7 +103,6 @@ function RecipientPicker({ panel, purpose, saved, choices, onChange, value }: {
 export function Recipient({ panel, purpose }: { panel: SettingsPanel; purpose: Purpose }) {
 	const { view, plugin, locked, busy, canSaveOptions, apply } = panel;
 	const lib = view.library;
-	const group = purpose === 'deep' ? 'deep' : 'background';
 	const title = selectUiText(names[purpose]);
 	const saved = selectedModel(plugin, purpose);
 	const [draft, setDraft] = useState(modelKey(saved));
@@ -122,9 +113,8 @@ export function Recipient({ panel, purpose }: { panel: SettingsPanel; purpose: P
 	const granted = permitted(panel, purpose);
 	const auxiliary = (purpose === 'deep' && plugin.deep?.originalTextAuthorized) ||
 		(purpose === 'consolidate' && plugin.background?.skillsEnabled);
-	const canRevoke = auxiliary || (purpose === 'deep' ? lib.deepAuthorized || lib.deepEnabled
-		: purpose === 'extract' ? lib.extractAuthorized || lib.extractEnabled : lib.consolidateAuthorized || lib.consolidateEnabled);
-	const limits = displayLimits(plugin, group);
+	const canRevoke = auxiliary || lib.deepAuthorized || lib.deepEnabled;
+	const limits = displayLimits(plugin, 'deep');
 	const cost = priceText(panel, saved);
 	const reason = unavailableReason(panel, purpose);
 	const allow = () => apply(async ({ library }) => {
@@ -160,7 +150,7 @@ export function Recipient({ panel, purpose }: { panel: SettingsPanel; purpose: P
 		{!locked && <div className="smv2-actions">
 			{!granted && <ConfirmAction primary label={ui('Authorize & enable', '授权并启用', '授權並啟用')}
 				disabled={!canSaveOptions || busy || changed || !lib.masterEnabled || !destination || Boolean(auxiliary) ||
-					Boolean(plugin[group]?.paused) || noQuota(plugin, group)}
+					Boolean(plugin.deep?.paused) || noQuota(plugin,'deep')}
 				question={[title, material(purpose), destination, limits, cost, ui(
 					'Allow this destination for eligible tasks across this vault? Network requests may incur charges.',
 					'允许本库符合条件的任务使用此接收方？网络请求可能产生费用。', '允許本庫符合條件的任務使用此接收方？網路請求可能產生費用。',
@@ -170,4 +160,24 @@ export function Recipient({ panel, purpose }: { panel: SettingsPanel; purpose: P
 					'关闭该用途并使旧授权失效？已发送的内容无法收回。', '關閉該用途並使舊授權失效？已傳送的內容無法收回。')} onAccept={revoke} />}
 		</div>}
 	</article>;
+}
+
+export function OrganizerPicker({panel}:{panel:SettingsPanel}) {
+	const {plugin,host,apply,busy,canSaveOptions}=panel;
+	const choices=modelList(host);
+	const selected=plugin.background?.model ?? null;
+	const title=ui('Memory organization model','记忆整理模型','記憶整理模型');
+	return <SettingRow title={title} note={selected && !actualRoute(panel,'consolidate') &&
+		ui('Model or connection unavailable','模型或连接不可用','模型或連線無法使用')}>
+		<Select aria-label={title} disabled={busy || !canSaveOptions} value={modelKey(selected)} onValueChange={key=>{
+			if(key===null) return;
+			const model=choices.find(choice=>modelKey(choice)===key) ?? null;
+			apply(async ({options})=>options(replaceModel(plugin,'consolidate',model)));
+		}}>
+			<SelectOption value="none">{ui('No model','未选择模型','未選擇模型')}</SelectOption>
+			{selected && !choices.some(item=>modelKey(item)===modelKey(selected)) &&
+				<SelectOption value={modelKey(selected)} disabled>{displayModel(panel,selected)}</SelectOption>}
+			{choices.map(choice=><SelectOption key={modelKey(choice)} value={modelKey(choice)}>{displayModel(panel,choice)}</SelectOption>)}
+		</Select>
+	</SettingRow>;
 }

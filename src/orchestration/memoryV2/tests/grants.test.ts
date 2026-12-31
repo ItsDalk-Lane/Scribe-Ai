@@ -82,14 +82,14 @@ void test('明确允许、明确拒绝与旧记录无信息三种授权状态持
 	});
 	assert.equal(allowed.purposes.read.decision, 'allowed');
 	assert.equal(allowed.purposes['tool-write'].decision, 'allowed');
-	assert.equal(allowed.purposes['auto-extract'].decision, 'denied', '自动学习默认关闭');
-	assert.equal(allowed.purposes.consolidate.decision, 'denied');
+	assert.equal(allowed.purposes['auto-extract'].decision, 'allowed', '合格任务无需单独开启学习');
+	assert.equal(allowed.purposes.consolidate.decision, 'allowed');
 	assert.equal(allowed.purposes.deep.decision, 'denied');
 	assert.equal(allowed.recipient?.baseUrl, 'https://model.example/v1');
 	const allowedEval = await service.evaluateTaskGrant(ctx, { grant: allowed, current: { recipient } });
 	assert.equal(allowedEval.state, 'allowed');
 	assert.equal(allowedEval.purposes.read.allowed, true);
-	assert.equal(allowedEval.purposes['auto-extract'].allowed, false);
+	assert.equal(allowedEval.purposes['auto-extract'].allowed, true);
 	const stored = await service.getGrant(allowed.id);
 	assert.equal(stored?.purposes.read.decision, 'allowed');
 
@@ -228,7 +228,7 @@ void test('插话只收窄不扩权；普通对话与旧任务无授权不受老
 	// 普通对话：自动学习永远拒绝，写入只限本对话（个人共享需另行确认）。
 	const dialog = await service.captureGrant(ctx, {
 		request: requestOf('对话内问题', { conversationId: 'conv-steer', conversationKind: 'dialog' }), entry: 'dialog', capturedBy: 'submit', recipient,
-		extractAuthorized: true,
+
 	});
 	assert.equal(dialog.purposes.read.decision, 'allowed');
 	assert.equal(dialog.purposes['auto-extract'].decision, 'denied');
@@ -246,13 +246,13 @@ void test('深度与自动提取分别授权并绑定各自接收方；普通允
 	const vault = await tempVault(t);
 	const service = makeService(t, vault);
 	const ctx = ownerContext({ conversationId: 'conv-deep' });
-	await service.updateLibrarySettings(ctx, { masterEnabled: true, extractEnabled: true, extractAuthorized: true, deepEnabled: true, deepAuthorized: true });
+	await service.updateLibrarySettings(ctx, { masterEnabled: true,   deepEnabled: true, deepAuthorized: true });
 	const deepRecipient: MemoryV2RecipientInput = { providerId: 'oracle', model: 'deep-model', protocol: 'anthropic-messages', baseUrl: 'https://Deep.Example/v1', fingerprint: 'deep-fp' };
 	const withoutDeep = await service.captureGrant(ctx, { request: requestOf('综合判断', { conversationId: 'conv-deep' }), entry: 'agent', capturedBy: 'submit', recipient });
 	assert.equal(withoutDeep.purposes.deep.decision, 'denied');
 	const withDeep = await service.captureGrant(ctx, {
 		request: requestOf('综合判断两条经历', { conversationId: 'conv-deep' }), entry: 'agent', capturedBy: 'submit', recipient,
-		deepAuthorized: true, deepRecipient, extractAuthorized: true,
+		deepAuthorized: true, deepRecipient,
 	});
 	assert.equal(withDeep.purposes.deep.decision, 'allowed');
 	assert.equal(withDeep.purposes.deep.recipient?.model, 'deep-model');
@@ -267,7 +267,7 @@ void test('深度与自动提取分别授权并绑定各自接收方；普通允
 	assert.equal(wrongDeep.purposes.read.allowed, true, '主模型读取不受深度接收方影响');
 	// 侧聊即使带深度、提取与原话授权标记，也只能读取。
 	const side = await service.captureGrant(ctx, { request: requestOf('旁聊', { conversationId: 'conv-deep' }), entry: 'side', capturedBy: 'submit', recipient,
-		deepAuthorized: true, deepRecipient, extractAuthorized: true, originalTextAuthorized: true });
+		deepAuthorized: true, deepRecipient,  originalTextAuthorized: true });
 	assert.equal(side.purposes.read.decision, 'allowed');
 	assert.equal(side.originalText, undefined, '侧聊不检索聊天原话');
 	for (const purpose of ['tool-write', 'auto-extract', 'consolidate', 'deep'] as const) {
@@ -280,7 +280,7 @@ void test('自动学习准入：仅主 Agent 已授权完成任务；普通对�
 	const service = makeService(t, vault);
 	const ctx = ownerContext({ conversationId: 'conv-learn' });
 	await service.updateLibrarySettings(ctx, { masterEnabled: true });
-	const grant = await service.captureGrant(ctx, { request: requestOf('完成任务'), entry: 'agent', capturedBy: 'submit', recipient, extractAuthorized: true });
+	const grant = await service.captureGrant(ctx, { request: requestOf('完成任务'), entry: 'agent', capturedBy: 'submit', recipient,  });
 	const agentRun = (status: string, extra: Record<string, unknown> = {}) => ({
 		state: { taskId: 'task-learn', status, messages: [] }, request: { instruction: '完成任务', ...extra },
 	});
@@ -302,7 +302,7 @@ void test('自动学习准入：仅主 Agent 已授权完成任务；普通对�
 	assert.equal(autoLearnEligibility(agentRun('done') as never, undefined).reason, 'grant-missing');
 	const deniedGrant = await (async () => {
 		await service.updateLibrarySettings(ctx, { masterEnabled: false });
-		const denied = await service.captureGrant(ctx, { request: requestOf('关闭时'), entry: 'agent', capturedBy: 'submit', recipient, extractAuthorized: true });
+		const denied = await service.captureGrant(ctx, { request: requestOf('关闭时'), entry: 'agent', capturedBy: 'submit', recipient,  });
 		await service.updateLibrarySettings(ctx, { masterEnabled: true });
 		return denied;
 	})();

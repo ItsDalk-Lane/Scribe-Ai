@@ -22,11 +22,11 @@ async function childMain(options: ChildOptions): Promise<void> {
 	const { vault, mode } = options;
 	const raw = conversationStore(vault);
 	const first = createMemoryV2Service({ vaultRoot: vault, ownerContext: TEST_OWNER, deviceBinding: TEST_DEVICE, conversations: raw, authorizeSource: () => ({ allowed: true }),
-		background: { resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000 },
+		background: { resolveReceiver: () => R,  idleDelayMs: 60_000 },
 	});
 	const instruction = '以后周报先列风险，再列进展。';
 	const request = { conversationId: 'conv-child', instruction, refs: [], workspace: { mode: 'vault' as const, path: vault } };
-	await first.updateLibrarySettings(ownerContext(), { masterEnabled: true, extractEnabled: true, extractAuthorized: true });
+	await first.updateLibrarySettings(ownerContext(), { masterEnabled: true,   });
 	const grant = await captureTaskGrant(first, {
 		ownerContext: TEST_OWNER, request, capturedBy: 'submit', recipient: CHAT,
 		workspace: { mode: 'vault', path: vault }, taskId: 'task-child', extractRecipient: R,
@@ -51,7 +51,7 @@ async function childMain(options: ChildOptions): Promise<void> {
 	// 重新构造服务：数据库尚未打开（冷库）或已打开（热库），落盘完成后立即结束进程。
 	await first.dispose();
 	const second = createMemoryV2Service({ vaultRoot: vault, ownerContext: TEST_OWNER, deviceBinding: TEST_DEVICE, conversations: raw, authorizeSource: () => ({ allowed: true }),
-		background: { resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000 },
+		background: { resolveReceiver: () => R,  idleDelayMs: 60_000 },
 	});
 	if (mode === 'warm-exit') await second.status();
 	const dying: ConversationStore = {
@@ -80,7 +80,7 @@ async function registerTests(): Promise<void> {
 		const service = makeService(t, vault, {
 			conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 			background: {
-				resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000,
+				resolveReceiver: () => R,  idleDelayMs: 60_000,
 				send: async request => { calls++; await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 			},
 		});
@@ -107,7 +107,7 @@ async function registerTests(): Promise<void> {
 		const service = makeService(t, vault, {
 			conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 			background: {
-				resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000,
+				resolveReceiver: () => R,  idleDelayMs: 60_000,
 				send: async request => { calls++; await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 			},
 		});
@@ -129,7 +129,7 @@ async function registerTests(): Promise<void> {
 		const service = makeService(t, vault, {
 			conversations: conversationStore(vault), authorizeSource: () => ({ allowed: true }),
 			background: {
-				resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000,
+				resolveReceiver: () => R,  idleDelayMs: 60_000,
 				send: async request => { calls++; await request.beforeSend?.(ADDRESS); await request.onDispatch?.(ADDRESS, 0); return response(JSON.stringify({ candidates: [BELIEF] })); },
 			},
 		});
@@ -182,7 +182,7 @@ async function registerTests(): Promise<void> {
 		});
 		const other = makeService(t, h.vault, {
 			conversations: conversationStore(h.vault), authorizeSource: () => ({ allowed: true }),
-			background: { resolveExtractReceiver: () => R, resolveConsolidateReceiver: () => R, idleDelayMs: 60_000 },
+			background: { resolveReceiver: () => R,  idleDelayMs: 60_000 },
 		});
 		try {
 			assert.equal(registered, true);
@@ -234,7 +234,7 @@ async function registerTests(): Promise<void> {
 			assert.equal(await waitFor(() => h.dispatches === 1), true);
 			await commitTask3(h, { id: 'conv-e5b', taskId: 'task-e5b', instruction: archiveRule.quote, extractRecipient: R });
 			await h.service.backgroundFlush();
-			assert.equal(failures, 1);
+			assert.equal(failures, 0,'持有执行权期间第二个任务不得提前取材');
 		} finally {
 			release();
 			await draining;
@@ -246,6 +246,7 @@ async function registerTests(): Promise<void> {
 		const records = await h.service.listRecords(h.ctx, {});
 		t.diagnostic('S5-FIX3-E05 追加任务 ' + JSON.stringify({ records: records.length, dispatches: h.dispatches, failures }));
 		assert.equal(h.dispatches, 2);
+		assert.equal(failures,1);
 		assert.deepEqual(records.map(r => r.summary).sort(), [BELIEF.summary, archiveRule.summary].sort());
 	});
 }

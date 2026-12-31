@@ -9,7 +9,7 @@ import type { MemoryV2DerivedItem, MemoryV2Record } from '../../orchestration/me
 import type { DreamProposal, DreamProposalType, WikiOutput } from '../../orchestration/memoryV2/backgroundContract';
 import { MemoryV2Error } from '../../orchestration/memoryV2/types';
 import { Action, Check, dateText, reasonText, recordTitle, scopeLabel, t, useRead, type CenterData } from './CenterShared';
-import { Receiver } from './CenterExtraction';
+
 
 interface Topic {
 	id:string;
@@ -171,32 +171,21 @@ export function CenterSuggestions({data}:{data:CenterData}) {
 function Consolidate({data,topic}:{data:CenterData;topic?:Topic}) {
 	const {service,context,busy,workspace}=data;
 	const [choice,setChoice]=useState<'personal'|'workspace'>(topic?.scope ?? (workspace?'workspace':'personal'));
-	const [confirmed,setConfirmed]=useState('');
-	const receiver=service.backgroundReceivers().consolidate;
-	const allowed=data.enabled && data.settings.effective.consolidateEnabled && data.settings.effective.consolidateAuthorized;
-	const binding=JSON.stringify([choice,topic?.id,receiver?.fingerprint,data.settings.configVersion]);
 	if (data.readOnly) return null;
 	return <details className="mvc-section">
 		<summary>{topic?t('Rebuild topic and organize','重建主题并整理','重建主題並整理'):t('Organize a scope','按范围整理','依範圍整理')}</summary>
 		<div className="mvc-stack">
 			{topic ? <p>{topic.name} · {scopeLabel(topic.scope)}</p> :
 				<Select aria-label={tr('memory-v2-scope-label')} value={choice} disabled={busy} onValueChange={value=>{
-					if(value==='personal'||value==='workspace'){setChoice(value);setConfirmed('');}
+					if(value==='personal'||value==='workspace'){setChoice(value);}
 				}}>
 					{workspace && <SelectOption value="workspace">{scopeLabel('workspace')}</SelectOption>}
 					<SelectOption value="personal">{scopeLabel('personal')}</SelectOption>
 				</Select>}
-			<Receiver value={receiver}/>
-			{!allowed && <small>{t('Enable and authorize consolidation in settings first.','请先在设置里启用并授权整理。','請先在設定中啟用並授權整理。')}</small>}
-			<Check checked={confirmed===binding} disabled={busy || !allowed || !receiver} onChange={v=>setConfirmed(v?binding:'')}
-				label={t('Send eligible memories in this scope for consolidation. Charges may apply.',
-					'同意向上述模型发送此范围内符合条件的记忆进行整理，可能产生费用。','同意向上述模型傳送此範圍內符合條件的記憶進行整理，可能產生費用。')}/>
-			<Button disabled={busy || !receiver || !allowed || confirmed!==binding} onClick={()=>void data.run(async()=>{
-				setConfirmed('');
-				if(!receiver || service.backgroundReceivers().consolidate?.fingerprint!==receiver.fingerprint) throw new MemoryV2Error('denied','',{reason:'recipient-changed'});
+			<Button disabled={busy || !data.enabled} onClick={()=>void data.run(async()=>{
 				const count=await service.backgroundEnqueueConsolidation(context,{scopeType:choice,topic:topic?.name});
 				data.message(t('New queue entries','新增队列任务','新增佇列任務')+' · '+count);data.refresh();
-			})}>{t('Queue','加入队列','加入佇列')}</Button>
+			})}>{t('Organize now','立即整理','立即整理')}</Button>
 		</div>
 	</details>;
 }

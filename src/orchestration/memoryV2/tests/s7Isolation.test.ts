@@ -13,15 +13,15 @@ const routeA={providerId:'fictional',model:'local',baseUrl:'https://a.example/v1
 const routeB={...routeA,baseUrl:'https://b.example/v1',fingerprint:'route-b'};
 const control=ownerContext();
 const legacy={allowed:false,recipient:'TEST-PARENT-RECIPIENT'};
-const policy={masterEnabled:true,extractEnabled:true,extractAuthorized:true,deepEnabled:true,deepAuthorized:true,consolidateEnabled:true,consolidateAuthorized:true};
+const policy={masterEnabled:true,deepEnabled:true,deepAuthorized:true,};
 for (const change of ['unchanged','online','restart']) void test('S7 M05 接收方、原文和技能分别绑定 '+change,async t=>{
 	const vault=await tempVault(t);
-	const settings=normalizeSettings({memoryV2:{runtime:'v2',deep:{model:routeA},background:{extractModel:routeA,consolidateModel:routeA}}});
+	const settings=normalizeSettings({memoryV2:{runtime:'v2',deep:{model:routeA},background:{model:routeA}}});
 	let route=routeA;
 	const receiver=()=>route;
 	function mount(){
 		const lifetime=createMemoryLifetime(settings,TEST_OWNER);
-		const v=makeService(t,vault,{lifetime:lifetime.scope, deep:{resolveReceiver:receiver},background:{idleDelayMs:60000,resolveExtractReceiver:receiver,resolveConsolidateReceiver:receiver}});
+		const v=makeService(t,vault,{lifetime:lifetime.scope, deep:{resolveReceiver:receiver},background:{idleDelayMs:60000,resolveReceiver:receiver,}});
 		const lifecycle=memoryLifecycle({settings,lifetime,memoryV2:v,vaultRoot:vault,ownerContext:TEST_OWNER,
 			destinations:()=>({deep:route,extract:route,consolidate:route}),cancelWarming:()=>{},detach:()=>{}});
 		return {v,lifecycle};
@@ -39,7 +39,7 @@ for (const change of ['unchanged','online','restart']) void test('S7 M05 接收�
 	const capture=()=>v.captureGrant(ctx,{entry:'agent',capturedBy:'submit',request:{conversationId:'c',instruction:'整理周报',refs:[]},recipient:route,deepRecipient:route,
 		extractRecipient:route,consolidateRecipient:route,deepOriginalAuthorized:settings.memoryV2?.deep?.originalTextAuthorized});
 	const grant=await capture();
-	for(const p of ['auto-extract','consolidate','deep'] as const) assert.equal(grant.purposes[p].decision,change==='unchanged'?'allowed':'denied');
+	for(const p of ['auto-extract','consolidate','deep'] as const) assert.equal(grant.purposes[p].decision,p!=='deep'||change==='unchanged'?'allowed':'denied');
 	assert.equal(settings.memoryV2?.deep?.originalTextAuthorized,change==='unchanged');
 	assert.equal(settings.memoryV2?.background?.skillsEnabled,change==='unchanged');
 	if (change!=='unchanged'){

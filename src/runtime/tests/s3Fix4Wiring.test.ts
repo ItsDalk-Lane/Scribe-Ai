@@ -495,8 +495,8 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 			return pairedOpenAiResponsesSse('不应发送。');
 		},
 	});
-	await forgedEnv.memory.createRecord(memoryContext(forgedEnv.cwd), {
-		summary: forgedPin, conditions: '', scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
+	await forgedEnv.memory.changeRule(memoryContext(forgedEnv.cwd), {
+		text: forgedPin,
 	});
 	const forgedId = await forgedEnv.sessions.createConversation();
 	const forgedRun = await forgedEnv.sessions.submit({ conversationId: forgedId, instruction: '写周报', refs: [] },
@@ -533,8 +533,8 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 			return pairedOpenAiResponsesSse('合法续接完成。');
 		},
 	});
-	await validRespEnv.memory.createRecord(memoryContext(validRespEnv.cwd), {
-		summary: validPin, conditions: '', scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
+	await validRespEnv.memory.changeRule(memoryContext(validRespEnv.cwd), {
+		text: validPin,
 	});
 	const validRespId = await validRespEnv.sessions.createConversation();
 	const validRespRun = await validRespEnv.sessions.submit({ conversationId: validRespId, instruction: '帮我读取 note.md', refs: [] },
@@ -595,11 +595,11 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 			return new Response(pairedSse('线程续接完成。'), { status: 200, headers: { 'content-type': 'text/event-stream' } });
 		},
 	});
-	const threadPinCreated = await threadEnv.memory.createRecord(memoryContext(threadEnv.cwd, 'conv-thread', {
+	const threadPinCreated = await threadEnv.memory.changeRule(memoryContext(threadEnv.cwd, 'conv-thread', {
 		providerId: 'fixture-threaded-anthropic', model: 'claude-threaded', protocol: 'anthropic-messages',
 		baseUrl: 'https://threaded.fixture.invalid', fingerprint: 'fp-thread',
 	}), {
-		summary: threadPin, conditions: '', scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
+		text:threadPin,
 	});
 	const threadId = await threadEnv.sessions.createConversation();
 	const threadRun = await threadEnv.sessions.submit({ conversationId: threadId, instruction: '读 note.md', refs: [] },
@@ -611,10 +611,10 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 		'真实 Anthropic Threads 同任务工具往返应走合法续接');
 
 	// 停用常驻后再发起新请求：自动退回经验证的完整请求，不继续复用含旧常驻的远端线程。
-	await threadEnv.memory.disableRecord(memoryContext(threadEnv.cwd, 'conv-thread', {
+	await threadEnv.memory.changeRule(memoryContext(threadEnv.cwd, 'conv-thread', {
 		providerId: 'fixture-threaded-anthropic', model: 'claude-threaded', protocol: 'anthropic-messages',
 		baseUrl: 'https://threaded.fixture.invalid', fingerprint: 'fp-thread',
-	}), { id: threadPinCreated.record.id, expectedVersion: 1 });
+	}), { id: threadPinCreated, version: 1, deleted:true });
 	const afterDisableRun = await threadEnv.sessions.submit({ conversationId: threadId, instruction: '总结一下刚才的内容', refs: [] },
 		{}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(afterDisableRun.status, 'done', `停用常驻后应自动改发完整请求继续聊天：${afterDisableRun.error ?? ''}`);
@@ -637,11 +637,11 @@ void test('S3-FIX4-WIRING 2：远端续接必须具备已授权前缀证明，�
 		},
 		warming: true,
 	});
-	await warmOkEnv.memory.createRecord(memoryContext(warmOkEnv.cwd, 'conv-warm-ok', {
+	await warmOkEnv.memory.changeRule(memoryContext(warmOkEnv.cwd, 'conv-warm-ok', {
 		providerId: 'fixture-threaded-anthropic', model: 'claude-threaded', protocol: 'anthropic-messages',
 		baseUrl: 'https://threaded.fixture.invalid', fingerprint: 'fp-warm-ok',
 	}), {
-		summary: warmOkPin, conditions: '', scopeType: 'workspace', pinned: true, confirmations: { pin: true }, kind: 'cognition',
+		text: warmOkPin,
 	});
 	const warmOkId = await warmOkEnv.sessions.createConversation();
 	const warmOkRun = await warmOkEnv.sessions.submit({ conversationId: warmOkId, instruction: '检查发布风险', refs: [] },

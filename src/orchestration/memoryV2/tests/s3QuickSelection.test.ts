@@ -122,18 +122,18 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 	assert.equal(textB.includes(recordA.record.id), false);
 	for (const forbidden of ['工作区乙偏好', '发布前先列进展']) assert.equal(textA.includes(forbidden), false, `甲不得出现乙内容：${forbidden}`);
 	for (const forbidden of ['工作区甲偏好', '发布前先列风险', '本对话甲约定', '只剩复核这一步']) assert.equal(textB.includes(forbidden), false, `乙不得出现甲内容：${forbidden}`);
-	assert.ok(resultA.residentCards.some(card => card.recordId === personal.record.id), '个人共享可见');
-	assert.ok(resultA.residentCards.some(card => card.recordId === recordA.record.id));
-	assert.ok(resultA.residentCards.some(card => card.recordId === conversationA.record.id));
-	assert.equal(resultA.residentCards.some(card => card.recordId === taskA.record.id), false, '任务状态不能进入常驻块');
-	assert.ok(resultA.recallCards.some(card => card.recordId === taskA.record.id), '当前任务状态可按需召回');
-	assert.equal(resultA.recallCards.some(card => card.recordId === conversationA.record.id), false, `已出现在常驻块的等价项不重复召回`);
+	assert.ok(resultA.residentCards.some(card => card.refs.some(ref=>ref.startsWith(personal.record.id+'@'))), '个人共享可见');
+	assert.ok(resultA.residentCards.some(card => card.refs.some(ref=>ref.startsWith(recordA.record.id+'@'))));
+	assert.ok(resultA.residentCards.some(card => card.refs.some(ref=>ref.startsWith(conversationA.record.id+'@'))));
+	assert.equal(resultA.residentCards.some(card => card.refs.some(ref=>ref.startsWith(taskA.record.id+'@'))), false, '任务状态不能进入常驻块');
+	assert.ok((await service.quickPrepare(ctxA,{instruction:'当前任务状态只剩复核',grant:grantA})).recallCards.some(card => card.recordId === taskA.record.id), '当前任务状态可按需召回');
+	assert.equal(resultA.recallCards.some(card => card.recordId === conversationA.record.id), true, '主题目录不替代对话正文');
 
 	// 普通对话只见个人 + 本对话，不借用最近工作区、目录或库根。
 	const dialogResult = await service.quickPrepare(dialogCtx, { instruction: '发布前先列进展', grant: grantDialog });
 	const dialogText = serialize(dialogResult);
-	assert.ok(dialogResult.residentCards.some(card => card.recordId === personal.record.id));
-	assert.ok(dialogResult.residentCards.some(card => card.recordId === conversationD.record.id), '普通对话可见本对话记忆');
+	assert.ok(dialogResult.residentCards.some(card => card.refs.some(ref=>ref.startsWith(personal.record.id+'@'))));
+	assert.ok(dialogResult.residentCards.some(card => card.refs.some(ref=>ref.startsWith(conversationD.record.id+'@'))), '普通对话可见本对话记忆');
 	assert.equal(dialogText.includes(conversationA.record.id), false, '普通对话不得看见其他对话');
 	assert.equal(dialogText.includes(conversationB.record.id), false);
 	assert.equal(dialogText.includes(recordA.record.id), false, '普通对话不得隐式看见工作区记忆');
@@ -148,9 +148,9 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 		const result = await service.quickPrepare(ctx, { instruction: '发布前先列风险', grant });
 		assert.equal(result.allowed, true, `${entry} 可加载`);
 		assert.equal(result.mainRule, true, `${entry} mainRule`);
-		assert.ok(result.residentCards.some(card => card.recordId === personal.record.id), `${entry} 个人共享可见`);
-		assert.ok(result.residentCards.some(card => card.recordId === recordA.record.id), `${entry} 工作区可见`);
-		assert.ok(result.residentCards.some(card => card.recordId === conversationA.record.id), `${entry} 沿用主对话的本对话记忆`);
+		assert.ok(result.residentCards.some(card => card.refs.some(ref=>ref.startsWith(personal.record.id+'@'))), `${entry} 个人共享可见`);
+		assert.ok(result.residentCards.some(card => card.refs.some(ref=>ref.startsWith(recordA.record.id+'@'))), `${entry} 工作区可见`);
+		assert.ok(result.residentCards.some(card => card.refs.some(ref=>ref.startsWith(conversationA.record.id+'@'))), `${entry} 沿用主对话的本对话记忆`);
 		assert.equal(result.recallCards.some(card => card.recordId === taskA.record.id), false, `${entry} 不取任务范围`);
 		assert.equal(JSON.stringify(result.selection).includes(recordB.record.id), false, `${entry} selection 不含乙`);
 	}
@@ -163,7 +163,7 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 	// 计划模式仅只读自动块，不含任务范围；审查、自动化、目标续轮、选区、通知均关闭。
 	const planResult = await service.quickPrepare(planCtx, { instruction: '发布前先列风险', grant: grantPlan });
 	assert.equal(planResult.allowed, true);
-	assert.ok(planResult.residentCards.some(card => card.recordId === recordA.record.id));
+	assert.ok(planResult.residentCards.some(card => card.refs.some(ref=>ref.startsWith(recordA.record.id+'@'))));
 	assert.equal(planResult.recallCards.some(card => card.recordId === taskA.record.id), false, '计划模式不取任务');
 	for (const entry of ['review', 'selection', 'automation', 'goal', 'notice'] as MemoryV2EntryKind[]) {
 		const ctx = agentContext(workspaceA, { entry, conversationId: `conv-${entry}`, taskId: `task-${entry}`, targetVersion: `tv-${entry}` });
@@ -250,7 +250,7 @@ void test('S3-QUICK 2：可见集合先过滤再排序；失效、过期、条�
 	// 无关请求允许零条。
 	const unrelated = await service.quickPrepare(ctx, { instruction: '帮我把厨房灯开关换掉', grant });
 	assert.equal(unrelated.recallCards.length, 0, '无关请求自动召回为零条');
-	assert.equal(unrelated.residentCards.length, 0);
+	assert.ok(unrelated.residentCards.length>0,'目录不按当轮相关性过滤');
 });
 
 void test('S3-QUICK 3：候选上限 20、稳定排序与条数上限；常驻与动态独立关闭不借道', async t => {
@@ -260,7 +260,7 @@ void test('S3-QUICK 3：候选上限 20、稳定排序与条数上限；常驻�
 	await createMatching(service, ctx, Array.from({ length: 25 }, (_, index) => `发布前检查清单第${String(index + 1).padStart(2, '0')}项。`));
 	await service.updateLibrarySettings(ctx, { recallLimit: 10, recallBudgetTokens: 50_000, residentBudgetTokens: 20_000 });
 	const result = await service.quickPrepare(ctx, { instruction: '发布前检查全部测试', grant });
-	assert.equal(result.recallCards.length, 10, '动态块不超过配置条数 10');
+	assert.equal(result.recallCards.length, 3, '动态块上限固定为三条');
 	assert.equal(result.diagnostics.candidatesAfterLimit <= 20, true, '合并后的本地候选不超过 20');
 	assert.equal(result.diagnostics.candidatesAfterLimit >= 10, true);
 	assert.equal(result.recallCards.every(card => card.recordId.length > 0), true);
@@ -272,10 +272,10 @@ void test('S3-QUICK 3：候选上限 20、稳定排序与条数上限；常驻�
 	const payload = result.cardsPayload;
 	assert.equal(payload.includes('"score"'), false);
 	assert.equal(payload.includes('"rank"'), false);
-	// 1 条上限。
+	// 旧设置不改变内部上限。
 	await service.updateLibrarySettings(ctx, { recallLimit: 1 });
 	const one = await service.quickPrepare(ctx, { instruction: '发布前检查全部测试', grant });
-	assert.equal(one.recallCards.length, 1);
+	assert.equal(one.recallCards.length, 3);
 	assert.equal(one.recallCards[0]!.recordId, order1[0]);
 
 	// 关闭常驻后，常驻条目不被召回块绕道发送；关闭召回后，相关条目也不能借常驻发送。
@@ -284,16 +284,16 @@ void test('S3-QUICK 3：候选上限 20、稳定排序与条数上限；常驻�
 	});
 	await service.updateLibrarySettings(ctx, { recallLimit: 10, residentEnabled: true, recallEnabled: true });
 	const both = await service.quickPrepare(ctx, { instruction: '发布前检查全部测试 风险 进展', grant });
-	assert.ok(both.residentCards.some(card => card.recordId === pinned.record.id));
-	assert.equal(both.recallCards.some(card => card.recordId === pinned.record.id), false, '已进入常驻的条目不得重复进入动态块');
+	assert.ok(both.residentCards.some(card => card.refs.some(ref=>ref.startsWith(pinned.record.id+'@'))));
+	assert.equal(both.recallCards.some(card => card.recordId === pinned.record.id), true, '路标不抑制档案正文');
 	await service.updateLibrarySettings(ctx, { residentEnabled: false });
 	const residentOff = await service.quickPrepare(ctx, { instruction: '发布前检查全部测试 风险 进展', grant });
 	assert.equal(residentOff.residentCards.length, 0);
-	assert.equal(residentOff.recallCards.some(card => card.recordId === pinned.record.id), false, '关闭常驻块不能借快速召回绕过');
+	assert.equal(residentOff.recallCards.some(card => card.recordId === pinned.record.id), true, '关闭目录不影响档案召回');
 	await service.updateLibrarySettings(ctx, { residentEnabled: true, recallEnabled: false });
 	const recallOff = await service.quickPrepare(ctx, { instruction: '发布前检查全部测试 风险 进展', grant });
 	assert.equal(recallOff.recallCards.length, 0);
-	assert.ok(recallOff.residentCards.some(card => card.recordId === pinned.record.id), '关闭快速召回不关闭常驻块');
+	assert.ok(recallOff.residentCards.some(card => card.refs.some(ref=>ref.startsWith(pinned.record.id+'@'))), '关闭快速召回不关闭常驻块');
 	// 两个块均关闭仍可主动查询/写入；此处只验证自动块为空且主规则仍按权限固定。
 	await service.updateLibrarySettings(ctx, { residentEnabled: false, recallEnabled: false });
 	const bothOff = await service.quickPrepare(ctx, { instruction: '发布前检查全部测试 风险 进展', grant });
@@ -315,7 +315,7 @@ void test('S3-QUICK 3：候选上限 20、稳定排序与条数上限；常驻�
 	const grantWB = await grantFor(t, service, ctxWB, '周报');
 	const resA = await service.quickPrepare(ctxWA, { instruction: '周报', grant: grantWA });
 	const resB = await service.quickPrepare(ctxWB, { instruction: '周报', grant: grantWB });
-	assert.equal(resA.selection?.recallLimit, 5);
+	assert.equal(resA.selection?.recallLimit, 3);
 	assert.equal(resB.selection?.recallLimit, 3, '其他工作区保持库级默认，不被覆盖');
 	assert.equal(serviceB.key === serviceA.key, false);
 });
@@ -326,7 +326,7 @@ void test('S3-QUICK 4：同任务快照复用、插话局部更新、任务变�
 	const service = makeService(t, vault, { now: () => now });
 	const ctx = agentContext(vaultWorkspace(vault));
 	await service.updateLibrarySettings(ctx, { masterEnabled: true, residentBudgetTokens: 2_000, recallBudgetTokens: 2_000, recallLimit: 3 });
-	const pinned = await service.createRecord(ctx, { summary: '周报先列风险。', conditions: '周报', scopeType: 'workspace', pinned: true, confirmations: { pin: true } });
+	const pinned = await service.createRecord(ctx, { summary: '周报先列风险。', conditions: '手写周报', scopeType: 'workspace' });
 	const target = await service.createRecord(ctx, { summary: '外发周报只列风险。', conditions: '外发周报', subject: '外发周报', scopeType: 'workspace' });
 	const extra = await service.createRecord(ctx, { summary: '外发周报还要附回滚计划。', conditions: '外发周报', subject: '外发周报', scopeType: 'workspace' });
 	const grant = await grantFor(t, service, ctx, '写外发周报，注意风险');
@@ -457,34 +457,19 @@ void test('S3-QUICK 5：常驻多条目（超过 16 条）、分组顺序、调�
 	assert.equal(result.selection!.resident.items.length, 20);
 	const aliases = result.selection!.resident.items.map(item => item.alias);
 	assert.equal(new Set(aliases).size, 20);
-	// 手工调序立即在下一次请求生效。
-	const reversed = [...ids].reverse();
-	await service.reorderPins(ctx, { orderedIds: reversed });
-	const reordered = await service.quickPrepare(ctx, { instruction: '发布前检查', grant });
-	assert.deepEqual(reordered.selection!.resident.items.map(item => item.recordId), reversed);
-	// 跨会话下一轮核对范围与配置后复用常驻快照；记录变更使缓存失效。
-	const ctxNext = agentContext(vaultWorkspace(vault), { conversationId: 'conv-quick', taskId: 'task-next-turn', targetVersion: 'tv-next-turn' });
-	const grantNext = await grantFor(t, service, ctxNext, '下一轮');
-	const next = await service.quickPrepare(ctxNext, { instruction: '下一轮', grant: grantNext });
-	assert.equal(next.diagnostics.residentReused, true, '同会话同接收方同配置下一轮可复用常驻快照');
-	assert.deepEqual(next.selection!.resident.items.map(item => item.recordId), reversed);
-	await service.correctRecord(ctx, { id: ids[0]!, expectedVersion: 1, summary: '常驻多条目第01条更正：发布前先跑全部测试。', conditions: '场景1' });
-	const ctxNext2 = agentContext(vaultWorkspace(vault), { conversationId: 'conv-quick', taskId: 'task-next-turn-2', targetVersion: 'tv-next-turn-2' });
-	const next2 = await service.quickPrepare(ctxNext2, { instruction: '下一轮', grant: await grantFor(t, service, ctxNext2, '下一轮') });
-	assert.equal(next2.diagnostics.residentReused, false, '记录变化后常驻快照必须重建');
-	assert.ok(next2.residentCards.some(card => card.text.includes('更正：发布前先跑全部测试')));
-	// 常驻分组顺序：用户手工常驻 > 用户确认常驻 > 可选主题入口。
-	const raw = new DatabaseSync(service.dbPath);
-	try {
-		raw.prepare('UPDATE pins SET pin_group = ? WHERE record_id = ?').run('confirmed', ids[19]!);
-		raw.prepare('UPDATE pins SET pin_group = ? WHERE record_id = ?').run('topic', ids[18]!);
-		raw.prepare('UPDATE meta SET value = ? WHERE key = ?').run(String(Number((raw.prepare('SELECT value FROM meta WHERE key = ?').get('pin_config_version') as { value?: string }).value ?? 0) + 1), 'pin_config_version');
-	} finally { raw.close(); }
-	const ctxGroup = agentContext(vaultWorkspace(vault), { conversationId: 'conv-group', taskId: 'task-group', targetVersion: 'tv-group' });
-	const groupResult = await service.quickPrepare(ctxGroup, { instruction: '发布前检查', grant: await grantFor(t, service, ctxGroup, '发布前检查') });
-	const groupIds = groupResult.selection!.resident.items.map(item => item.recordId);
-	assert.equal(groupIds.length, 20);
-	assert.deepEqual(groupIds.slice(-2), [ids[19]!, ids[18]!], '手工常驻在前，确认常驻次之，主题入口最后');
+	// 个人铁律和主题分区，各自排序，变更阻断旧选择。
+	const rule=await service.changeRule(ctx,{text:'默认先列风险并说明依据',rank:2});
+	const first=await service.changeRule(ctx,{text:'一律保留日期以便核对',rank:1});
+	const initial=await service.quickPrepare(ctx,{instruction:'发布前检查',grant});
+	assert.deepEqual(initial.residentCards.slice(0,2).map(c=>c.id),[first,rule]);
+	await service.changeRule(ctx,{id:rule,version:1,rank:0});
+	assert.equal((await service.quickValidate(ctx,{selection:initial.selection!,grant,instruction:'发布前检查'})).valid,false);
+	const after=await service.quickPrepare(ctx,{instruction:'发布前检查',grant});
+	assert.deepEqual(after.residentCards.slice(0,2).map(c=>c.id),[rule,first]);
+	await service.correctRecord(ctx,{id:ids[0]!,expectedVersion:1,summary:'已校对发布前的检查表'});
+	assert.equal((await service.quickValidate(ctx,{selection:after.selection!,grant,instruction:'发布前检查'})).valid,false);
+	const next=await service.quickPrepare(ctx,{instruction:'下一轮',grant});
+	assert.ok(next.residentCards.some(c=>c.text.includes('已校对')));
 });
 
 void test('S3-QUICK 6：本地 BGE 已有向量分支可降级、200ms 上限、迟到隔离、身份与版本校验、不补库不联网', async t => {
@@ -618,4 +603,82 @@ void test('S3-QUICK 6：本地 BGE 已有向量分支可降级、200ms 上限、
 	const semanticOff = await service.quickPrepare(ctx, { instruction: '发布前那个流程要注意什么', grant, cache: {} });
 	assert.equal(semanticOff.diagnostics.vector, 'disabled');
 	assert.equal(embedCalls, 0);
+});
+
+void test('A16–A19 续读只存引用，撤销后旧页失效，路标不挤占正文',async t=>{
+	const vault=await tempVault(t);
+	const {service,ctx}=await enabled(t,vault);
+	await service.updateLibrarySettings(ctx,{residentLines:8,residentBytes:1000});
+	const grant=await grantFor(t,service,ctx,'给客户写一份周报');
+	const input={grant,instruction:'给客户写一份周报',readAvailable:true,queryAvailable:true};
+	for(let i=0;i<4;i++) await service.changeRule(ctx,{text:'默认保留核对日期'+i,rank:i});
+	const target=await service.createRecord(ctx,{summary:'请先列风险。',subject:'周报',conditions:'外发周报'});
+	await createMatching(service,ctx,['旅行记录','航班记录','清单记录']);
+	const result=await service.quickPrepare(ctx,input);
+	assert.equal(result.residentCards.length,4);
+	assert.match(result.residentCards.at(-1)!.text,/resident\.sqlite.*第 4 行.*offset=4/u);
+	assert.ok(result.recallCards.some(c=>c.recordId===target.record.id));
+	assert.equal((await service.quickPrepare(ctx,{...input,instruction:'内部周报，不外发'})).recallCards.some(c=>c.recordId===target.record.id),false);
+	await service.dispatched(result.selection!,result.residentSheet);
+	const marker=await service.residentPage(ctx,{...input,offset:4,limit:2});
+	assert.doesNotMatch(marker,/日期/u);
+	assert.match(await service.residentPage(ctx,{...input,marker}),/4 个人铁律.*日期1[\s\S]+下一未读行 6/u);
+	await assert.rejects(service.residentPage({...ctx,taskId:'other'},{...input,marker}));
+	await service.dispatched(result.selection!,result.residentSheet,[],[marker]);
+	const old=(await service.listRules(ctx))[1]!;
+	await service.changeRule(ctx,{id:old.id,version:old.version,deleted:true});
+	await assert.rejects(service.residentPage(ctx,{...input,marker}));
+	assert.equal((await service.quickValidate(ctx,{...input,selection:result.selection!})).valid,false);
+	const next=await service.residentPage(ctx,{...input,offset:6});
+	const refreshed=await service.residentPage(ctx,{...input,marker:next});
+	assert.match(refreshed,/已刷新[\s\S]+日期3[\s\S]+已读完/u);
+	assert.doesNotMatch(refreshed,/日期2/u,'实际已送达的续读页不会因删除其他行而重发');
+});
+
+void test('A12 A13 81 个主题，派发、同任务重试、30 天滚动和冷档唤回',async t=>{
+	let now=1000;
+	const vault=await tempVault(t);
+	const {service,ctx}=await enabled(t,vault,{now:()=>now});
+	for(let i=0;i<81;i++) {
+		now++;
+		await service.createRecord(ctx,{summary:'档案编号 '+i+' 的基础记录',subject:'主题编号'+i,scopeType:'workspace'});
+	}
+	const view=await service.libraryView(ctx);
+	assert.equal(view.sheet.topics.length,81);
+	const cold=view.topics.find(t=>t.title==='主题编号0')!;
+	const recordId=cold.members[0]!.id;
+	const prepare=async (taskId:string)=>{
+		const bound={...ctx,taskId};
+		const grant=await grantFor(t,service,bound,'检查开场顺序');
+		return service.quickPrepare(bound,{instruction:'检查开场顺序',grant});
+	};
+	const initial=await prepare('show');
+	assert.equal(initial.residentCards.length,81);
+	await service.dispatched(initial.selection!,initial.residentSheet);
+	const db=new DatabaseSync(service.dbPath,{readOnly:true});
+	t.after(()=>db.close());
+	const uses=()=>db.prepare('SELECT count(*) AS n FROM topic_usage WHERE topic_id=?').get(cold.id)?.n;
+	assert.equal(uses(),0);
+	for(const taskId of ['a','a','b']) {
+		const opening=await prepare(taskId);
+		await service.dispatched(opening.selection!,opening.residentSheet,[recordId]);
+	}
+	assert.equal(uses(),2);
+	assert.equal((await prepare('another')).residentCards[0]!.id,cold.id);
+	await service.archiveTopic(ctx,cold.id,cold.version,true);
+	assert.equal((await service.libraryView(ctx)).sheet.topics.length,80);
+	assert.equal((await service.listRecords(ctx)).length,81);
+	const query=await prepare('revive');
+	await service.dispatched(query.selection!,query.residentSheet,[recordId]);
+	assert.equal((await service.libraryView(ctx)).sheet.topics.length,81);
+	now+=31*86400000;
+	await service.backgroundDrain();
+	const directory=new DatabaseSync(join(vault,'.scribe-ai/memory-v2/resident.sqlite'),{readOnly:true});
+	try {
+		const updated=directory.prepare('SELECT tier,uses FROM directory WHERE id=?').get(cold.id);
+		assert.equal(updated?.tier,3);
+		assert.equal(updated?.uses,0);
+	} finally {directory.close();}
+	assert.equal((await prepare('after')).residentCards.length,81);
+	assert.equal((await service.listRecords(ctx)).length,81);
 });

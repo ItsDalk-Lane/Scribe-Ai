@@ -15,6 +15,7 @@ type Span = [index: number, offset: number, length: number] | null;
 interface Locator {
 	kind: BackgroundCandidate['kind'];
 	refs: number[];
+	preference?: boolean;
 	spans: Span[];
 	digest: string;
 }
@@ -22,6 +23,8 @@ interface Locator {
 export interface ExtractCursor {
 	stage: 'extract';
 	evidence: string;
+	// 多包提取只保存下一包的位置和切分指纹，禁止持久化原文或模型正文。
+	remaining?: { next: number; layout: string };
 	locators: Locator[];
 	// 已验证的裁决只留枚举、目标版本和输入集合指纹，不保存模型理由或候选内容。
 	decision?: Pick<ReconcileOutput, 'action' | 'target'> & { index: number; related: string };
@@ -44,6 +47,7 @@ export function cursorFor(candidates: BackgroundCandidate[], evidence: Backgroun
 	const locators = candidates.map(c => {
 		const refs = c.refs.map(id => evidence.findIndex(e => e.id === id));
 		const values = [c.summary, c.quote, c.subject, c.topic, c.when, c.limit, c.result, ...c.steps];
+		if (c.preference) values.push(c.preference.context,c.preference.action);
 		const spans = values.map((value): Span => {
 			if (!value) return [-1, 0, 0];
 			for (const index of refs) {
@@ -52,7 +56,7 @@ export function cursorFor(candidates: BackgroundCandidate[], evidence: Backgroun
 			}
 			return null;
 		});
-		return { kind: c.kind, refs, spans, digest: sha256(JSON.stringify(values)) };
+		return { kind: c.kind, refs, spans, ...(c.preference!==undefined && { preference: !!c.preference }), digest: sha256(JSON.stringify(values)) };
 	});
 	return { stage: 'extract', evidence: sha256(JSON.stringify(evidence)), locators, done: [], rejected: 0, applied: 0 };
 }
@@ -80,7 +84,9 @@ export function resolveCursor(cursor: ExtractCursor, evidence: BackgroundEvidenc
 			if (!quote || !summary || pointer.kind !== 'belief') { unavailable.add(index); continue; }
 			review.add(cid);
 		}
-		candidates[index] = { cid, kind: pointer.kind, refs, summary, quote, subject, topic, when, limit, result, steps };
+		const preference = pointer.preference ? {context:steps[0]??'',action:steps[1]??''} : null;
+		if (pointer.preference) steps.splice(0,2);
+		candidates[index] = { ...(pointer.preference!==undefined && {preference}), cid, kind: pointer.kind, refs, summary, quote, subject, topic, when, limit, result, steps };
 	}
 	return { candidates, review, unavailable };
 }

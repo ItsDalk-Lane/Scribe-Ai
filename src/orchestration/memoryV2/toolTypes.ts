@@ -86,12 +86,12 @@ export interface MemoryV2WritePreview {
 	status: 'preview' | 'applied' | 'cancelled' | 'stale';
 	expiresAt: number;
 	reason: string;
-	/** 可选展示信息：可见范围、Token 估算与常驻容量超额提示。 */
+	/** 可选展示信息：可见范围、动态摘要估算或铁律字节数与开场上限。 */
 	scopeDescription?: string;
 	estimatedTokens?: number;
-	residentBudgetTokens?: number;
-	residentUsedTokens?: number;
-	wouldExceedBudget?: boolean;
+	residentLines?: number;
+	residentBytes?: number;
+	ruleBytes?: number;
 }
 
 export interface MemoryV2DeepJobInfo {

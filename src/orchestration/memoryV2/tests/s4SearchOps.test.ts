@@ -142,3 +142,36 @@ void test('S4-SEARCH 2：详情、关联一层、时间线与来源核对严格�
 	const invalid = await service.search(ctx, { mode: 'fast' } as never, { grant, instruction: '非法' });
 	assert.equal(invalid.status, 'invalid');
 });
+
+void test('A12 同一对象多别名只占一行，详情保留成员版本并隔离工作区',async t=>{
+	const {service,ctxA,ctxB,grantFor}=await agentSetup(t);
+	const {DatabaseSync}=await import('node:sqlite');
+	for(const topic of ['每周进展','外发周报']) await service.createRecord(ctxA,{subject:'周报',topic,summary:topic+'仅列风险。',scopeType:'workspace'});
+	const db=new DatabaseSync(service.dbPath);
+	try {
+		const topics=db.prepare('SELECT * FROM topics').all();
+		assert.equal(topics.length,1);
+		const id=String(topics[0]!.id);
+		const detail=await service.search(ctxA,{mode:'detail',id},{grant:await grantFor(ctxA)});
+		assert.equal(detail.items.length,2);
+		assert.match(detail.detail!,/外发周报/u);
+		assert.ok(detail.detail!.includes(id));
+		assert.equal((await service.search(ctxB,{mode:'detail',id},{grant:await grantFor(ctxB)})).status,'unavailable');
+	} finally { db.close(); }
+});
+
+void test('A19 A20 更正短文同步生成的标题和正文，主题详情不回显旧地点，独立编辑内容不变',async t=>{
+	const {service,ctxA,grantFor}=await agentSetup(t);
+	const old='白帆号从北门出发。',next='白帆号从南门出发。';
+	for(const custom of [false,true]) {
+		const fields=custom?{body:'航班请提前一天预约。',title:'独立标题'}:{};
+		const {record}=await service.createRecord(ctxA,{subject:'出发位置',scopeType:'workspace',summary:old,...fields});
+		const corrected=await service.correctRecord(ctxA,{id:record.id,expectedVersion:1,summary:next});
+		assert.equal(corrected.record.title,fields.title??next);
+		assert.equal(corrected.record.body,fields.body??next);
+	}
+	const topic=(await service.libraryView(ctxA)).topics.find(t=>t.title==='出发位置')!;
+	const detail=await service.search(ctxA,{mode:'detail',id:topic.id},{grant:await grantFor(ctxA)});
+	assert.match(detail.detail!,/南门/u);
+	assert.doesNotMatch(JSON.stringify(detail),/北门/u);
+});

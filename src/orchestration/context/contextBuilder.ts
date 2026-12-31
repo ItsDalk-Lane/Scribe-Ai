@@ -1,3 +1,5 @@
+import { fitResident } from '../memoryV2/resident';
+import { pageMarker } from '../memoryV2/residentPages';
 import { createHash } from 'node:crypto';
 import { approvedPlanContent } from '../../interaction/chatPlan';
 import { goalCommandCallPrefix } from '../../interaction/chatGoal';
@@ -485,7 +487,7 @@ function summarizeOriginals(ctx: RunContext, originals: ReadonlyMap<Message, Mes
 
 async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: number, maxBytes: number,
 	reason: ContextCompaction['reason'], canonical: Message[], originals: ReadonlyMap<Message, Message>, keepFolded = false,
-	sealedGroups?: ReadonlySet<string>,
+	sealedGroups?: ReadonlySet<string>, reserveSearchItem=false,
 ): Promise<{ messages: Message[]; compacted: boolean; compactionId?: string; windowKey?: string; windowSwitched: boolean; receiptsFolded?: true; foldedGroups?: string[] }> {
 	const eager = omitEmptyReplies(ctx.history ?? []);
 	const originalCurrent = omitEmptyReplies(rawCurrent);
@@ -499,6 +501,18 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 
 	const summary = ctx.runCompaction?.summary;
 	const instruction = ctx.task.request.instruction;
+	// 通用回执压缩最多使用剩余空间的一半。在裁剪前为最新查询预留首条证据。
+	if (reserveSearchItem) {
+		let needed=0;
+		for (const message of originalCurrent.slice(latest)) {
+			if(message.role!=='tool'||message.toolName!=='SearchMemory'||!message.memoryV2Receipt) continue;
+			const preview=toolResultPreview(message,instruction,true);
+			if(preview.length) needed+=messageBytes({...message,content:preview.render(1)});
+		}
+		if (needed && budget<2*needed) throw new ContextBudgetError('需要为查询证据缩减常驻内容。',{
+			minimumBytes:maxBytes-budget+2*needed,budgetBytes:maxBytes,
+		});
+	}
 	let measured = budgetMessages(eager, originalCurrent, budget, latest, instruction);
 	let originalHistory = eager;
 	let receiptsFolded: true | undefined;
@@ -2006,6 +2020,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}));
 			// 记忆工具回执：当前请求只发送紧凑 JSON，会话与交付记录只保留引用；失效时保留无正文的失效回执。
 			const paired = new Map([...memoryReceiptPairs(historyInput), ...memoryReceiptPairs(current), ...memoryReceiptPairs(outgoing)]);
+			const pages=new Map<string,{marker:string;content:string}>();
+			const projectPage=async (marker:string)=>{
+				const live=memoryV2LiveContext();
+				if(!memoryV2||!live||!memoryV2Access?.query||ctx.task.request.memoryV2Disabled) return undefined;
+				return memoryV2.service.residentPage(live,{marker,instruction:ctx.task.request.instruction,steeringTexts:memoryV2Steering,
+					grant:ctx.task.request.memoryV2Grant}).catch(()=>undefined);
+			};
 			const v2ReceiptProjections = new Map<string, { content: string; descriptor?: SavedMemoryV2Receipt; tool: 'SearchMemory' | 'WriteMemory'; saved?: SavedMemoryV2Receipt; callId?: string }>();
 			const newV2Receipts: SavedMemoryV2Receipt[] = [];
 			if (memoryV2) {
@@ -2444,6 +2465,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 							: '发送前记忆的内容、位置、引用、版本或权限已变化。');
 					}
 				}
+				for(const [callId,page] of pages) {
+					if(!request.messages.some(m=>m.toolCallId===callId&&m.role==='tool'&&m.toolName==='Read'&&m.content===page.content)
+						||await projectPage(page.marker)!==page.content) throw new SkillAccessChangedError('发送前记忆页内容、版本或权限已变化。');
+				}
 				if (memoryV2 && v2ReceiptProjections.size) {
 					const liveCtx = memoryV2LiveContext();
 					if (!liveCtx) throw new SkillAccessChangedError('发送前记忆工具回执的授权或上下文已变化。');
@@ -2543,6 +2568,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 								targetChanged: state.targetVersion !== undefined && state.targetVersion !== context.targetVersion,
 							} : null;
 							quick = await memoryV2.service.quickPrepare(context, {
+								readAvailable:tools.some(t=>t.name==='Read')&&memoryV2Access?.query===true,
+								queryAvailable:memoryV2Access?.query,
 								instruction, steeringTexts: memoryV2Steering, recentTexts, activeSubject, presentTexts,
 								grant: ctx.task.request.memoryV2Grant, previous, cache: state.cache, signal: ctx.signal,
 							});
@@ -2655,6 +2682,12 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				&& (item.after === 1 || item.after === outgoing.length));
 			const recoveryBytes = recovery && !modeInProtectedMessages ? messageBytes(promptMessage(recovery)) : 0;
 			let eventReserve = eventTransport ? toolEventReserve(finalPlan.state.events) : 0;
+			const reduceResident=(cards:MemoryV2QuickCard[],excess:number)=>{
+				const sheet=v2Prepared?.result.residentSheet,settings=v2Prepared?.result.effective;
+				if(!sheet||!settings) return [];
+				return fitResident(sheet,{...settings,readAvailable:tools.some(t=>t.name==='Read')&&memoryV2Access?.query===true,
+					queryAvailable:memoryV2Access?.query},Buffer.byteLength(residentPayload(cards))-Math.max(1,excess));
+			};
 			const fixedBudgetBytes = () => inputBytes(request) + historyBytes(prefix) + historyBytes([...checkpointMessages.values()])
 				+ (residentMemoryNote ? messageBytes(residentMemoryNote) : 0)
 				+ (tailNote ? messageBytes(tailNote) : 0) + recoveryBytes
@@ -2666,7 +2699,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				v2RecallCards = [];
 				v2RecallMessage = undefined;
 				while (v2ResidentCards.length && maxBytes - fixedBudgetBytes() < firstBytes) {
-					v2ResidentCards = v2ResidentCards.slice(0, -1);
+					v2ResidentCards = reduceResident(v2ResidentCards,firstBytes+fixedBudgetBytes()-maxBytes);
 					const next = memoryV2ResidentNote(v2ResidentCards);
 					v2ResidentMessage = next;
 					residentMemoryNote = next;
@@ -2848,8 +2881,25 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			}
 			const previousFoldGroups = taskFoldGroups.get(ctx.task) ?? latestFoldRecord?.groups ?? [];
 			const sealedGroups = new Set(previousFoldGroups);
-			const fitted = await fitMessages({ ...ctx, history: replayHistory }, [...outgoing, ...directed], available, maxBytes, reason, current,
-				historySources, foldedRuns.has(ctx.task), sealedGroups);
+			const fitCurrent = () => fitMessages({ ...ctx, history: replayHistory }, [...outgoing, ...directed], available, maxBytes, reason, current,
+				historySources, foldedRuns.has(ctx.task), sealedGroups,!!v2ResidentCards.length);
+			let fitted;
+			for (;;) {
+				try {
+					fitted=await fitCurrent();
+					break;
+				} catch (error) {
+					// 工具组的最小回执也必须完整保留。此时只按实际差额继续收缩开场。
+					if (!(error instanceof ContextBudgetError) || !v2ResidentCards.length || !v2ResidentMessage) throw error;
+					const before=messageBytes(v2ResidentMessage);
+					v2ResidentCards=reduceResident(v2ResidentCards,(error.minimumBytes??maxBytes+before)-maxBytes);
+					v2ResidentMessage=memoryV2ResidentNote(v2ResidentCards);
+					residentMemoryNote=v2ResidentMessage;
+					const freed=before-(v2ResidentMessage?messageBytes(v2ResidentMessage):0);
+					if(freed<=0) throw error;
+					available+=freed;
+				}
+			}
 			// 本轮折叠过就保持折叠：之后的步骤不会在预算回落时又展开，压缩后的前缀保持稳定。随请求发出才记下。
 			if (fitted.receiptsFolded) dispatchEffects.push(() => foldedRuns.add(ctx.task));
 			const nextFoldGroups = [...(fitted.foldedGroups ?? [])].sort();
@@ -3401,7 +3451,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					updateRecall();
 				}
 				while (residentCards.length && inputBytes(request) > maxBytes) {
-					residentCards = residentCards.slice(0, -1);
+					residentCards = reduceResident(residentCards,inputBytes(request)-maxBytes);
 					updateResident();
 				}
 				const droppedRecall = v2RecallCards.filter(card => !recallCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
@@ -3435,6 +3485,19 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						}
 					});
 				}
+				const dispatchSheet=v2Prepared.result.residentSheet;
+				const priorDispatch=request.onDispatch;
+				request.onDispatch=async (address,send,meta)=>{
+					await priorDispatch?.(address,send,meta);
+					const ids=request.messages.flatMap(message=>{
+						if(message.role!=='tool'||message.toolName!=='SearchMemory'||!message.memoryV2Receipt) return [];
+						const entry=v2ReceiptProjections.get(message.memoryV2Receipt.token);
+						const receipt=entry?.descriptor??entry?.saved;
+						return receipt?.tool==='SearchMemory'&&receipt.status==='ok'&&message.content===entry?.content?
+							receipt.items.map(item=>item.recordId):[];
+					});
+					await memoryV2.service.dispatched(finalSelection,dispatchSheet,ids,Array.from(pages.values(),page=>page.marker)).catch(()=>undefined);
+				};
 				const included = residentCards.length > 0 || recallCards.length > 0;
 				if (included) {
 					request.containsLocalEvidence = true;
@@ -3627,6 +3690,16 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			}
 			// 最终模型请求再兜底脱敏一次助手记忆调用参数与协议原始块。
 			request.messages = request.messages.map(sanitizeMessageMemoryArgs);
+			for(const [index,m] of request.messages.entries()) {
+				if(m.role!=='tool'||m.toolName!=='Read'||!m.toolCallId||!pageMarker.test(m.content)) continue;
+				const content=executionAllowList.includes('Read')?await projectPage(m.content):undefined;
+				request.messages[index]={...m,content:content??'记忆页已失效，请重新读取。'};
+				if(content&&inputBytes(request)<=maxBytes) {
+					request.containsLocalEvidence=true;
+					request.containsMemoryEvidence=true;
+					pages.set(m.toolCallId,{marker:m.content,content});
+				} else if(content) request.messages[index]={...m,content:'空间不足，请缩小 limit 后重读。'};
+			}
 			return request;
 		},
 	};

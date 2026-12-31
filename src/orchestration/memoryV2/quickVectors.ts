@@ -9,7 +9,7 @@ import type { MemoryV2QuickEmbedder } from './quickTypes';
 export const OPTIONAL_RETRIEVAL_TIMEOUT_MS = 200;
 
 export function memoryV2VectorCachePath(vaultRoot: string): string {
-	return join(vaultRoot, '.scribe-ai', 'memory-v2', 'vectors.json');
+	return join(vaultRoot, '.scribe-ai', 'memory-v2', 'archive-vectors.json');
 }
 
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');

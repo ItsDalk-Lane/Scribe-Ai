@@ -83,7 +83,6 @@ async function createHarness(t: TestContext, suffix: string, options: { delay?: 
 
 void test('S2-FIX3 修复1c：总开关关闭期间的插话收窄整个任务链并跨重启保持，重新开启后学习与后续插话不能恢复', async t => {
 	const h = await createHarness(t, 'fix3-chain', { delay: 1400 });
-	await h.service.updateLibrarySettings({ actor: '' }, { extractEnabled: true, extractAuthorized: true });
 	const submitted = h.sessions.submit({ conversationId: 'conv-fix3-chain', instruction: '先整理发布步骤', refs: [] }, {}, undefined, { executionMode: 'full-access' });
 	await h.waitForRequests();
 	const mainGrant = await h.waitForGrant(grant => grant.capturedBy === 'submit' && grant.conversationId === 'conv-fix3-chain', '主任务授权');

@@ -62,6 +62,7 @@ for (const type of ['method','pattern']) void test('S5-FIX4-E 同一已提交任
 	await seedOldTask(h,'pair','one',messages[0]!.content,{messages});
 	await save(h,'pair','one','call-1','执行 npm test，9 tests passed。');
 	await save(h,'pair','one','call-2','运行 npm test，9 tests passed。');
+	await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace'});
 	await h.service.backgroundDrain();
 	assert.ok(observed);
 	assert.equal((await rows(h,"SELECT id FROM derived_items WHERE kind LIKE 'consolidation-%' AND status='valid'")).length,0);
