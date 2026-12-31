@@ -86,7 +86,7 @@ import { contextComposition } from './contextComposition';
 import { ContextOverflowError, RetryableModelError } from '../types';
 import { knownMediaModelType, confirmedCatalogModelType } from '../orchestration/settings/mediaSettings';
 import { isTextModel } from '../orchestration/settings/modelAvailability';
-import { isBuiltInThinkingLevel, isThinkingLevel } from '../orchestration/settings/thinking';
+import { isBuiltInThinkingLevel, isThinkingLevel, THINKING_LEVEL_PRESETS } from '../orchestration/settings/thinking';
 import type {
 	ConfiguredModelType,
 	CredentialStore,
@@ -374,6 +374,41 @@ function resolveReasoning(model: Model<Api>, override: ModelOverride | undefined
 	const levels = reasoningLevels(model, override, off);
 	const level = selectedReasoning(model, override, levels, requested);
 	return level === 'off' ? undefined : level;
+}
+
+/** 任务只给出最低需要的档位。目录必须证明该连接确有相应档位，SDK 的通用菜单不能作为证据。 */
+function reducedEffort(model: Model<Api>, override: ModelOverride | undefined, details: ModelCatalogDetails | undefined,
+	preference: ModelRequest['reasoningPreference'], off: boolean): string | undefined {
+	if (!details || !preference || preference === 'off' || override?.capabilities?.reasoning === false
+		|| details.reasoning === false || (details.type && details.type !== 'text')) return;
+	const { evidence, supportedEfforts, reportedThinkingLevels, defaultEffort } = details;
+	if (evidence?.reasoning?.conflict || evidence?.thinkingOff?.conflict || evidence?.type?.conflict
+		|| evidence?.lmStudioReasoningOff?.conflict) return;
+	for (const field of ['reportedThinkingLevels', 'supportedEfforts', 'defaultEffort'] as const) {
+		const proof = evidence?.[field];
+		if (proof && (proof.conflict || !['provider', 'docs'].includes(proof.source))) return;
+	}
+	// 有序列表已参与普通请求的默认选择。无序列表则另需服务器确认原档位。
+	const advertised = supportedEfforts ?? reportedThinkingLevels;
+	if (!advertised?.length || reportedThinkingLevels?.[0] === 'off') return;
+	const normal = resolveReasoning(model, override, undefined, off);
+	// 这两种情况下适配器会主动发出关闭值，服务端的默认档并不生效。
+	if (!normal && model.reasoning && (model.api === 'openai-responses' || typeof model.thinkingLevelMap?.off === 'string')) return;
+	const baseline = normal ?? defaultEffort;
+	if (!baseline || !advertised.includes(baseline) || (defaultEffort !== undefined && !advertised.includes(defaultEffort))) return;
+	const order = THINKING_LEVEL_PRESETS;
+	const rank = (name: string) => order.findIndex(level => level === name);
+	const limit = Math.min(rank(baseline), rank(defaultEffort ?? baseline));
+	if (limit <= rank(preference)) return;
+	const selectable = reasoningLevels({ ...model, reasoning: true }, override, off);
+	for (const level of order.slice(rank(preference), limit)) {
+		if (!advertised.includes(level) || !selectable.includes(level)
+			|| (reportedThinkingLevels && !reportedThinkingLevels.includes(level))) continue;
+		// 不能让协议映射把建议档位转换成另一种含义或不支持的档位。
+		const mapped = model.thinkingLevelMap?.[level];
+		if (mapped === undefined || mapped === level) return level;
+	}
+	return undefined;
 }
 
 function payloadIncludesEffort(payload: unknown, effort: string): boolean {
@@ -1277,11 +1312,12 @@ export function createModelService(
 		};
 		const bundled = !registered.has(providerId) && exact?.api === api
 			&& normalizeModelAddress(exact.baseUrl) === normalizeModelAddress(baseUrl) ? exact : undefined;
-		// 补全只采信本连接的目录或匹配此端点的内置记录，不能用同名模型推断另一端点的行为。
+		// 关闭推理只采信本连接的目录或匹配此端点的内置记录，不能用同名模型推断另一端点的行为。
 		const routeOff = thinkingOffOf(details) ?? (bundled?.reasoning
 			? bundled.thinkingLevelMap?.off !== null && offValue(bundled) : undefined);
-		const withoutReasoning = !details?.evidence?.thinkingOff?.conflict && !details?.evidence?.reasoning?.conflict
-			&& routeOff !== false && model.thinkingLevelMap?.off !== null
+		const offAllowed = !details?.evidence?.thinkingOff?.conflict && !details?.evidence?.reasoning?.conflict
+			&& routeOff !== false && model.thinkingLevelMap?.off !== null;
+		const withoutReasoning = offAllowed
 			&& (model.reasoning ? routeOff !== undefined : (details?.reasoning ?? bundled?.reasoning) === false);
 		// 百炼的动态型号可能没有 SDK 内置的协议映射。仅为明确要求关闭的请求补开关，
 		// 日期快照只继承同端点已知系列的参数格式，不改变目录、默认档位或补全资格。
@@ -1291,7 +1327,11 @@ export function createModelService(
 			&& !details?.evidence?.thinkingOff?.conflict && !details?.evidence?.reasoning?.conflict
 			&& (routeOff === true || (routeOff === undefined && support !== false
 				&& documentedModelDetails(providerId).get(id.replace(/-\d{4}(?:-\d{2}-\d{2})?$/u, ''))?.thinkingOff === true));
-		return { provider, connection, override: effective, model, withoutReasoning, bailianSwitch,
+		const lmStudioOff = offAllowed && details?.lmStudioReasoningOff === true && (api === 'openai-completions' || api === 'openai-responses')
+			&& isLoopbackHost(URL.parse(baseUrl)?.hostname ?? '') && capabilities.reasoning !== false
+			&& (typeof routeOff !== 'string' || routeOff === 'none') && !details.evidence?.lmStudioReasoningOff?.conflict;
+		const effortDetails = override?.thinkingLevel || override?.thinkingLevels ? undefined : details;
+		return { provider, connection, override: effective, model, withoutReasoning, bailianSwitch, lmStudioOff, effortDetails,
 			omitUnknownMaxTokens: !knownMaxTokens,
 			off: support !== undefined && support !== false && !override?.thinkingLevel && !override?.thinkingLevels };
 	}
@@ -1381,7 +1421,7 @@ export function createModelService(
 			provider: models.getProvider(FILE_PARSING_MODEL.providerId),
 			connection: DEEPSEEK_FILE_CONNECTION,
 			override: undefined,
-			off: false, withoutReasoning: false, omitUnknownMaxTokens: false, bailianSwitch: false,
+			off: false, withoutReasoning: false, omitUnknownMaxTokens: false, bailianSwitch: false, lmStudioOff: false, effortDetails: undefined,
 			model: bundledFileModel && { ...bundledFileModel, api: DEEPSEEK_FILE_CONNECTION.api, baseUrl: DEEPSEEK_FILE_ORIGIN },
 		} : requestModel(request.providerId, request.model);
 		const { provider, override, model: selectedModel } = route;
@@ -1409,9 +1449,17 @@ export function createModelService(
 		let model = selectedModel;
 		if (override?.contextWindow) model = { ...model, contextWindow: override.contextWindow };
 		if (override?.maxTokens) model = { ...model, maxTokens: override.maxTokens };
-		const level = resolveReasoning(model, override, request.requireReasoningOff ? null : request.reasoning, route.off);
+		const preference = request.reasoning === undefined && !request.requireReasoningOff ? request.reasoningPreference : undefined;
+		const preferOff = preference === 'off';
+		const localOff = preferOff && route.lmStudioOff;
+		const reduced = reducedEffort(model, override, route.effortDetails, preference, route.off);
+		// 实例别名只影响本次请求，不改变前台默认档位、补全资格或其他连接的参数。
+		if (localOff) model = { ...model, reasoning: true, thinkingLevelMap: { ...model.thinkingLevelMap, off: 'none' } };
+		else if (reduced) model = { ...model, reasoning: true };
+		const disableReasoning = request.requireReasoningOff || localOff || (preferOff && route.withoutReasoning);
+		const level = resolveReasoning(model, override, disableReasoning ? null : reduced ?? request.reasoning, route.off);
 		// null 沿用“不请求档位”的语义，不能擅自把服务端默认模式改成强制关闭。
-		if (!level && route.bailianSwitch && (request.requireReasoningOff || request.reasoning === 'off')) {
+		if (!level && route.bailianSwitch && (disableReasoning || request.reasoning === 'off')) {
 			const compat = model.compat;
 			if (!compat || !('thinkingFormat' in compat) || !compat.thinkingFormat) {
 				model = { ...model, compat: { ...compat, thinkingFormat: 'qwen' } };
@@ -2069,7 +2117,8 @@ export function createModelService(
 			maxTokens: override?.maxTokens && request.maxTokens !== undefined
 				? Math.min(request.maxTokens, override.maxTokens)
 				: request.maxTokens,
-			temperature: request.temperature,
+			// 仅在已验证的本机兼容接口使用确定性采样，不给其他服务商添加温度参数。
+			temperature: request.temperature ?? (localOff ? 0 : undefined),
 			reasoning,
 			...(request.requireReasoningOff && !request.tools.length && model.api === 'openai-codex-responses' && { toolChoice: 'none' as const }),
 			onPayload: async (payload, activeModel) => {
@@ -2456,8 +2505,8 @@ export function createModelService(
 			else headers.authorization = `Bearer ${credential.key}`;
 		}
 		if (protocol === 'anthropic-messages') headers['anthropic-version'] = '2023-06-01';
-		const localCompatible = protocol === 'openai-completions' && isLoopbackHost(url.hostname);
-		const ollama = localCompatible && (url.port === '11434' || /ollama/iu.test(serviceOptions.customProviders?.().find(p => p.id === providerId)?.label ?? ''));
+		const localCompatible = (protocol === 'openai-completions' || protocol === 'openai-responses') && isLoopbackHost(url.hostname);
+		const ollama = localCompatible && protocol === 'openai-completions' && (url.port === '11434' || /ollama/iu.test(serviceOptions.customProviders?.().find(p => p.id === providerId)?.label ?? ''));
 		if (ollama && /^\/api\/?$/u.test(url.pathname)) {
 			return finish(await fetchOllamaModels(transport.fetch, url, headers, requestSignal));
 		}
@@ -2481,19 +2530,35 @@ export function createModelService(
 			}
 			const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(1500)]);
 			const extra = await fetchLmStudioModelDetails(transport.fetch, url, headers, signal).catch(() => undefined);
-			if (extra?.size) {
-				const filtered = new Map([...extra].flatMap(([id, entry]) => {
-					const existing = catalog.details?.get(id);
-					if (!existing) return [];
-					if (existing.loadedContextWindow && !entry.loadedContextWindow && entry.contextWindow) {
-						const { contextWindow: _ignored, ...rest } = entry;
-						return [[id, rest]];
-					}
-					return [[id, entry]];
-				}));
-				const details = mergeModelCatalogDetails(catalog.details, filtered);
-				catalog = { ...catalog, details, models: catalog.models.filter((id) => !details.get(id)?.type || details.get(id)?.type === 'text') };
+			const details = new Map<string, ModelCatalogDetails>();
+			for (const [id, existing] of catalog.details ?? []) {
+				const entry = { ...extra?.get(id) };
+				// 同一连接的原生目录与兼容目录若相互矛盾，不用其中一份证明另一份的档位。
+				const disagreement = (existing.defaultEffort && entry.defaultEffort && existing.defaultEffort !== entry.defaultEffort)
+					|| (existing.supportedEfforts && entry.supportedEfforts && THINKING_LEVEL_PRESETS.some(level =>
+						level !== 'off' && existing.supportedEfforts!.includes(level) !== entry.supportedEfforts!.includes(level)));
+				const efforts: ModelCatalogDetails = {
+					supportedEfforts: entry.supportedEfforts ?? existing.supportedEfforts,
+					defaultEffort: entry.defaultEffort ?? existing.defaultEffort,
+					...(disagreement && { evidence: { ...existing.evidence, supportedEfforts: { source: 'provider', conflict: true } } }),
+				};
+				// Responses 仅补充后台可用的选项，不改变前台默认思考、上下文窗口或补全资格。
+				if (protocol === 'openai-responses') {
+					details.set(id, { ...existing, ...efforts, lmStudioReasoningOff: entry.lmStudioReasoningOff === true });
+					continue;
+				}
+				if (existing.loadedContextWindow && !entry.loadedContextWindow) delete entry.contextWindow;
+				// 每次刷新都更新实例确认结果，旧别名消失、重名或改为强制推理时不能沿用旧值。
+				if (existing.thinkingOff === false || existing.reasoning === false) {
+					delete entry.reasoning;
+					delete entry.thinkingOff;
+					delete entry.lmStudioReasoningOff;
+				}
+				details.set(id, {
+					...existing, ...entry, ...efforts, lmStudioReasoningOff: entry.lmStudioReasoningOff === true,
+				});
 			}
+			catalog = { ...catalog, details, models: catalog.models.filter((id) => !details.get(id)?.type || details.get(id)?.type === 'text') };
 		}
 		requestSignal.throwIfAborted();
 		return finish(catalog);

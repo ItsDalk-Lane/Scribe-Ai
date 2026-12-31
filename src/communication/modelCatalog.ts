@@ -105,7 +105,7 @@ interface CatalogRow {
 	n_ctx?: unknown;
 	n_ctx_train?: unknown;
 	meta?: { n_ctx_train?: unknown; context_length?: unknown };
-	effort?: { supported_levels?: unknown };
+	effort?: { supported_levels?: unknown; default_level?: unknown };
 	features?: { tools?: { function_calling?: unknown }; structured_outputs?: { json_schema?: unknown } };
 	token_limits?: { context_window?: unknown; max_output_token_length?: unknown };
 	supportedGenerationMethods?: unknown;
@@ -333,8 +333,10 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 	const levels = reportedLevels?.length ? reportedLevels : effortLevels ?? catalogStrings(reasoning?.effort) ?? catalogStrings(row.effort?.supported_levels);
 	const map = row.thinkingLevelMap && typeof row.thinkingLevelMap === 'object' && !Array.isArray(row.thinkingLevelMap)
 		? row.thinkingLevelMap as { off?: unknown } : undefined;
-	const thinkingOff = catalogThinkingOff(row, [...(levels ?? []),
-		...catalogStrings((row.reasoning as { supported_efforts?: unknown } | null)?.supported_efforts) ?? []], map);
+	const reported = row.reasoning as { supported_efforts?: unknown; default_effort?: unknown } | null;
+	const supportedEfforts = catalogStrings(reported?.supported_efforts);
+	const defaultEffort = reported?.default_effort ?? row.effort?.default_level;
+	const thinkingOff = catalogThinkingOff(row, [...(levels ?? []), ...supportedEfforts ?? []], map);
 	const loadedContextWindow = positiveInteger(row.loaded_context_length);
 	const fields: ModelCatalogDetails = {
 		type: catalogModelType(row, providerId),
@@ -360,6 +362,8 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 		// 关闭值由 thinkingOff 带走：排在首位时在原位换成标准的「关」，保持默认档位不变。
 		reportedThinkingLevels: levels?.map((level, index) => index === 0 && level === thinkingOff ? 'off' : level)
 			.filter((level) => level !== thinkingOff),
+		supportedEfforts,
+		defaultEffort: typeof defaultEffort === 'string' ? defaultEffort : undefined,
 		thinkingOff,
 	};
 	// 缺失字段保留给其他来源补齐，明确的 false 则保留。
@@ -620,7 +624,7 @@ export async function fetchLmStudioModelDetails(fetch: Transport['fetch'], url: 
 	const raw = await fetchCatalogJson(fetch, new URL('/api/v1/models', url), headers, signal) as { models?: unknown } | null;
 	const details = new Map<string, ModelCatalogDetails>();
 	if (!Array.isArray(raw?.models)) return details;
-	type LmStudioLoadedInstance = { config?: { context_length?: unknown }; context_length?: unknown } | null;
+	type LmStudioLoadedInstance = { id?: unknown; config?: { context_length?: unknown }; context_length?: unknown } | null;
 	type LmStudioEntry = {
 		key?: unknown;
 		type?: unknown;
@@ -628,12 +632,31 @@ export async function fetchLmStudioModelDetails(fetch: Transport['fetch'], url: 
 		context_length?: unknown;
 		max_context_length?: unknown;
 		loaded_instances?: LmStudioLoadedInstance[];
-		capabilities?: { reasoning?: { allowed_options?: unknown } };
+		capabilities?: { reasoning?: { allowed_options?: unknown; default?: unknown } };
 	} | null;
+	// 兼容目录可能只给实例名。仅采纳唯一归属的精确别名，不覆盖原生型号或将它的其他规格复制到实例。
+	const aliases = new Map<string, ModelCatalogDetails | undefined>();
+	const keys = new Set<string>();
 	for (const entry of raw.models as LmStudioEntry[]) {
+		if (typeof entry?.key === 'string') keys.add(entry.key);
+		const reasoning = entry?.type === 'llm' ? entry.capabilities?.reasoning : undefined;
+		const levels = catalogStrings(reasoning?.allowed_options);
+		// 是否允许关闭与能否在多个推理档位间选择是两件事。原生选项的顺序不代表默认值。
+		const effort: ModelCatalogDetails | undefined = levels?.length ? {
+			lmStudioReasoningOff: levels.includes('off'),
+			supportedEfforts: levels,
+			...(typeof reasoning?.default === 'string' && { defaultEffort: reasoning.default }),
+		} : undefined;
+		if (Array.isArray(entry?.loaded_instances)) {
+			for (const instance of entry.loaded_instances) {
+				const id = instance?.id;
+				if (typeof id === 'string' && id) {
+					aliases.set(id, typeof entry.key === 'string' && entry.key && !aliases.has(id) ? effort : undefined);
+				}
+			}
+		}
 		if (typeof entry?.key !== 'string' || typeof entry.type !== 'string') continue;
 		if (entry.type === 'llm') {
-			const levels = catalogStrings(entry.capabilities?.reasoning?.allowed_options);
 			const loadedInstances = Array.isArray(entry.loaded_instances)
 				? entry.loaded_instances
 					.map((instance) => positiveInteger(instance?.config?.context_length, instance?.context_length))
@@ -649,10 +672,14 @@ export async function fetchLmStudioModelDetails(fetch: Transport['fetch'], url: 
 				...(contextWindow && { contextWindow }),
 				...(loadedContextWindow && { loadedContextWindow }),
 				...(levels?.length && { reasoning: true, thinkingOff: levels.includes('off') ? 'none' : false }),
+				...effort,
 			});
 		} else if (entry.type === 'embedding' || entry.type === 'decision') {
 			details.set(entry.key, { type: entry.type === 'embedding' ? 'embedding' : 'other' });
 		}
+	}
+	for (const [id, effort] of aliases) {
+		if (effort && !keys.has(id)) details.set(id, effort);
 	}
 	return details;
 }

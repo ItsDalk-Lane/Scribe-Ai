@@ -8,7 +8,7 @@ import { normalizeCompletionSettings } from '../completion/settings';
 import { normalizeQuickActions } from './quickActions';
 import { normalizeVaultRelativePath } from '../../tools/support/pathUtils';
 import { DEFAULT_SUBAGENT_SETTINGS, normalizeSubagentSettings } from './subagentSettings';
-import { chatModelKey, isThinkingLevel } from './thinking';
+import { chatModelKey, isThinkingLevel, REASONING_CATALOG_FIELDS } from './thinking';
 import { normalizePresets } from '../../interaction/slashPresets';
 import { isProviderEnabled, reconcileDefaultModel } from './modelAvailability';
 import { normalizeEmbeddingLimits } from '../../communication/embeddingLimits';
@@ -86,14 +86,15 @@ const isFlag = (value: unknown) => typeof value === 'boolean';
 const isStringList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 const EVIDENCE_SOURCES = new Set(['provider', 'docs', 'models.dev', 'pi', 'bundled']);
 
-function normalizeEvidence(raw: unknown, allowedFields: ReadonlySet<string>): Record<string, { source: string; checkedAt?: string }> | undefined {
+function normalizeEvidence(raw: unknown, allowedFields: ReadonlySet<string>): Record<string, { source: string; checkedAt?: string; conflict?: true }> | undefined {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-	const result: Record<string, { source: string; checkedAt?: string }> = {};
+	const result: Record<string, { source: string; checkedAt?: string; conflict?: true }> = {};
 	for (const [field, entry] of Object.entries(raw as Record<string, unknown>)) {
 		if (!allowedFields.has(field) || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-		const { source, checkedAt } = entry as { source?: unknown; checkedAt?: unknown };
+		const { source, checkedAt, conflict } = entry as { source?: unknown; checkedAt?: unknown; conflict?: unknown };
 		if (typeof source !== 'string' || !EVIDENCE_SOURCES.has(source)) continue;
-		result[field] = { source, ...(typeof checkedAt === 'string' && checkedAt && { checkedAt }) };
+		result[field] = { source, ...(typeof checkedAt === 'string' && checkedAt && { checkedAt }),
+			...(conflict === true && REASONING_CATALOG_FIELDS.has(field) && { conflict }) };
 	}
 	return Object.keys(result).length ? result : undefined;
 }
@@ -106,6 +107,8 @@ const SAVED_MODEL_DETAILS: Record<string, (value: unknown) => boolean> = {
 	reasoning: isFlag, tools: isFlag, structuredOutput: isFlag, jsonOutput: isFlag, videoInput: isFlag,
 	thinkingLevels: isStringList, reportedThinkingLevels: isStringList, inputModalities: isStringList, outputModalities: isStringList,
 	thinkingOff: (value) => value === true || value === false || isThinkingLevel(value),
+	lmStudioReasoningOff: isFlag,
+	supportedEfforts: isStringList, defaultEffort: isThinkingLevel,
 };
 
 /** 配置校验与迁移：磁盘上的旧配置补齐缺省值，字段类型不符时回落到默认值 */

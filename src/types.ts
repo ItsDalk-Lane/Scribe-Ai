@@ -824,6 +824,8 @@ export interface ModelRequest {
 	reasoning?: string | null;
 	/** 无法确认本连接可以无推理运行时，拒绝发送。 */
 	requireReasoningOff?: true;
+	/** 后台建议的最低推理档位。只有连接已确认且不会升档时才采用，显式设置优先。 */
+	reasoningPreference?: 'off' | 'low' | 'medium';
 	sessionId?: string;
 	maxRetries?: number;
 	/** 本次请求的最终答复需要遵循的 JSON Schema。 */
@@ -1323,6 +1325,12 @@ export interface ModelCatalogDetails {
 	reportedThinkingLevels?: readonly string[];
 	/** 目录对本模型能否关闭推理的确认：true 可以，字符串是可以且关闭时发送该档位值，false 是服务商官方目录明确说不能 */
 	thinkingOff?: false | true | string;
+	/** 本次本机目录是否确认 LM Studio 的 off 支持，包括实例别名。false 仅表示没有确认。 */
+	lmStudioReasoningOff?: boolean;
+	/** 当前协议公布的无序选项，与可影响前台初始选择的有序档位列表分开。 */
+	supportedEfforts?: readonly string[];
+	/** 服务端明确公布的默认值。不能把无序选项的第一项当成默认。 */
+	defaultEffort?: string;
 	inputModalities?: readonly string[];
 	videoInput?: boolean;
 	outputModalities?: readonly string[];

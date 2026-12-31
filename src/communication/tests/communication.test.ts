@@ -1192,6 +1192,226 @@ void test('local LM Studio discovery confirms the compatible reasoning-off value
 	assert.equal(catalog.details?.get('unknown')?.thinkingOff, undefined);
 });
 
+void test('LM Studio 按原生型号、实例归属和实际档位确认后台推理偏好，显式设置与前台不变', async () => {
+	const providerId = 'local-preferences';
+	const address = `${baseUrl}/v1`;
+	const native = 'fictional/lake';
+	const models = [native, 'alias', 'shared', 'required', 'unknown', 'explicit', 'other-model'];
+	let saved: Record<string, ModelCatalogDetails> = {};
+	let aliasLoaded = true;
+	let defaultLevel = 'xhigh';
+	let options = ['off', 'low', 'medium', 'xhigh'];
+	let compatibility: { supported_efforts?: string[]; default_effort?: string } | undefined;
+	let override: ModelOverride = {};
+	const sent: Record<string, unknown>[] = [];
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const request = new Request(input, init);
+		if (request.url === address + '/models') return Response.json({ data: models.map(id => ({ id, reasoning: compatibility })) });
+		if (request.url === baseUrl + '/api/v1/models') return Response.json({ models: [
+			{ key: native, type: 'llm', capabilities: { reasoning: { allowed_options: options, default: defaultLevel } },
+				loaded_instances: ['alias', 'shared', 'required', 'explicit', 'not-listed']
+					.filter(id => id !== 'alias' || aliasLoaded).map(id => ({ id })) },
+			{ key: 'required', type: 'llm', capabilities: { reasoning: { allowed_options: ['on'] } }, loaded_instances: [{ id: 'shared' }] },
+			{ key: 'untested', type: 'llm', capabilities: { reasoning: { allowed_options: options, default: defaultLevel } },
+				loaded_instances: [{ id: 'other-model' }] },
+		] });
+		if (request.method === 'GET') return Response.json({});
+		assert.equal(request.url, (override.baseUrl ?? address) + '/chat/completions');
+		const body = await request.json() as Record<string, unknown>;
+		sent.push(body);
+		const chunk = { id: 'local', object: 'chat.completion.chunk', created: 1, model: body.model,
+			choices: [{ index: 0, delta: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] };
+		return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'content-type': 'text/event-stream' } });
+	} }, {
+		customProviders: () => [{ id: providerId, label: 'Local', baseUrl: address, protocol: 'openai-completions', models }],
+		modelOverrides: () => ({ [providerId]: { alias: override, explicit: { capabilities: { reasoning: true }, thinkingLevels: ['high'] } } }),
+		catalogDetails: (_provider, model) => saved[model],
+	});
+	const catalog = await service.listCustomModels(providerId, address);
+	assert.equal(catalog.details?.has('not-listed'), false);
+	saved = normalizeSettings({ providerModels: { [providerId]: models }, providerModelDetails: {
+		[providerId]: { connection: address, source: 'provider', models: Object.fromEntries(catalog.details) },
+	} }).providerModelDetails![providerId]!.models;
+	assert.equal(saved.alias?.lmStudioReasoningOff, true);
+	assert.deepEqual(saved.alias?.supportedEfforts, options);
+	assert.equal(saved.alias?.defaultEffort, 'xhigh');
+	assert.equal(saved.shared?.lmStudioReasoningOff, false);
+	assert.equal(saved.required?.thinkingOff, false);
+	const request = { providerId, messages: [{ role: 'user' as const, content: 'Compare.' }], tools: [], maxRetries: 0 };
+	const compare = async (model: string, reasoningPreference: 'off' | 'low' | 'medium' = 'off') => {
+		await service.send({ ...request, model, reasoningPreference });
+		return sent.at(-1)!;
+	};
+	for (const model of [native, 'alias', 'explicit']) {
+		await service.send({ ...request, model });
+		const original = sent.at(-1)!;
+		const body = await compare(model);
+		assert.equal(body.reasoning_effort, 'none');
+		assert.equal(body.temperature, 0);
+		assert.equal(body.max_tokens ?? body.max_completion_tokens, original.max_tokens ?? original.max_completion_tokens);
+		assert.equal(body.tools, undefined);
+		const low = await compare(model, 'low');
+		assert.equal(low.reasoning_effort, model === 'explicit' ? 'high' : 'low');
+		assert.equal(low.temperature, undefined);
+		assert.equal(low.max_tokens ?? low.max_completion_tokens, original.max_tokens ?? original.max_completion_tokens);
+		if (model === 'alias') assert.equal(low.max_tokens ?? low.max_completion_tokens, undefined);
+	}
+	for (const model of ['shared', 'unknown', 'required']) {
+		await service.send({ ...request, model });
+		const original = sent.at(-1)?.reasoning_effort;
+		assert.equal((await compare(model, 'low')).reasoning_effort, original, model);
+	}
+	assert.equal((await compare('other-model', 'low')).reasoning_effort, 'low');
+	assert.equal((await compare('other-model', 'medium')).reasoning_effort, 'medium');
+	await service.send({ ...request, model: 'alias', reasoningPreference: 'low', reasoning: null });
+	assert.equal(sent.at(-1)?.reasoning_effort, undefined);
+	await service.send({ ...request, model: 'alias' });
+	assert.equal(sent.at(-1)?.reasoning_effort, undefined);
+	assert.equal(sent.at(-1)?.temperature, undefined);
+	assert.equal(service.canRunWithoutReasoning?.(providerId, 'alias'), false);
+	await service.send({ ...request, model: 'explicit' });
+	assert.equal(sent.at(-1)?.reasoning_effort, 'high');
+	await service.send({ ...request, model: 'explicit', reasoningPreference: 'off', reasoning: 'high' });
+	assert.equal(sent.at(-1)?.reasoning_effort, 'high');
+	for (const model of ['unknown', 'shared', 'required']) {
+		const body = await compare(model);
+		assert.notEqual(body.reasoning_effort, 'none');
+		assert.equal(body.temperature, undefined);
+	}
+	override = { baseUrl: baseUrl + '/other' };
+	assert.equal((await compare('alias')).reasoning_effort, undefined);
+	assert.equal((await compare('alias', 'low')).reasoning_effort, undefined);
+	override = {};
+	saved.alias = { lmStudioReasoningOff: true, thinkingOff: false };
+	assert.notEqual((await compare('alias')).reasoning_effort, 'none');
+	aliasLoaded = false;
+	const refreshed = await service.listCustomModels(providerId, address);
+	assert.equal(refreshed.details?.get('alias')?.lmStudioReasoningOff, false);
+	saved.alias = refreshed.details.get('alias')!;
+	assert.equal((await compare('alias')).reasoning_effort, undefined);
+	assert.equal((await compare('alias', 'low')).reasoning_effort, undefined);
+	aliasLoaded = true;
+	for (const [initial, levels, low, medium] of [
+		['off', ['off','low','medium','high'], undefined, undefined],
+		['xhigh', ['off','xhigh'], undefined, undefined],
+		['high', ['medium','high'], 'medium', 'medium'],
+		['high', ['high','low'], 'low', undefined],
+		['xhigh', ['high','xhigh'], 'high', 'high'],
+		['medium', ['medium','low'], 'low', undefined],
+		['low', ['medium','low'], undefined, undefined],
+		['on', ['on','off'], undefined, undefined],
+		['unknown', ['low','medium','high'], undefined, undefined],
+	] as const) {
+		defaultLevel = initial;
+		options = [...levels];
+		saved.alias = (await service.listCustomModels(providerId, address)).details!.get('alias')!;
+		assert.equal((await compare('alias', 'low')).reasoning_effort, low, 'low / '+initial+' / '+levels.join(','));
+		assert.equal((await compare('alias', 'medium')).reasoning_effort, medium, 'medium / '+initial+' / '+levels.join(','));
+	}
+	defaultLevel = 'high';
+	options = ['off', 'low', 'medium', 'high'];
+	for (compatibility of [{ default_effort: 'medium' }, { supported_efforts: ['high', 'low'] }]) {
+		saved.alias = (await service.listCustomModels(providerId, address)).details!.get('alias')!;
+		assert.ok(saved.alias.evidence?.supportedEfforts?.conflict);
+		assert.equal((await compare('alias', 'low')).reasoning_effort, undefined);
+	}
+});
+
+void test('后台选档看当前连接声明和普通请求原档，不能借用 SDK 通用档位或未知服务的默认值', async () => {
+	const providerId = 'custom-effort', model = 'independent';
+	const url = 'https://example.invalid/v1';
+	const sent: Record<string, unknown>[] = [];
+	let details: ModelCatalogDetails = {};
+	let override: ModelOverride = {};
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const req = new Request(input, init);
+		assert.equal(req.url, url + '/chat/completions');
+		sent.push(await req.json() as Record<string, unknown>);
+		const event = { id: 'out', object: 'chat.completion.chunk', created: 1, model,
+			choices: [{ index: 0, delta: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] };
+		return new Response('data: '+JSON.stringify(event)+'\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+	} }, {
+		customProviders: () => [{ id: providerId, label: 'Remote', baseUrl: url, protocol: 'openai-completions', models: [model] }],
+		modelOverrides: () => ({ [providerId]: { [model]: override } }),
+		catalogDetails: () => details,
+	});
+	const send = async (reasoningPreference?: 'low'|'medium', reasoning?: string | null) => {
+		await service.send({ providerId, model, tools: [], reasoning, reasoningPreference, maxRetries: 0,
+			messages: [{ role:'user', content:'Summarize' }] });
+		return sent.at(-1)?.reasoning_effort;
+	};
+	const normal = { reasoning: true, reportedThinkingLevels:['high','low','medium'] };
+	details = normal;
+	assert.equal(await send(), 'high');
+	assert.equal(await send('low'), 'low');
+	assert.equal(await send('medium'), 'medium');
+	assert.equal(await send('low','high'), 'high');
+	assert.equal(await send('low',null), undefined);
+	assert.equal(await send(), 'high');
+	details = { ...normal, thinkingOff:false };
+	assert.equal(await send('low'), 'low');
+	details = { ...normal, reportedThinkingLevels:['high','medium'] };
+	assert.equal(await send('low'), 'medium');
+	details = { ...normal, reportedThinkingLevels:['high','low','minimal'] };
+	assert.equal(await send('medium'), 'high');
+	details = { ...normal, reportedThinkingLevels:['high','minimal'] };
+	assert.equal(await send('low'), 'high');
+	for (const facts of [
+		{ reasoning:true }, { reasoning:false }, { thinkingLevels:['low','high'] },
+		{ supportedEfforts:['low','medium','high'] }, { ...normal, defaultEffort:'off' },
+		{ ...normal, connectionProtocol:'openai-responses' },
+		{ ...normal, reportedThinkingLevels:['fast','careful'], reasoning:false },
+		{ ...normal, evidence:{ reportedThinkingLevels:{ source:'models.dev' } } },
+		{ ...normal, evidence:{ reportedThinkingLevels:{ source:'provider', conflict:true } } },
+		{ ...normal, evidence:{ lmStudioReasoningOff:{ source:'provider', conflict:true } } },
+	] satisfies ModelCatalogDetails[]) {
+		details = facts;
+		assert.equal(await send('low'), await send());
+	}
+	details = normal;
+	override = { thinkingLevels:['medium','low'] };
+	assert.equal(await send('low'), 'medium');
+	override = { thinkingLevel:'high' };
+	assert.equal(await send('low'), 'high');
+});
+
+void test('Responses 按本连接可选档位发送嵌套参数，不把适配器原本发送的关闭值改成推理', async () => {
+	const providerId = 'responses-effort', model = 'island';
+	const baseUrl = 'https://example.invalid/v1';
+	let details: ModelCatalogDetails = { reasoning: true, reportedThinkingLevels: ['high', 'medium', 'low'] };
+	const sent: { reasoning?: { effort?: string } }[] = [];
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const req = new Request(input, init);
+		assert.equal(req.url, baseUrl + '/responses');
+		sent.push(await req.json() as typeof sent[number]);
+		const item = { type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'ok' }] };
+		const events = [
+			{ type: 'response.created', response: { id: 'r' } },
+			{ type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+			{ type: 'response.output_item.done', output_index: 0, item },
+			{ type: 'response.completed', response: { id: 'r', status: 'completed', output: [item] } },
+		];
+		return new Response(events.map(e => 'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join(''),
+			{ headers: { 'content-type': 'text/event-stream' } });
+	} }, {
+		customProviders: () => [{ id: providerId, label: 'Remote', baseUrl, protocol: 'openai-responses', models: [model] }],
+		catalogDetails: () => details,
+	});
+	const send = async (reasoningPreference?: 'low' | 'medium', reasoning?: string) => {
+		await service.send({ providerId, model, tools: [], reasoningPreference, reasoning, maxRetries: 0,
+			messages: [{ role: 'user', content: 'Summarize' }] });
+		return sent.at(-1)?.reasoning?.effort;
+	};
+	assert.equal(await send(), 'high');
+	assert.equal(await send('medium'), 'medium');
+	assert.equal(await send('low', 'high'), 'high');
+	details = { supportedEfforts: ['medium', 'high'], defaultEffort: 'high' };
+	assert.equal(await send('low'), 'medium');
+	details = { ...details, thinkingOff: 'none' };
+	assert.equal(await send(), 'none');
+	assert.equal(await send('low'), 'none');
+});
+
 void test('LM Studio native loaded_instances context_length caps an inflated manual override while respecting tighter overrides', async () => {
 	const providerId = 'lm-studio-loaded-cap';
 	const address = `${baseUrl}/v1`;
@@ -1712,6 +1932,9 @@ void test('a catalog-confirmed off level leads the levels and is sent with the c
 	assert.equal(openAIBody.reasoning_effort, 'none');
 	await service.send(request);
 	assert.equal(openAIBody.reasoning_effort, 'high');
+	await service.send({ ...request, reasoningPreference: 'off' });
+	assert.equal(openAIBody.reasoning_effort, 'none');
+	assert.equal(openAIBody.temperature, undefined);
 	await service.send({ ...request, reasoning: 'low' });
 	assert.equal(openAIBody.reasoning_effort, 'high');
 

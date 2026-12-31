@@ -166,7 +166,7 @@ void test('only an explicit statement confirms that reasoning can be turned off,
 		{ id: 'toggle', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'toggle' }, { type: 'effort', values: ['low', 'high'] }] },
 		{ id: 'effort-none', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'high', 'none'] }] },
 		{ id: 'effort-none-first', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['none', 'low'] }] },
-		{ id: 'router-optional', model_type: 'text', supported_parameters: ['reasoning'], reasoning: { mandatory: false, supported_efforts: ['high', 'none'] } },
+		{ id: 'router-optional', model_type: 'text', supported_parameters: ['reasoning'], reasoning: { mandatory: false, supported_efforts: ['high', 'none'], default_effort: 'high' } },
 		{ id: 'router-mandatory', model_type: 'text', supported_parameters: ['reasoning'], reasoning: { mandatory: true } },
 		{ id: 'silent', model_type: 'text', reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'medium', 'high'] }] },
 		{ id: 'always-on', model_type: 'text', reasoning: true, reasoning_options: [] },
@@ -180,6 +180,9 @@ void test('only an explicit statement confirms that reasoning can be turned off,
 	assert.deepEqual(catalog.details?.get('effort-none-first')?.reportedThinkingLevels, ['off', 'low']);
 	assert.deepEqual(catalog.details?.get('silent')?.reportedThinkingLevels, ['low', 'medium', 'high']);
 	assert.equal(catalog.details?.get('router-optional')?.reasoning, true);
+	assert.deepEqual(catalog.details?.get('router-optional')?.supportedEfforts, ['high','none']);
+	assert.equal(catalog.details?.get('router-optional')?.defaultEffort, 'high');
+	assert.equal(catalog.details?.get('router-optional')?.reportedThinkingLevels, undefined);
 
 	// 没有说明的来源不改写另一份来源的确认；同级的不同说法按冲突处理。
 	const model = 'model';
