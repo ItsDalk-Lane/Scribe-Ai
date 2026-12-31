@@ -1,3 +1,4 @@
+import { currentWiki } from './wikiStore';
 import { assertStorable } from './materialPolicy';
 import type { SqliteDatabase } from '../knowledge/sqlite';
 import { inTransaction } from './db';
@@ -431,6 +432,16 @@ export async function getDerivedItem(rt: MemoryV2Internal, target: string | Memo
 	const item = loadDerived(db, id);
 	if (!item || item.kind === 'wiki-build') return undefined;
 	if (!derivedVisible(db, ctx, item, currentWorkspaceKey)) return undefined;
+	if (item.kind==='wiki' && item.status==='valid') {
+		const cache=createLiveSourceCheckCache();
+		const invalid={...item,status:'invalid' as const,content:undefined,reason:'inputs-invalid'};
+		for(const input of item.inputs) {
+			const record=loadRecord(db,input.recordId);
+			if(!record || record.version!==input.version || !await recordAndDependenciesLiveReady(rt,db,record,rt.now(),cache)) return invalid;
+		}
+		const current=currentWiki(db,id.slice('wiki-'.length));
+		if(!current || JSON.stringify(current.page)!==item.content) return invalid;
+	}
 	if (item.status === 'valid' && !derivedInputsStillValid(db, item, rt.now())) {
 		return { ...item, status: 'invalid', content: undefined, reason: 'inputs-invalid' };
 	}

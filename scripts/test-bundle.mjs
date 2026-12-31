@@ -13,13 +13,23 @@ import { buildDigest } from './build-id.mjs';
 import { macos, powershell, testPattern } from './platform-tests.mjs';
 
 const suite = process.argv[2] ?? 'all';
-if (!['all', 'agent', 'communication', 'powershell', 'macos', 'paired-restart'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
+const wiki = ['wiki', 'wiki-local', 'wiki-live', 'wiki-benchmark'].includes(suite);
+if (!wiki && !['all', 'agent', 'communication', 'powershell', 'macos', 'paired-restart'].includes(suite)) throw new Error(`Unknown test suite: ${suite}`);
 if (suite === 'macos' && process.platform !== 'darwin') throw new Error('The macOS suite requires macOS.');
 if (suite === 'powershell' && process.platform !== 'win32') throw new Error('The PowerShell suite requires Windows.');
 const focused = suite === 'macos' ? macos : suite === 'powershell' ? powershell : undefined;
 const tests = focused ? Object.keys(focused).map(file => path.join('src', file))
 	: suite === 'paired-restart' ? [path.join('src', 'runtime', 'tests', 'pairedRestartCache.test.ts')] : [];
-if (!focused && suite !== 'paired-restart') {
+if (wiki) {
+	const directory = path.join('src', 'orchestration', 'memoryV2', 'tests');
+	if (suite === 'wiki-live') tests.push(path.join(directory, 'wikiLive.ts'));
+	else if (suite === 'wiki-benchmark') tests.push(path.join(directory, 'wikiBenchmark.ts'));
+	else if (suite === 'wiki-local') tests.push(path.join(directory, 'wikiLocal.ts'));
+	else {
+		for await (const file of glob('wiki*.test.ts', { cwd: directory })) tests.push(path.join(directory, file));
+		tests.push(path.join('src','interaction','tests','wikiPanel.test.tsx'));
+	}
+} else if (!focused && suite !== 'paired-restart') {
 	for await (const file of glob('src/**/*.test.{ts,tsx}')) {
 		const communication = file.startsWith(path.join('src', 'communication') + path.sep);
 		if (suite === 'all' || suite === (communication ? 'communication' : 'agent')) tests.push(file);
@@ -34,7 +44,7 @@ try {
 	const batchSize = 40;
 	for (let start = 0; start < tests.length; start += batchSize) {
 		const batch = tests.slice(start, start + batchSize);
-		if (tests.length > batchSize) {
+		if (tests.length > batchSize || wiki) {
 			console.log(`Bundling test files ${start + 1}–${start + batch.length} of ${tests.length}`);
 			// Even a UI-only batch must exercise the SDK hook checks. Only test files run below.
 			batch.push('src/communication/providers.ts');

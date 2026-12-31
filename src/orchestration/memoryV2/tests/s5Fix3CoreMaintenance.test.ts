@@ -7,8 +7,8 @@ import { task, json, result, rows, restricted, sent } from './s5Fix3CoreHelpers'
 import { memoryV2VectorCachePath } from '../quickVectors';
 import { DREAM_SYSTEM_PROMPT, EXTRACT_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT, type BackgroundCard, type BackgroundEvidence } from '../backgroundContract';
 
-async function manual(h: Fix3Harness, n: number, personal = false) {
-	for (let i=0; i<n; i++) await h.service.createRecord(h.ctx, { summary: '周报独立规则' + i + '。', subject: '周报', topic: '周报',
+async function manual(h: Fix3Harness, n: number, personal = false, shared = false) {
+	for (let i=0; i<n; i++) await h.service.createRecord(h.ctx, { summary: shared?'共用规则。':'周报独立规则' + i + '。', body:'周报独立规则' + i + '。', subject: '周报', topic: '周报',
 		scopeType: personal ? 'personal' : 'workspace', confirmations: { scopeExpansion: true } });
 }
 async function automatic(h: Fix3Harness, n: number) {
@@ -56,7 +56,7 @@ for (const mode of ['different','same','personal','days']) void test('S5-FIX3-W 
 		const items = (payloadOf(req) as { items: BackgroundCard[] }).items;
 		return json({ summary: items.slice(0,4).map(i => ({ text: mode === 'same' ? '共用规则。' : i.text, ids: [i.id] })), timeline: [], links: items.slice(0,3).map(i => i.id), gaps: [] });
 	} });
-	await manual(h,mode === 'personal' ? 2 : 21, mode === 'personal');
+	await manual(h,mode === 'personal' ? 2 : 21, mode === 'personal', mode === 'same');
 	if (mode === 'days') {
 		await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace', topic: '周报' });
 		for (let d = 0; d < 5; d++) { await h.service.backgroundDrain(); now += 86400000; }

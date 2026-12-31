@@ -1,8 +1,10 @@
 # Scribe Ai 记忆系统实施与验收规格
 
+> **主题页实施与验证**　[Wiki 实现方案与分阶段开发计划](./wiki-plan.md)保存设计依据和验收条件。[S0–S7 实施与验证记录](./wiki-results.md)列出两处缺陷的复现与修复、功能边界、自动化回归、隔离宿主演练和本机模型对照。
+
 > **下一阶段开发入口**　[记忆系统重构设计与分阶段开发实施方案](./refactor-plan.md)以开发分支提交 `88308576` 为基线，列出双库、后台互斥、统一整理模型与常驻续读的目标和验收条件。下文保留重构前的行为与历史验证结果。
 
-[本轮开发记录](./implementation-log.md) · [A01–A20 验收表](./refactor-acceptance.csv) · [提示词与接口](./记忆系统提示词设计与实现规范.md)
+[本轮开发记录](./implementation-log.md) · [A01–A20 验收表](./refactor-acceptance.csv) · [提示词与接口](./记忆系统提示词设计与实现规范.md) · [三阶段推理档位实测明细](./stage-effort-evaluation.csv)
 
 现行设计和验收条件见上方方案，实际覆盖与未验证项见本轮记录。常驻库保存个人铁律和主题目录，档案库保存具体事实与证据。自动学习与整理共用一个模型。读取上限只约束开场文本，默认 200 行、25,000 个 UTF-8 字节。旧文件不参与启动和建库。
 
@@ -444,7 +446,7 @@
 
 | 仓库根目录命令 | 覆盖内容 |
 | --- | --- |
-| `node docs/agent-memory-v2/prompts/check.mjs` | 规范 2.5.0 的 15 个环节、25 段正文、65 个行为样例和 43 个拒绝样例。只做离线校验 |
+| `node docs/agent-memory-v2/prompts/check.mjs` | 规范 2.8.0 的 15 个环节、25 段正文、68 个行为样例和 43 个拒绝样例。只做离线校验 |
 | `npm run test:agent` | 运行通信目录以外的产品测试，含记忆、界面、授权、工作区和持久化 |
 | `npm run test:communication` | 运行通信测试，检查请求转换、适配和诊断 |
 | `node scripts/test-bundle.mjs paired-restart` | 单独运行[重启前后对照](../../src/runtime/tests/pairedRestartCache.test.ts)，比较实际请求内容。服务端缓存命中须另查服务端报告 |

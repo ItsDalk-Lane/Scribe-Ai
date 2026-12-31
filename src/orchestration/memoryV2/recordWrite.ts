@@ -298,6 +298,12 @@ function assertPreviewCurrent(db: SqliteDatabase, ctx:MemoryV2Context|undefined,
 }
 
 export async function createRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined, input: MemoryV2CreateRecordInput, commit?: MutationCommit<MemoryV2MutationResult>): Promise<MemoryV2MutationResult> {
+	const {db,apply}=await prepareRecordCreation(rt,ctx,input,commit);
+	return inTransaction(db,apply);
+}
+
+// 异步授权与同步写入分开。一次文档确认可以复用完整的创建校验并在同一事务落地。
+export async function prepareRecordCreation(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined, input: MemoryV2CreateRecordInput, commit?: MutationCommit<MemoryV2MutationResult>) {
 	const actor = actorOf(rt, ctx);
 	const summaryPreview = normalizeSummary(input.summary);
 	if (!summaryPreview) throw new MemoryV2Error('invalid', '记忆内容不能为空。');
@@ -325,7 +331,7 @@ export async function createRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 		normalizedText(input.subject), normalizedText(input.topic),
 		evidenceKey, prepared.sourceIds]);
 	const db = await rt.db.writeDb();
-	return inTransaction(db, () => {
+	const apply=()=>{
 		actorOf(rt, ctx);
 		assertPreviewCurrent(db, ctx, currentWorkspaceKey, rt.now(), input);
 		const finish = (value: MemoryV2MutationResult): MemoryV2MutationResult => { commit?.(db, value); return value; };
@@ -367,7 +373,8 @@ export async function createRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 			.run(now, 'create', actor, id, JSON.stringify({ version: 1 }));
 		const record = loadRecord(db, id)!;
 		return finish({ record, operationId, duplicate: false });
-	});
+	};
+	return {db,apply};
 }
 
 /** 后台自动候选写入：非人工锁定，可指定待确认/冲突状态；不写个人共享、不常驻、不伪造验证。
@@ -1092,6 +1099,11 @@ export async function purgeRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 		// 彻底清除要删除可还原正文与关系，但保留指向被清除上游的无正文依赖事实，防止下游复核绕过前提缺失。
 		db.prepare("DELETE FROM relations WHERE from_id = ? OR (to_id = ? AND kind != 'depends')").run(input.id, input.id);
 		db.prepare('DELETE FROM derived_inputs WHERE record_id = ?').run(input.id);
+		if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='wiki_documents'").get()) {
+			db.prepare('DELETE FROM wiki_documents WHERE record=?').run(input.id);
+			db.prepare('DELETE FROM wiki_assignment WHERE record=?').run(input.id);
+			db.exec('DELETE FROM wiki_actions');
+		}
 		db.prepare('UPDATE records SET subject = NULL, topic = NULL, status = ?, purged_at = ?, updated_at = ?, verification = ?, invalidation_reason = ? WHERE id = ?')
 			.run('purged', now, now, 'invalid', 'purged', input.id);
 		db.prepare('UPDATE purge_requests SET consumed_at = ? WHERE token = ?').run(now, input.token);

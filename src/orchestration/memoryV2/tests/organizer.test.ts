@@ -46,6 +46,7 @@ void test('A06 小窗口按原始证据分批，逐包校验引文，保留最�
 		await request.onDispatch?.(ADDRESS,0);
 		const {evidence}=payloadOf(request) as {evidence:{text:string;id:string}[]};
 		pieces.push(...evidence.map(item=>item.text));
+		assert.equal(request.reasoningPreference, undefined, '长任务分包后不能仅因末包很短而降档');
 		assert.ok(Buffer.byteLength(request.system!)+Buffer.byteLength(request.messages[0]!.content)<=8192);
 		// 第一包不能借用未发送的下一包的编号。
 		return response(JSON.stringify({candidates:[{...BELIEF,refs:['U2']}]}));

@@ -3,7 +3,8 @@ import { Input } from '../../ui/Input';
 import { fitResident } from '../../orchestration/memoryV2/resident';
 import { residentPayload } from '../../orchestration/memoryV2/budget';
 import type { RuleChange,RuleRow } from '../../orchestration/memoryV2/habits';
-import { Action,t,useRead,scopeLabel,type CenterData } from './CenterShared';
+import { WikiPanel } from './WikiPanel';
+import { Action,t,useRead,type CenterData } from './CenterShared';
 
 function RuleEditor({data,row,visible}:{data:CenterData;row?:RuleRow;visible?:boolean}) {
 	const [text,setText]=useState(row?.text??'');
@@ -59,17 +60,7 @@ export function LibraryPanel({data,rules}:{data:CenterData;rules:boolean}) {
 			{readOnly && view.sheet.rules.map(r=><p key={r.id}>{r.text}</p>)}
 			{view.candidates.map(c=><div className="mvc-source" key={c.id}><Action onClick={()=>data.showRecord(c.id)}>{c.summary}</Action>
 				<small>{t('Independent tasks','独立任务','獨立任務')} {c.supports} · {c.demoted?t('Awaiting new evidence','降级后等待新证据','降級後等待新證據'):t('Requires two independent confirmations','需要两个独立任务印证','需要兩個獨立任務印證')}</small></div>)}
-		</>:<><h3>{t('Topic directory','主题目录','主題目錄')} · {view.sheet.topics.length}</h3>
-			{topics.map(topic=><details className="mvc-section" key={topic.id}>
-				<summary>{topic.title} · {topic.cold?t('Cold archive','冷归档','冷歸檔'):visible.has(topic.id)?t('In opening','开场可见','開場可見'):t('Outside opening','未装入','未載入')}</summary>
-				<p>{topic.id} · {new Date(topic.updated).toLocaleDateString()} · {scopeLabel(topic.members[0]!.scope.type)}</p>
-				{topic.summary.map((text,i)=><p key={i}>{text}</p>)}
-				{topic.states.map((state,i)=><p key={i}>{state.kind} · {state.text}</p>)}
-				{topic.members.map(member=><div className="mvc-source" key={member.id}><Action onClick={()=>data.showRecord(member.id)}>{member.summary}</Action></div>)}
-				<Action disabled={readOnly||data.busy||!data.enabled} onClick={()=>void data.run(async()=>{
-					await service.archiveTopic(context,topic.id,topic.version,!topic.cold);
-					data.refresh();
-				})}>{topic.cold?t('Restore topic','恢复主题','恢復主題'):t('Archive and keep searchable','冷归档并保留检索','冷歸檔並保留檢索')}</Action>
-			</details>)}</>}
+		</>:<><h3>{t('Topic directory','主题目录','主題目錄')} · {topics.length}</h3>
+			<WikiPanel data={data} topics={topics} visible={visible}/></>}
 	</section>;
 }

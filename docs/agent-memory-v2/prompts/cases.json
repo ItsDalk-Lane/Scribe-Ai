@@ -1,5 +1,5 @@
 {
-  "version": "2.5.0",
+  "version": "2.8.0",
   "examples": [
     {
       "stage": "MAIN",
@@ -2092,6 +2092,167 @@
         ]
       },
       "note": "即使动作相同，限定受众也不能省略。"
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "name": "目标相同但限定了工具",
+      "input": {
+        "candidate": {
+          "context": "绘制直线时",
+          "action": "用直尺画线"
+        },
+        "options": [
+          {
+            "id": "P1",
+            "context": "绘制直线时",
+            "action": "把线画直"
+          },
+          {
+            "id": "P2",
+            "context": "绘制直线时",
+            "action": "使用直尺绘制直线"
+          }
+        ]
+      },
+      "output": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "different",
+            "forward": true,
+            "backward": false
+          },
+          {
+            "id": "P2",
+            "relation": "same",
+            "forward": true,
+            "backward": true
+          }
+        ]
+      },
+      "note": "只要求画直时可以用其他方法，不能把手段当成已知。"
+    },
+    {
+      "stage": "EQUIVALENCE",
+      "name": "确数和上限分开判断",
+      "input": {
+        "candidate": {
+          "context": "准备学习卡片时",
+          "action": "每页排六张"
+        },
+        "options": [
+          {
+            "id": "P1",
+            "context": "准备学习卡片时",
+            "action": "每页最多六张"
+          },
+          {
+            "id": "P2",
+            "context": "准备学习卡片时",
+            "action": "每页恰好放六张卡片"
+          },
+          {
+            "id": "P3",
+            "context": "准备学习卡片时",
+            "action": "每页至少放六张"
+          }
+        ]
+      },
+      "output": {
+        "pairs": [
+          {
+            "id": "P1",
+            "relation": "different",
+            "forward": true,
+            "backward": false
+          },
+          {
+            "id": "P2",
+            "relation": "same",
+            "forward": true,
+            "backward": true
+          },
+          {
+            "id": "P3",
+            "relation": "different",
+            "forward": true,
+            "backward": false
+          }
+        ]
+      },
+      "note": "只比较每一对要求。强调确数不改变数目，上下限允许其他数目。"
+    },
+    {
+      "stage": "WIKI",
+      "name": "同范围候选主题只作导航",
+      "input": {
+        "topic": "周报",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ],
+        "candidates": [
+          {
+            "id": "T0123456789abcdef",
+            "title": "周报交付",
+            "version": 2
+          }
+        ],
+        "previous": [
+          [
+            "M1"
+          ]
+        ],
+        "purpose": "rule",
+        "pending": [
+          "日期是否已经确认？"
+        ]
+      },
+      "output": {
+        "summary": [
+          {
+            "text": "周报先列风险，再列进展。",
+            "ids": [
+              "M1"
+            ]
+          },
+          {
+            "text": "外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "timeline": [],
+        "links": [
+          "M1",
+          "M2"
+        ],
+        "gaps": [],
+        "topics": [
+          "T0123456789abcdef"
+        ]
+      }
     }
   ],
   "rejects": [

@@ -3,39 +3,12 @@ import { Button } from '../../ui/Button';
 import type { ConsolidationSuggestion } from '../../orchestration/memoryV2/consolidationReview';
 import { Select, SelectOption } from '../../ui/Select';
 import { tr } from '../locales/translate';
-import { sha256 } from '../../orchestration/memoryV2/scope';
-import { canTransferRecord } from '../../orchestration/memoryV2/materialPolicy';
-import type { MemoryV2DerivedItem, MemoryV2Record } from '../../orchestration/memoryV2/types';
-import type { DreamProposal, DreamProposalType, WikiOutput } from '../../orchestration/memoryV2/backgroundContract';
+import { WikiPanel } from './WikiPanel';
+import type { MemoryV2DerivedItem } from '../../orchestration/memoryV2/types';
+import type { DreamProposal, DreamProposalType } from '../../orchestration/memoryV2/backgroundContract';
 import { MemoryV2Error } from '../../orchestration/memoryV2/types';
-import { Action, Check, dateText, reasonText, recordTitle, scopeLabel, t, useRead, type CenterData } from './CenterShared';
+import { Action, Check, recordTitle, scopeLabel, t, useRead, type CenterData } from './CenterShared';
 
-
-interface Topic {
-	id:string;
-	name:string;
-	scope:'workspace'|'personal';
-	records:MemoryV2Record[];
-}
-
-function topicsFor(records:MemoryV2Record[]) {
-	const now=Date.now();
-	const topics=new Map<string,Topic>();
-	for(const record of records) {
-		if (record.status!=='active' || record.verification!=='ok' || record.kind==='task' || record.kind==='topic' ||
-			(record.scope.type!=='workspace' && record.scope.type!=='personal') ||
-			(record.validity.from!=null && record.validity.from>now) || (record.validity.until!=null && record.validity.until<=now) ||
-			!canTransferRecord(record)) continue;
-		for (const name of new Set([record.topic,record.subject])) {
-			if(!name?.trim())continue;
-			// 与后台按真实范围生成的主题页编号一致，不读取其他工作区主题目录。
-			const id='wiki-'+sha256(JSON.stringify([record.scope.type,record.scope.key,name])).slice(0,16);
-			const page=topics.get(id) ?? {id,name,scope:record.scope.type,records:[] as MemoryV2Record[]};
-			page.records.push(record);topics.set(id,page);
-		}
-	}
-	return [...topics.values()].sort((a,b)=>a.name.localeCompare(b.name));
-}
 
 function currentInputs(data:CenterData,item:MemoryV2DerivedItem) {
 	if (item.status!=='valid' || !item.inputs.length || !item.content) return false;
@@ -43,34 +16,6 @@ function currentInputs(data:CenterData,item:MemoryV2DerivedItem) {
 	return item.inputs.every(input=>data.records.some(r=>r.id===input.recordId && r.version===input.version &&
 		r.scope.type===item.scope.type && r.scope.key===item.scope.key && r.status==='active' && r.verification==='ok' &&
 		(r.validity.from==null || r.validity.from<=now) && (r.validity.until==null || r.validity.until>now)));
-}
-
-function refsValid(ids:unknown,item:MemoryV2DerivedItem):ids is string[] {
-	return Array.isArray(ids) && ids.length>0 && ids.every(id=>item.inputs.some(input=>input.recordId===id));
-}
-
-function parsePage(item:MemoryV2DerivedItem,topic:Topic) {
-	try {
-		if (item.kind!=='wiki' || item.id!==topic.id || topic.records.length!==item.inputs.length ||
-			!topic.records.every(r=>item.inputs.some(input=>input.recordId===r.id && input.version===r.version))) return;
-		const page=JSON.parse(item.content??'') as WikiOutput & {topic:string};
-		if (page.topic!==topic.name || !Array.isArray(page.summary) || !Array.isArray(page.timeline) ||
-			!page.summary.every(c=>typeof c.text==='string' && refsValid(c.ids,item)) ||
-			!page.timeline.every(c=>typeof c.text==='string' && typeof c.at==='string' && refsValid(c.ids,item)) ||
-			!Array.isArray(page.links) || !page.links.every(link=>typeof link==='string') ||
-			!Array.isArray(page.gaps) || !page.gaps.every(gap=>typeof gap==='string')) return;
-		return page;
-	} catch {return;}
-}
-
-function Inputs({data,ids,compare=false}:{data:CenterData;ids:string[];compare?:boolean}) {
-	return <div className={compare?'mvc-pair':'mvc-actions'}>{ids.map(id=>{
-		const r=data.records.find(record=>record.id===id);
-		return r && <div key={id}>
-			<Action icon="link" onClick={()=>data.showRecord(id)}>{recordTitle(r)} · v{r.version}</Action>
-			{compare && <><p className="mvc-text">{r.summary}</p><small>{r.conditions}</small></>}
-		</div>;
-	})}</div>;
 }
 
 function proposalLabels():Record<DreamProposalType,string> {
@@ -168,73 +113,35 @@ export function CenterSuggestions({data}:{data:CenterData}) {
 	</section>;
 }
 
-function Consolidate({data,topic}:{data:CenterData;topic?:Topic}) {
+function Consolidate({data}:{data:CenterData}) {
 	const {service,context,busy,workspace}=data;
-	const [choice,setChoice]=useState<'personal'|'workspace'>(topic?.scope ?? (workspace?'workspace':'personal'));
+	const [choice,setChoice]=useState<'personal'|'workspace'>(workspace?'workspace':'personal');
 	if (data.readOnly) return null;
 	return <details className="mvc-section">
-		<summary>{topic?t('Rebuild topic and organize','重建主题并整理','重建主題並整理'):t('Organize a scope','按范围整理','依範圍整理')}</summary>
+		<summary>{t('Organize a scope','按范围整理','依範圍整理')}</summary>
 		<div className="mvc-stack">
-			{topic ? <p>{topic.name} · {scopeLabel(topic.scope)}</p> :
-				<Select aria-label={tr('memory-v2-scope-label')} value={choice} disabled={busy} onValueChange={value=>{
+			<Select aria-label={tr('memory-v2-scope-label')} value={choice} disabled={busy} onValueChange={value=>{
 					if(value==='personal'||value==='workspace'){setChoice(value);}
 				}}>
 					{workspace && <SelectOption value="workspace">{scopeLabel('workspace')}</SelectOption>}
 					<SelectOption value="personal">{scopeLabel('personal')}</SelectOption>
-				</Select>}
+				</Select>
 			<Button disabled={busy || !data.enabled} onClick={()=>void data.run(async()=>{
-				const count=await service.backgroundEnqueueConsolidation(context,{scopeType:choice,topic:topic?.name});
+				const count=await service.backgroundEnqueueConsolidation(context,{scopeType:choice});
 				data.message(t('New queue entries','新增队列任务','新增佇列任務')+' · '+count);data.refresh();
 			})}>{t('Organize now','立即整理','立即整理')}</Button>
 		</div>
 	</details>;
 }
 
-export function CenterTopics({data}:{data:CenterData}) {
-	const [id,setId]=useState('');
+export function CenterTopics({data,history}:{data:CenterData;history:()=>void}) {
 	const {context,service}=data;
-	const topics=useMemo(()=>topicsFor(data.records),[data.records]);
-	const target=topics.find(topic=>topic.id===id);
-	const load=useMemo(()=>target?()=>service.getDerivedItem(context,target.id):undefined,[target,service,context,data.revision]);
+	const load=useMemo(()=>()=>service.libraryView(context),[service,context,data.revision]);
 	const response=useRead(load);
-	const entry=response?.value;
-	const page=target && entry && currentInputs(data,entry)?parsePage(entry,target):undefined;
-	const label=t('Topic pages','主题页','主題頁');
 	return <section className="mvc-stack">
-		<h2>{label}</h2>
-		<small>{t('A topic summarizes the linked versions. It is not an independent source.','主题汇总所引版本，不能作为独立证据。','主題彙整引用版本，不能作為獨立證據。')}</small>
+		<h2>{t('Topic pages','主题页','主題頁')}</h2>
 		<Consolidate data={data}/>
-		{!topics.length ? <p>{t('No eligible topics in this view.','当前范围没有可用主题。','目前範圍沒有可用主題。')}</p> :
-			<Select aria-label={label} value={target?.id ?? ''} onValueChange={v=>setId(v??'')}>
-				<SelectOption value="">{t('Choose a topic','选择主题','選擇主題')}</SelectOption>
-				{topics.map(topic=><SelectOption key={topic.id} value={topic.id}>{topic.name+' · '+scopeLabel(topic.scope)}</SelectOption>)}
-			</Select>}
-		{target && <>
-			<Consolidate key={target.id} data={data} topic={target}/>
-			<h3>{target.name} · {scopeLabel(target.scope)}</h3>
-			{!response ? <small role="status">{tr('memory-v2-loading')}</small> :
-				!page || !entry ? <p className="mvc-callout">{response.error ?? (entry ? reasonText('source-invalid') :
-					t('No current page. The underlying memories are listed below.','尚无可用主题页。下方列出基础记忆。','尚無可用主題頁。下方列出基礎記憶。'))}</p> :
-					<div className="mvc-stack">
-						<small>{dateText(entry.updatedAt)}</small>
-						{page.summary.map((claim,index)=><div key={index} className="mvc-preview">
-							<p className="mvc-text">{claim.text}</p><Inputs data={data} ids={claim.ids}/>
-						</div>)}
-						{!!page.timeline.length && <h3>{t('Timeline','时间线','時間軸')}</h3>}
-						{page.timeline.map((event,i)=><div key={i} className="mvc-source">
-							<small>{event.at}</small><p>{event.text}</p><Inputs data={data} ids={event.ids}/>
-						</div>)}
-						{!!page.links.length && <h3>{t('Related items','相关内容','相關內容')}</h3>}
-						{page.links.map((link,i)=>{
-							const peer=topics.find(topic=>topic.scope===target.scope && topic.name===link);
-							return peer ? <Action key={i} onClick={()=>setId(peer.id)}>{peer.name}</Action> :
-								entry.inputs.some(r=>r.recordId===link)?<Inputs key={i} data={data} ids={[link]}/>:<p key={i}>{link}</p>;
-						})}
-						{!!page.gaps.length && <h3>{t('Evidence gaps','依据缺口','依據缺口')}</h3>}
-						{page.gaps.map((gap,index)=><p key={index}>{gap}</p>)}
-					</div>}
-			<h3>{t('Underlying memories','基础记忆','基礎記憶')}</h3>
-			<Inputs data={data} ids={target.records.map(r=>r.id)}/>
-		</>}
+		{response?.value ? <WikiPanel data={data} topics={response.value.topics} history={history}/> :
+			<small role="status">{response?.error??tr('memory-v2-loading')}</small>}
 	</section>;
 }

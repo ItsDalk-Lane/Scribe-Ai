@@ -7,6 +7,7 @@ import { REPHRASE_SYSTEM_PROMPT, SCREEN_SYSTEM_PROMPT, EQUIVALENCE_SYSTEM_PROMPT
 import { cursorFor, resolveCursor } from '../backgroundProgress';
 import { preferenceShapeOf } from '../habits';
 import { userProof } from '../backgroundGrounding';
+import { originalStatement } from '../backgroundEvidence';
 
 const poster={context:'制作海报时',action:'把主标题居中'};
 const print={context:'设计招贴时',action:'把大标题放在正中央'};
@@ -21,6 +22,8 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 	const device='b'.repeat(64);
 	const extracts=new Map<string,Preference|null|undefined>();
 	const conditions=new Map<string,string>();
+	const subjects=new Map<string,string>();
+	const summaries=new Map<string,string>();
 	const compare: {answer?:(items:typeof packet.options)=>unknown; waiting?:()=>Promise<void>; before?:()=>void}={};
 	const requests:unknown[]=[];
 	const rephrases:unknown[]=[];
@@ -30,6 +33,8 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 	const h=await harness(t,{embedder,now:()=>Date.parse('2026-06-03T10:01:00Z'),deviceBinding:device,verifyWorkspace:()=>true,
 		authorizeSource:ref=>({allowed:!deny.has(ref.taskId??'')}),
 		send:async req=>{
+			const comparison = [REPHRASE_SYSTEM_PROMPT, SCREEN_SYSTEM_PROMPT, EQUIVALENCE_SYSTEM_PROMPT].includes(req.system ?? '');
+			if(comparison) assert.equal(req.reasoningPreference,'off');
 			const input=payloadOf(req);
 			if(req.system===REPHRASE_SYSTEM_PROMPT) {
 				await req.onTransmission?.(ADDRESS);
@@ -69,8 +74,8 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 			if(input.items) return response(JSON.stringify(input.evidence?{proposals:[]}:{summary:[],timeline:[],links:[],gaps:[]}));
 			const text=(input.evidence as {text:string;kind:string}[]).find(e=>e.kind==='user')!.text;
 			const preference=extracts.get(text);
-			const subject=preference?.context ?? text.slice(0,4);
-			return response(JSON.stringify({candidates:[{...BELIEF,quote:text,summary:text,subject,topic:subject,when:conditions.get(text)??subject,preference}]}));
+			const subject=subjects.get(text) ?? preference?.context ?? text.slice(0,4);
+			return response(JSON.stringify({candidates:[{...BELIEF,quote:text,summary:summaries.get(text)??text,subject,topic:subject,when:conditions.get(text)??subject,preference}]}));
 		}});
 	const place=async()=>ownerContext({entry:'agent',workspace:workspaceObject(await tempDirectory(t),device)});
 	const [a,b,c,d]=await Promise.all([place(),place(),place(),place()]);
@@ -79,8 +84,35 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 		await commitTask(h,{workspace:ctx.workspace,id,taskId:id,instruction:text,extra:{refs}});
 		return h.service.backgroundDrain();
 	};
-	return {a,b,c,d,give,compare,screen,screens,rephrases,rewrite,s:h.service,h,requests,deny,conditions};
+	return {a,b,c,d,give,compare,screen,screens,rephrases,rewrite,s:h.service,h,requests,deny,conditions,subjects,summaries};
 }
+
+void test('A08 A09 摘要只漏掉句末肯定时以完整原话入档，缺少个人标记、场景或例外时不能补推',async t=>{
+	const {a,b,c,give,s,requests,summaries}=await fixture(t);
+	const pref={context:'整理剪报时',action:'保留各段原有标题'};
+	const quote=feedback(pref), summary=pref.context+pref.action;
+	const candidate:BackgroundCandidate={...BELIEF,kind:'belief',subject:pref.context,topic:pref.context,when:pref.context,quote,summary,preference:pref};
+	const restore=(change:Partial<BackgroundCandidate>,text=quote)=>originalStatement({...candidate,...change},[{id:'U1',kind:'user',text,at:'2026-06-03'}]);
+	assert.equal(restore({}).summary,quote);
+	assert.equal(restore({summary:summary+'。'}).summary,quote);
+	for(const change of [{preference:null},{quote:summary},{preference:{...pref,action:'保留各段'}},{summary:pref.action},
+		{summary:pref.context+'删除各段原有标题'}]) assert.equal(restore(change).summary,change.summary??summary);
+	for(const text of ['仅限竹简项目'+quote,'同事说：'+quote,quote.replace('我很喜欢','我不喜欢'),quote.replace('，我','，内部版除外，我')]) {
+		const short=text.split('，')[0]!;
+		assert.equal(restore({quote:text,summary:short},text).summary,short);
+	}
+	summaries.set(quote,summary);
+	await give(a,'clipping',pref);
+	assert.deepEqual((await s.listRecords(a)).map(r=>[r.summary,r.status]),[[quote,'active']]);
+	assert.deepEqual((await s.libraryView(a)).candidates.map(p=>p.supports),[1]);
+	const local='竹简项目'+quote;
+	summaries.set(local,'竹简项目'+summary);
+	await give(b,'specific',pref,local);
+	assert.deepEqual((await s.libraryView(b)).candidates,[]);
+	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(await s.listRecords(c),[]);
+	assert.deepEqual(requests,[]);
+});
 
 void test('A08 A19 未知领域的个人反馈只有短片段参加双向判定，第三处只加载铁律，任意一处撤权立即失效',async t=>{
 	const {a,b,c,give,s,requests,deny}=await fixture(t);
@@ -194,6 +226,21 @@ void test('A08 跨语言表达同一菜谱偏好，使用模型判断，不要�
 		'I prefer recipes list ingredients in descending order of quantity.');
 	assert.equal(requests.length,1);
 	assert.equal((await s.listRules(c)).length,1);
+});
+
+void test('A08 A20 五项比较只返回一项时，即使该项双向成立也不能据此晋升或扩大重发范围',async t=>{
+	const {a,b,c,give,requests,s,compare}=await fixture(t);
+	compare.answer=items=>({pairs:items.map(({id})=>({id,...different}))});
+	await give(a,'title',poster);
+	for(let i=0;i<4;i++) await give(a,'other'+i,{context:'收录第'+i+'种乐谱时',action:'注明调性'});
+	requests.length=0;
+	compare.answer=items=>({pairs:[{id:items.find(p=>p.context===poster.context)!.id,...same}]});
+	await give(b,'second',print);
+	assert.equal(requests.length,1);
+	assert.equal((requests[0] as typeof packet).options.length,5);
+	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(await s.listRecords(c),[]);
+	assert.deepEqual((await s.listRecords(b)).map(r=>r.summary),[feedback(print)]);
 });
 
 void test('A09 同义判定不覆盖否定、数量、例外，也不能丢弃受众和末尾限定',async t=>{
@@ -448,5 +495,55 @@ void test('A09 项目中的解释活动可以留档，但不能把材料转述�
 	}
 	assert.deepEqual(await s.listRecords(b),[]);
 	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(requests,[]);
+});
+
+void test('A09 仅从完整原句的对象还原同一项目条件，拒绝材料、截句和误标的个人要求',async t=>{
+	const {a,b,give,s,requests,conditions,subjects}=await fixture(t);
+	const prefix='竹简项目';
+	const context='给学员解释术语时';
+	const action='先讲例子再给定义';
+	const subject=prefix+context.slice(0,-1);
+	const quote=feedback({context:prefix+context,action});
+	const proposal:BackgroundCandidate={...BELIEF,kind:'belief',subject,topic:subject,quote,summary:quote,when:context,preference:null};
+	const restore=(c:BackgroundCandidate,text:string)=>originalStatement(c,[{id:'U1',kind:'user',text,at:'2026-06-03'}]);
+	assert.equal(restore(proposal,quote).when,prefix+context);
+	const separate={...proposal,subject:prefix,topic:context+action};
+	assert.equal(restore(separate,quote).when,prefix+context);
+	const reported={...separate,summary:quote.replace('我很喜欢','用户很喜欢这个方式')};
+	assert.equal(restore(reported,quote).summary,quote);
+	assert.equal(restore({...reported,preference:{context,action}},quote).summary,reported.summary);
+	const own=feedback({context,action});
+	const personal={...proposal,subject:'学员',topic:'解释术语',quote:own,summary:own.replace('我很喜欢','用户很喜欢'),preference:{context,action}};
+	assert.equal(restore(personal,own).summary,own);
+	assert.equal(restore({...personal,preference:{context,action:'先讲例子'}},own).summary,personal.summary);
+	assert.equal(restore({...reported,summary:reported.summary.replace('先讲例子','先讲公式')},quote).when,context);
+	assert.equal(restore({...reported,summary:reported.summary+'今后通用。'},quote).when,context);
+	assert.equal(restore({...reported,summary:reported.summary.replace('很喜欢','不喜欢')},quote).when,context);
+	const compressed={...proposal,subject:prefix+'解释术语'};
+	assert.equal(restore(compressed,quote).subject,subject);
+	assert.equal(restore({...proposal,subject:prefix+'安排考试'},quote).when,context);
+	const partial={...separate,topic:context.slice(0,-1),when:'给学员'};
+	assert.equal(restore(partial,quote).when,prefix+context);
+	assert.equal(restore({...partial,topic:'解释术语'},quote).when,partial.when);
+	assert.equal(restore({...partial,when:'先讲例子'},quote).when,'先讲例子');
+	const interrupted=prefix+'周报中'+context+action+'，我很喜欢。';
+	assert.equal(restore({...separate,quote:interrupted,summary:interrupted},interrupted).when,context);
+	assert.equal(restore({...separate,preference:{context,action}},quote).when,context);
+	assert.equal(restore({...proposal,preference:{context,action}},quote).when,context);
+	assert.equal(restore({...proposal,subject:'另一个项目给学员解释术语'},quote).when,context);
+	for(const lead of ['同事说','请解释这句原文：','请帮我']) {
+		const text=lead+quote;
+		assert.equal(restore(proposal,text).when,context);
+		assert.equal(restore({...proposal,subject:lead+subject,quote:text,summary:text},text).when,context);
+	}
+	conditions.set(quote,context);
+	subjects.set(quote,compressed.subject);
+	// 通过实际提取入口验证条件落盘，不能将该规则用于个人比较。
+	await give(a,'local-project',null,quote);
+	assert.deepEqual((await s.listRecords(a)).map(r=>r.conditions),[prefix+context]);
+	assert.deepEqual((await s.libraryView(a)).candidates,[]);
+	assert.deepEqual(await s.listRecords(b),[]);
+	assert.deepEqual(await s.listRules(b),[]);
 	assert.deepEqual(requests,[]);
 });

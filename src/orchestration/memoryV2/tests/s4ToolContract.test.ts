@@ -18,8 +18,8 @@ function promptBody(name: string): string {
 	return match[1]!;
 }
 
-void test('S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐规范 2.2.2', () => {
-	assert.equal(MEMORY_V2_TOOL_PROMPT_VERSION, '2.2.2');
+void test('S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐规范 2.3.0', () => {
+	assert.equal(MEMORY_V2_TOOL_PROMPT_VERSION, '2.3.0');
 	assert.equal(SEARCH_TOOL_DESCRIPTION, promptBody('SEARCH.description'));
 	assert.equal(WRITE_TOOL_DESCRIPTION, promptBody('WRITE.description'));
 	assert.equal(DEEP_SYSTEM_PROMPT, promptBody('DEEP.system'));

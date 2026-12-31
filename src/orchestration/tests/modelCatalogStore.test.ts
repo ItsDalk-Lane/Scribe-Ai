@@ -7,7 +7,7 @@ import { createModelService } from '../../communication/providers';
 import type { CredentialStore, ModelCatalogResult, ModelProviderInfo, ModelService, ProviderModelInfo, Transport } from '../../types';
 import { normalizeSettings } from '../settings/defaults';
 import { createRuntimeModelCatalog } from '../settings/runtimeModelCatalog';
-import { createModelCatalogStore } from '../storage/modelCatalogStore';
+import { createModelCatalogStore, rememberModelDetails } from '../storage/modelCatalogStore';
 import { scribeDataPaths } from '../storage/paths';
 
 const provider: ModelProviderInfo = {
@@ -19,6 +19,37 @@ const catalog: ModelCatalogResult = {
 	source: 'provider', models: [selected.model], specializedModels: [],
 	details: new Map([[selected.model, { type: 'text', connectionProtocol: 'google-generative-ai', contextWindow: 90_000 }]]),
 };
+
+void test('新目录不能继承旧档位，保存和重启保留推理冲突标记，切换协议不继承档位', async t => {
+	const settings = normalizeSettings(null);
+	const id = provider.id;
+	const model = selected.model;
+	settings.providerModels[id] = [model];
+	const complete = { contextWindow: 15_000, reasoning: true, supportedEfforts: ['low','high'], defaultEffort:'high',
+		reportedThinkingLevels:['high','low'], evidence:{ supportedEfforts:{ source:'provider', conflict:true } } } as const;
+	rememberModelDetails(settings, provider, [model], 'provider', new Map([[model, complete]]));
+	const restored = normalizeSettings(JSON.parse(JSON.stringify(settings)) as typeof settings);
+	const providerModels = new Map([[model, { type:'text' as const }]]);
+	const readers = { providers: () => [provider], listProviderModels: async () => ({
+		models:[model], source:'provider' as const, details:providerModels,
+	}), listCustomModels: async () => ({ models:[], baseUrl: provider.baseUrl }) };
+	const store = createModelCatalogStore(restored, readers);
+	t.after(() => store.dispose());
+	assert.equal(store.details(id,model)?.evidence?.supportedEfforts?.conflict,true);
+	assert.equal(store.details(id,model)?.defaultEffort,'high');
+	assert.equal((await store.read(id,undefined,undefined,'openai-responses'))?.details?.get(model)?.supportedEfforts,undefined);
+	const live = await store.fetchConnection(provider, {}, readers, new AbortController().signal);
+	assert.ok(live);
+	assert.equal(live.details?.get(model)?.supportedEfforts,undefined);
+	assert.equal(live.details?.get(model)?.reportedThinkingLevels,undefined);
+	assert.equal(live.details?.get(model)?.defaultEffort,undefined);
+	rememberModelDetails(restored, provider, [model], 'provider', live.details);
+	const row = normalizeSettings(restored).providerModelDetails?.[id]?.models[model];
+	assert.equal(row?.contextWindow,15_000);
+	assert.equal(row?.supportedEfforts,undefined);
+	assert.equal(row?.defaultEffort,undefined);
+	assert.equal(row?.reportedThinkingLevels,undefined);
+});
 
 void test('the settings directory ignores the old disk cache, scopes results to credentials and releases them when leaving', async (t) => {
 	const root = await mkdtemp(join(tmpdir(), 'scribe-memory-catalog-'));

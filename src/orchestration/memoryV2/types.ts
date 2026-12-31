@@ -66,7 +66,7 @@ export type MemoryV2ReceiptVerification = 'verified' | 'unverified' | 'truncated
 
 export interface MemoryV2Source {
 	id: string;
-	kind: 'manual' | 'conversation' | 'task' | 'message' | 'receipt';
+	kind: 'manual' | 'document' | 'conversation' | 'task' | 'message' | 'receipt';
 	identityKey: string;
 	blockKey: string;
 	independenceKey: string;

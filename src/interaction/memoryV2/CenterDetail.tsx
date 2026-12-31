@@ -15,6 +15,7 @@ function sourceLabel(source:MemoryV2Source) {
 		case 'conversation': return t('Conversation','会话','對話');
 		case 'task': return t('Task','任务','任務');
 		case 'receipt': return t('Tool result','工具回执','工具回執');
+		case 'document': return t('Approved document excerpt','已授权资料片段','已授權資料片段');
 		case 'message': return t('Message','消息','訊息');
 	}
 }
@@ -32,7 +33,7 @@ function Sources({data,record}: {data:CenterData;record:MemoryV2Record}) {
 	const chosen=sources?.find(source=>source.id===open && source.status==='active');
 	const original = useMemo(()=>!readOnly && chosen && host ? async()=>{
 		const {kind,locator,conversationId}=chosen;
-		if (kind==='manual' || !locator || !conversationId || locator.conversationId!==conversationId) throw new MemoryV2Error('unlocatable','');
+		if (kind==='manual' || kind==='document' || !locator || !conversationId || locator.conversationId!==conversationId) throw new MemoryV2Error('unlocatable','');
 		const conversation=await host.services.orchestration.conversations.load(conversationId);
 		const descriptor=describeSource(conversation,queryFromLocator(kind,locator));
 		if (descriptor.fingerprint!==chosen.fingerprint || conversation.id!==conversationId) throw new MemoryV2Error('source-invalid','');

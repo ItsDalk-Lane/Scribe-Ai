@@ -111,6 +111,7 @@ export function mergeWiki(parts: WikiOutput[]): WikiOutput {
 		return [...merged.values()];
 	};
 	return {
+		topics:[...new Set(parts.flatMap(part=>part.topics??[]))],
 		summary: unique(parts.flatMap(part => part.summary)),
 		timeline: unique(parts.flatMap(part => part.timeline)).sort((a,b) => a.at.localeCompare(b.at)),
 		gaps: [...new Set(parts.flatMap(part => part.gaps))],

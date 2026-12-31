@@ -1,0 +1,717 @@
+{
+  "memory-0-lookup-1": [
+    "1",
+    "2",
+    "3",
+    "4"
+  ],
+  "memory-0-quote-1": [
+    "6",
+    "2",
+    "1"
+  ],
+  "memory-0-combine-2": [
+    "5",
+    "3",
+    "2"
+  ],
+  "memory-0-change-2": [
+    "2",
+    "3",
+    "4",
+    "5"
+  ],
+  "memory-0-unknown-2": [
+    "5",
+    "4",
+    "3",
+    "2"
+  ],
+  "memory-0-irrelevant-3": [],
+  "memory-1-lookup-2": [
+    "1",
+    "5",
+    "6",
+    "4"
+  ],
+  "memory-1-quote-2": [
+    "6",
+    "5",
+    "4"
+  ],
+  "memory-1-combine-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "memory-1-change-3": [
+    "2",
+    "3",
+    "4",
+    "5"
+  ],
+  "memory-1-unknown-3": [
+    "5",
+    "4",
+    "8",
+    "2",
+    "3"
+  ],
+  "memory-1-irrelevant-1": [],
+  "documents-0-lookup-1": [
+    "1",
+    "3",
+    "5",
+    "4"
+  ],
+  "documents-0-quote-1": [
+    "6",
+    "1",
+    "3"
+  ],
+  "documents-0-combine-2": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-0-change-2": [
+    "2",
+    "3",
+    "5"
+  ],
+  "documents-0-unknown-2": [
+    "5",
+    "2",
+    "1",
+    "3"
+  ],
+  "documents-0-irrelevant-3": [],
+  "documents-1-lookup-2": [
+    "1",
+    "4",
+    "2"
+  ],
+  "documents-1-quote-2": [
+    "6",
+    "4",
+    "2"
+  ],
+  "documents-1-combine-3": [
+    "5",
+    "3",
+    "2"
+  ],
+  "documents-1-change-3": [
+    "2",
+    "3",
+    "8",
+    "5"
+  ],
+  "documents-1-unknown-3": [
+    "5",
+    "8",
+    "6",
+    "3",
+    "2"
+  ],
+  "documents-1-irrelevant-1": [],
+  "memory-2-lookup-3": [
+    "1",
+    "9",
+    "2",
+    "4"
+  ],
+  "memory-2-quote-3": [
+    "6",
+    "2",
+    "1"
+  ],
+  "memory-2-combine-1": [
+    "5",
+    "2",
+    "3",
+    "7"
+  ],
+  "memory-2-unknown-1": [
+    "5",
+    "2",
+    "3",
+    "7"
+  ],
+  "memory-2-change-2": [
+    "2",
+    "3",
+    "5"
+  ],
+  "memory-2-irrelevant-2": [],
+  "memory-3-lookup-1": [
+    "1",
+    "3",
+    "6",
+    "4"
+  ],
+  "memory-3-quote-1": [
+    "6",
+    "3",
+    "1"
+  ],
+  "memory-3-combine-2": [
+    "5",
+    "3",
+    "2"
+  ],
+  "memory-3-unknown-2": [
+    "5",
+    "6",
+    "3",
+    "2"
+  ],
+  "memory-3-change-3": [
+    "2",
+    "3",
+    "5"
+  ],
+  "memory-3-irrelevant-3": [],
+  "memory-4-lookup-2": [
+    "1",
+    "6",
+    "4"
+  ],
+  "memory-4-change-2": [
+    "2",
+    "3",
+    "6",
+    "5"
+  ],
+  "memory-4-quote-2": [
+    "6",
+    "4",
+    "1"
+  ],
+  "memory-4-combine-3": [
+    "5",
+    "3",
+    "2"
+  ],
+  "memory-4-unknown-3": [
+    "5",
+    "1",
+    "8",
+    "3",
+    "2"
+  ],
+  "memory-4-irrelevant-1": [],
+  "memory-5-lookup-3": [
+    "1",
+    "9",
+    "2",
+    "4"
+  ],
+  "memory-5-change-3": [
+    "2",
+    "3",
+    "9",
+    "5"
+  ],
+  "memory-5-quote-3": [
+    "6",
+    "2",
+    "9"
+  ],
+  "memory-5-combine-1": [
+    "5",
+    "2",
+    "3",
+    "7"
+  ],
+  "memory-5-unknown-1": [
+    "5",
+    "2",
+    "3",
+    "7"
+  ],
+  "memory-5-irrelevant-2": [],
+  "memory-6-lookup-1": [
+    "1",
+    "2",
+    "6",
+    "4"
+  ],
+  "memory-6-quote-1": [
+    "6",
+    "2",
+    "5"
+  ],
+  "memory-6-combine-2": [
+    "5",
+    "2",
+    "3"
+  ],
+  "memory-6-change-2": [
+    "2",
+    "3",
+    "5"
+  ],
+  "memory-6-unknown-2": [
+    "5",
+    "6",
+    "2",
+    "3"
+  ],
+  "memory-6-irrelevant-3": [],
+  "memory-7-lookup-2": [
+    "1",
+    "3",
+    "6",
+    "4"
+  ],
+  "memory-7-quote-2": [
+    "6",
+    "3",
+    "1"
+  ],
+  "memory-7-combine-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "memory-7-change-3": [
+    "2",
+    "3",
+    "8",
+    "5"
+  ],
+  "memory-7-unknown-3": [
+    "5",
+    "8",
+    "4",
+    "2",
+    "3"
+  ],
+  "memory-7-irrelevant-1": [
+    "5",
+    "3",
+    "2",
+    "7"
+  ],
+  "memory-8-lookup-3": [
+    "1",
+    "9",
+    "5",
+    "4"
+  ],
+  "memory-8-quote-3": [
+    "6",
+    "9",
+    "5"
+  ],
+  "memory-8-combine-1": [
+    "5",
+    "3",
+    "2",
+    "7"
+  ],
+  "memory-8-unknown-1": [
+    "5",
+    "4",
+    "6",
+    "3",
+    "2",
+    "7"
+  ],
+  "memory-8-change-2": [
+    "2",
+    "3",
+    "6",
+    "5"
+  ],
+  "memory-8-irrelevant-2": [],
+  "memory-9-lookup-1": [
+    "1",
+    "3",
+    "4"
+  ],
+  "memory-9-quote-1": [
+    "6",
+    "3",
+    "4"
+  ],
+  "memory-9-combine-2": [
+    "5",
+    "3",
+    "2"
+  ],
+  "memory-9-unknown-2": [
+    "5",
+    "3",
+    "4",
+    "2"
+  ],
+  "memory-9-change-3": [
+    "2",
+    "3",
+    "9",
+    "5"
+  ],
+  "memory-9-irrelevant-3": [],
+  "memory-10-lookup-2": [
+    "1",
+    "4",
+    "2"
+  ],
+  "memory-10-change-2": [
+    "2",
+    "3",
+    "4",
+    "5"
+  ],
+  "memory-10-quote-2": [
+    "6",
+    "4",
+    "2"
+  ],
+  "memory-10-combine-3": [
+    "5",
+    "3",
+    "2"
+  ],
+  "memory-10-unknown-3": [
+    "5",
+    "4",
+    "1",
+    "3",
+    "2"
+  ],
+  "memory-10-irrelevant-1": [],
+  "memory-11-lookup-3": [
+    "1",
+    "9",
+    "3",
+    "4"
+  ],
+  "memory-11-change-3": [
+    "2",
+    "3",
+    "1",
+    "5"
+  ],
+  "memory-11-quote-3": [
+    "6",
+    "3",
+    "1"
+  ],
+  "memory-11-combine-1": [
+    "5",
+    "7",
+    "3",
+    "2"
+  ],
+  "memory-11-unknown-1": [
+    "5",
+    "7",
+    "1",
+    "3",
+    "2"
+  ],
+  "memory-11-irrelevant-2": [],
+  "documents-2-lookup-3": [
+    "1",
+    "9",
+    "5",
+    "4"
+  ],
+  "documents-2-quote-3": [
+    "6",
+    "5",
+    "2"
+  ],
+  "documents-2-combine-1": [
+    "5",
+    "7",
+    "2",
+    "3"
+  ],
+  "documents-2-unknown-1": [
+    "5",
+    "7",
+    "6",
+    "2",
+    "3"
+  ],
+  "documents-2-change-2": [
+    "2",
+    "3",
+    "5"
+  ],
+  "documents-2-irrelevant-2": [],
+  "documents-3-lookup-1": [
+    "1",
+    "4",
+    "5"
+  ],
+  "documents-3-quote-1": [
+    "6",
+    "4",
+    "5"
+  ],
+  "documents-3-combine-2": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-3-unknown-2": [
+    "5",
+    "2",
+    "4",
+    "3"
+  ],
+  "documents-3-change-3": [
+    "2",
+    "3",
+    "8",
+    "5"
+  ],
+  "documents-3-irrelevant-3": [],
+  "documents-4-lookup-2": [
+    "1",
+    "6",
+    "5",
+    "4"
+  ],
+  "documents-4-change-2": [
+    "2",
+    "3",
+    "1",
+    "5"
+  ],
+  "documents-4-quote-2": [
+    "6",
+    "1",
+    "5"
+  ],
+  "documents-4-combine-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-4-unknown-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-4-irrelevant-1": [],
+  "documents-5-lookup-3": [
+    "1",
+    "9",
+    "8",
+    "4"
+  ],
+  "documents-5-change-3": [
+    "2",
+    "3",
+    "8",
+    "5"
+  ],
+  "documents-5-quote-3": [
+    "6",
+    "8",
+    "9"
+  ],
+  "documents-5-combine-1": [
+    "5",
+    "3",
+    "7",
+    "2"
+  ],
+  "documents-5-unknown-1": [
+    "5",
+    "3",
+    "4",
+    "7",
+    "2"
+  ],
+  "documents-5-irrelevant-2": [],
+  "documents-6-lookup-1": [
+    "1",
+    "7",
+    "3",
+    "4"
+  ],
+  "documents-6-quote-1": [
+    "6",
+    "7",
+    "3"
+  ],
+  "documents-6-combine-2": [
+    "5",
+    "3",
+    "2"
+  ],
+  "documents-6-change-2": [
+    "2",
+    "3",
+    "1",
+    "5"
+  ],
+  "documents-6-unknown-2": [
+    "5",
+    "1",
+    "3",
+    "2"
+  ],
+  "documents-6-irrelevant-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-7-lookup-2": [
+    "1",
+    "4",
+    "2"
+  ],
+  "documents-7-quote-2": [
+    "6",
+    "4",
+    "2"
+  ],
+  "documents-7-combine-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-7-change-3": [
+    "2",
+    "3",
+    "9",
+    "5"
+  ],
+  "documents-7-unknown-3": [
+    "5",
+    "9",
+    "6",
+    "2",
+    "3"
+  ],
+  "documents-7-irrelevant-1": [],
+  "documents-8-lookup-3": [
+    "1",
+    "9",
+    "3",
+    "4"
+  ],
+  "documents-8-quote-3": [
+    "6",
+    "3",
+    "4"
+  ],
+  "documents-8-combine-1": [
+    "5",
+    "2",
+    "7",
+    "3"
+  ],
+  "documents-8-unknown-1": [
+    "5",
+    "1",
+    "6",
+    "2",
+    "7",
+    "3"
+  ],
+  "documents-8-change-2": [
+    "2",
+    "3",
+    "5"
+  ],
+  "documents-8-irrelevant-2": [],
+  "documents-9-lookup-1": [
+    "1",
+    "2",
+    "6",
+    "4"
+  ],
+  "documents-9-quote-1": [
+    "6",
+    "2",
+    "7"
+  ],
+  "documents-9-combine-2": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-9-unknown-2": [
+    "5",
+    "2",
+    "4",
+    "3"
+  ],
+  "documents-9-change-3": [
+    "2",
+    "3",
+    "6",
+    "5"
+  ],
+  "documents-9-irrelevant-3": [],
+  "documents-10-lookup-2": [
+    "1",
+    "4",
+    "5"
+  ],
+  "documents-10-change-2": [
+    "2",
+    "3",
+    "4",
+    "5"
+  ],
+  "documents-10-quote-2": [
+    "6",
+    "4",
+    "5"
+  ],
+  "documents-10-combine-3": [
+    "5",
+    "2",
+    "3"
+  ],
+  "documents-10-unknown-3": [
+    "5",
+    "8",
+    "6",
+    "2",
+    "3"
+  ],
+  "documents-10-irrelevant-1": [],
+  "documents-11-lookup-3": [
+    "1",
+    "9",
+    "6",
+    "4"
+  ],
+  "documents-11-change-3": [
+    "2",
+    "3",
+    "6",
+    "5"
+  ],
+  "documents-11-quote-3": [
+    "6",
+    "5",
+    "1"
+  ],
+  "documents-11-combine-1": [
+    "5",
+    "2",
+    "3",
+    "7"
+  ],
+  "documents-11-unknown-1": [
+    "5",
+    "1",
+    "6",
+    "2",
+    "3",
+    "7"
+  ],
+  "documents-11-irrelevant-2": []
+}

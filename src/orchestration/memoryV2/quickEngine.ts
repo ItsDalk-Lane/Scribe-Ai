@@ -1,3 +1,4 @@
+import { liveDocument } from './wikiDocuments';
 import { ruleSupportIds } from './habits';
 import { personalProofs,fitResident, residentSheet, rebuildResident, logicalOrder, type ResidentSheet } from './resident';
 import { inTransaction } from './db';
@@ -662,7 +663,11 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		if (!sources) return false;
 		if (!dependenciesReady(info.db, record.id, now)) return false;
 		for (const row of sources) {
-			// 非手工来源必须同时具备会话读取与当前授权回调，缺一不可。
+			// 文档与已提交会话各自复核，不能用会话权限代替资料授权。
+			if(row.kind==='document') {
+				if(!liveDocument(rt,info.db,rowString(row,'id'))) return false;
+				continue;
+			}
 			if (rowString(row, 'kind') !== 'manual' && (!rt.conversations || !rt.authorizeSource)) return false;
 		}
 		const deps = versionDependencies(info.db).all(record.id, record.version);

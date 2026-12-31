@@ -3494,7 +3494,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						const entry=v2ReceiptProjections.get(message.memoryV2Receipt.token);
 						const receipt=entry?.descriptor??entry?.saved;
 						return receipt?.tool==='SearchMemory'&&receipt.status==='ok'&&message.content===entry?.content?
-							receipt.items.map(item=>item.recordId):[];
+							receipt.topicId?[receipt.topicId]:receipt.items.map(item=>item.recordId):[];
 					});
 					await memoryV2.service.dispatched(finalSelection,dispatchSheet,ids,Array.from(pages.values(),page=>page.marker)).catch(()=>undefined);
 				};

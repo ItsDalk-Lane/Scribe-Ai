@@ -1,0 +1,1104 @@
+{
+  "date": "2026-12-31",
+  "head": "d33e98ee659950200b2936e6d01decbe4d9ef4d6",
+  "initialBuildId": "916cb15e3320e85e",
+  "initialSourceDiff": "e5bc88cf9b201924825ca82f11c816014d06fe8845b2dfb90044e6d29143c033",
+  "snapshotSourceDiff": "5c2a28344a95d5a0125c51614950f9d6e1dc94263a599f588c399d8fc1a448d3",
+  "fingerprints": {
+    "src/communication/modelCatalog.ts": "f8f71200d9aab198bfacc9d355ea8595765ae982818463fc3eca79fc6bb02cc2",
+    "src/communication/providers.ts": "22c5df6bb08a6b82cd12c0cfc021d57f80f8a3812fd6cb38fb757baabbfa2d72",
+    "src/communication/tests/communication.test.ts": "c9f0cdf8745bfd90cf175e1c98a83abc3bd973b37764960b5b69a386add8e253",
+    "src/orchestration/memoryV2/backgroundContract.ts": "64175f5de4e91018c4994fe04a941f828f866b8b2436ad2e215ce706422bf371",
+    "src/orchestration/memoryV2/backgroundEvidence.ts": "2beb4a772ff3c4f587404264b91b417250a14b2875ef7ab6b74e09a030662563",
+    "src/orchestration/memoryV2/backgroundOps.ts": "ad30e64cf14678171c34dd6178a2c5414453a82e2d65c92c8f14126a0f79ca90",
+    "src/orchestration/memoryV2/tests/organizer.test.ts": "d70bf091d41090afea7e4b0d4b6abe3d252e6e52ad46a6c026c5a8d11ed8aa0d",
+    "src/orchestration/memoryV2/tests/preferenceComparison.test.ts": "b9cd96bcde2f7285304fef4d9415e9006136bf01048d9929197edd5e7757a4fc",
+    "src/orchestration/settings/defaults.ts": "b93f27df1e447680851cf9566fac792cffb8b88d081db33e100094b050a8b131",
+    "src/types.ts": "3675b0ef4c0f36946ef83dd9e99fb5a3e06c9b8974903996c5223413faa52f1e"
+  },
+  "controlSHA256": "4f13cb62cde64d05f6a60fc3c3a127cdd2b205be3d99f17b51c6d461e7b53414",
+  "samples": [
+    {
+      "name": "Wiki W01 逐项引用 原句",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": true,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": true,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": false,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wiki W01 逐项引用 相反结论",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": true,
+            "states": 1,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": true,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": false,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "none",
+            "body": false,
+            "states": 0,
+            "visible": 0,
+            "parts": null,
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": false,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wiki W02 空结果 原成员周期复核",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": true,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          },
+          {
+            "versions": [
+              [
+                1,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "4",
+            "archive": "invalid",
+            "body": true,
+            "states": 3,
+            "visible": 1,
+            "parts": null,
+            "requests": [
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": false,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": false,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          },
+          {
+            "versions": [
+              [
+                1,
+                1
+              ],
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "5",
+            "archive": "invalid",
+            "body": false,
+            "states": 0,
+            "visible": 0,
+            "parts": null,
+            "requests": [
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": false,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wiki W02 空结果 新增成员对照",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": true,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          },
+          {
+            "versions": [
+              [
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                1
+              ]
+            ],
+            "published": "5",
+            "archive": "invalid",
+            "body": false,
+            "states": 0,
+            "visible": 0,
+            "parts": null,
+            "requests": [
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 3,
+              "truncated": false,
+              "inverse": false,
+              "summary": false,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": true,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": false,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          },
+          {
+            "versions": [
+              [
+                1,
+                1
+              ],
+              [
+                1,
+                1,
+                1
+              ]
+            ],
+            "published": "6",
+            "archive": "invalid",
+            "body": false,
+            "states": 0,
+            "visible": 0,
+            "parts": null,
+            "requests": [
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 3,
+              "truncated": false,
+              "inverse": false,
+              "summary": false,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wiki W03 同范围可见的另一主题作为链接目标",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "none",
+            "body": false,
+            "states": 0,
+            "visible": 0,
+            "parts": null,
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": false,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": false,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "4",
+            "archive": "valid",
+            "body": false,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wiki W03 时间线、相关记录、缺口从已保存页面到模型请求",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": true,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": false,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1
+              ]
+            ],
+            "published": "3",
+            "archive": "valid",
+            "body": false,
+            "states": 3,
+            "visible": 1,
+            "parts": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 2,
+              "truncated": false,
+              "inverse": false,
+              "summary": true,
+              "timeline": true,
+              "gaps": 1
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "Wiki W03 21 条成员的编写分包和连续读取",
+      "baseline": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "published": "22",
+            "archive": "valid",
+            "body": true,
+            "states": 0,
+            "visible": 2,
+            "parts": [
+              2,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 20,
+              "truncated": true,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      },
+      "newAssertionBefore": false,
+      "after": {
+        "passed": true,
+        "requests": [
+          {
+            "versions": [
+              [
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1,
+                1
+              ],
+              [
+                1
+              ]
+            ],
+            "published": "22",
+            "archive": "valid",
+            "body": false,
+            "states": 0,
+            "visible": 2,
+            "parts": [
+              2,
+              0,
+              0,
+              0
+            ],
+            "requests": [
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool"
+              ],
+              [
+                "user",
+                "user",
+                "user",
+                "assistant",
+                "tool",
+                "assistant",
+                "tool"
+              ]
+            ],
+            "tool": {
+              "fields": [
+                "analysis",
+                "detail",
+                "excerpt",
+                "gaps",
+                "items",
+                "job",
+                "status",
+                "truncated"
+              ],
+              "items": 20,
+              "truncated": true,
+              "inverse": false,
+              "summary": true,
+              "timeline": false,
+              "gaps": 0
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

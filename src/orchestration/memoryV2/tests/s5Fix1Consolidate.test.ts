@@ -220,10 +220,10 @@ void test('S5-FIX1-C05 主题重建事务性替换：旧页失效、新页有效
 		send: async request => {
 			await request.onDispatch?.(ADDRESS, 0);
 			if (request.system !== WIKI_SYSTEM_PROMPT) return response(JSON.stringify({ proposals: [] }));
-			const items = (payloadOf(request) as { items: { id: string; at: string | null }[] }).items;
+			const items = (payloadOf(request) as { items: { id: string; text: string; at: string | null }[] }).items;
 			return response(JSON.stringify({
-				summary: items.map(item => ({ text: '结论。', ids: [item.id] })),
-				timeline: items.filter(item => item.at).map(item => ({ at: item.at!, text: '事件。', ids: [item.id] })),
+				summary: items.map(item => ({ text: item.text, ids: [item.id] })),
+				timeline: items.filter(item => item.at).map(item => ({ at: item.at!, text: item.text, ids: [item.id] })),
 				links: items.map(item => item.id), gaps: [],
 			}));
 		},
@@ -254,7 +254,7 @@ void test('S5-FIX1-C06 超过单包上限须稳定分组并完整覆盖；时间
 		send: async request => {
 			await request.onDispatch?.(ADDRESS, 0);
 			if (request.system !== WIKI_SYSTEM_PROMPT) return response(JSON.stringify({ proposals: [] }));
-			const items = (payloadOf(request) as { items: { id: string; at: string | null }[] }).items;
+			const items = (payloadOf(request) as { items: { id: string; text: string; at: string | null }[] }).items;
 			// 两条不同日期来源，只让其中一个日期相符。
 			const first = items.find(item => item.at === '2026-06-03');
 			const second = items.find(item => item.at === '2026-06-08');
@@ -303,9 +303,9 @@ void test('S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题
 				calls.push(request);
 				await request.beforeSend?.(ADDRESS);
 				await request.onDispatch?.(ADDRESS, 0);
-				const items = (payloadOf(request) as { items?: { id: string; at: string | null }[] }).items ?? [];
+				const items = (payloadOf(request) as { items?: { id: string; text: string; at: string | null }[] }).items ?? [];
 				return response(JSON.stringify(request.system === WIKI_SYSTEM_PROMPT
-					? { summary: items.map(item => ({ text: '结论。', ids: [item.id] })), timeline: [], links: [], gaps: [] }
+					? { summary: items.map(item => ({ text: item.text, ids: [item.id] })), timeline: [], links: [], gaps: [] }
 					: { proposals: [] }));
 			},
 		},
