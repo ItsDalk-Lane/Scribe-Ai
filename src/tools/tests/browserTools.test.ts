@@ -17,7 +17,7 @@ import { createReadDelivery } from '../../runtime/readDelivery';
 import { createTask } from '../../orchestration/taskManager';
 import type { ConversationAudit, RunContext, ToolApproval, ToolCall, ToolContext } from '../../types';
 import { createToolExecutor } from '../executor';
-import { timedViewerRequest } from '../external/browserHost';
+import { readyHandle, timedViewerRequest, type Guest } from '../external/browserHost';
 import { inBrowserPane, openViewer, showViewer } from '../external/browserPane';
 import { browserTools } from '../external/browserTools';
 
@@ -1099,6 +1099,22 @@ void test('拒绝、同源跳转、替换或新增网页标签均不能建立唯
 		assert.equal(capture.mock.callCount(), 0);
 		assert.doesNotMatch(result.content, /HIDDEN|snapshot|Filter|controls/u);
 	}
+});
+
+void test('浏览器等待入口在页面就绪后返回，标签关闭和取消分别终止', async t => {
+	const { guest } = fixture(t);
+	let loading = true;
+	guest.isLoadingMainFrame = () => { const previous = loading; loading = false; return previous; };
+	const tab: Guest = { ...guest, on() {}, off() {}, reload() {},
+		navigationHistory: { canGoBack: () => false, canGoForward: () => false, goBack() {}, goForward() {} },
+		capturePage: () => assert.fail('等待加载不需要截图'),
+	};
+	const getGuest = () => tab;
+	const controller = new AbortController();
+	assert.equal(await readyHandle(() => true, getGuest, controller.signal), tab);
+	await assert.rejects(readyHandle(() => false, getGuest, controller.signal), /Browser tab closed/u);
+	controller.abort();
+	await assert.rejects(readyHandle(() => true, getGuest, controller.signal), { name: 'AbortError' });
 });
 
 void test('网页调用完成即释放等待，超时、原始异常和用户取消仍能区分', async () => {

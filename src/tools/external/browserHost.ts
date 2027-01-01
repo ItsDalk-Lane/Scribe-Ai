@@ -138,14 +138,6 @@ export async function readyHandle(
 	throw new Error('Page not ready. Check that the tab can load in Obsidian and inspect it again.');
 }
 
-export async function readyViewer(app: App, leaf: WorkspaceLeaf, signal: AbortSignal): Promise<Guest> {
-	return readyHandle(
-		() => app.workspace.getLeavesOfType(webViewerType).includes(leaf),
-		() => viewerGuest(leaf),
-		signal,
-	);
-}
-
 /** 读取常在几毫秒内结束。完成、异常和取消都应释放本次的超时计时器。 */
 export function viewerDeadline(signal: AbortSignal, ms: number) {
 	signal.throwIfAborted();
