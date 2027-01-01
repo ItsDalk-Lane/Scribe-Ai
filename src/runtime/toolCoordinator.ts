@@ -71,7 +71,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList,
 				signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace,
 				projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordAudit: ctx.recordAudit,
-				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized,
+				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge, memoryAuthorized: ctx.memoryAuthorized,
 				memoryV2: ctx.memoryV2, memoryV2Access: ctx.memoryV2Access, openMemoryWritePreview: ctx.openMemoryWritePreview, historySearch: ctx.historySearch,
 				skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 				chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
@@ -227,7 +227,7 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 							retrySignal.throwIfAborted();
 							spent = true;
 							ctx.checkModel?.();
-							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList, memory: ctx.memory,
+							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList,
 								memoryAuthorized: ctx.memoryAuthorized, memoryV2: ctx.memoryV2, memoryV2Access: ctx.memoryV2Access, openMemoryWritePreview: ctx.openMemoryWritePreview,
 								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
 								recordApproval: ctx.recordApproval, recordFileChange, recordRollback: ctx.recordRollback });

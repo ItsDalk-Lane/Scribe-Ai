@@ -154,7 +154,7 @@ function openFakeHost(t: TestContext, app: App, cwd: string, memory: MemoryV2Ser
 	});
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { settings, requests, sessions, coordinator, registry, get attempts() { return attempts; } };
 }
@@ -222,7 +222,7 @@ async function openProtocolVault(t: TestContext, options: {
 		createAgent: bindAgent(createAgentLoop(coordinator, tools)),
 	};
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { app: f.app, cwd: f.cwd, transcripts, store, memory, settings, sessions, models };
 }

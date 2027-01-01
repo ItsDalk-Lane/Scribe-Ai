@@ -84,7 +84,7 @@ export function openS4Host(t: TestContext, app: App, cwd: string, memory: Memory
 		}),
 	} as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { sessions.dispose(); });
 	return { settings, requests, sessions, registry };
 }

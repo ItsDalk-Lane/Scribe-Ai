@@ -4,34 +4,26 @@ import { normalizeMemoryV2Settings, type MemoryV2PluginSettings } from './settin
 
 export type MemoryV2RuntimeMode = 'legacy' | 'v2';
 
-/** 默认只装配 V2。旧版配置仅供只读导入和停用识别。 */
+/** 缺省使用当前记忆服务，旧版标记和未知版本均表示停用。 */
 export function resolveMemoryRuntime(settings: Pick<ScribeSettings, 'memoryV2'> | undefined): MemoryV2RuntimeMode {
 	return normalizeMemoryV2Settings(settings?.memoryV2).runtime;
 }
 
-/** 从 V2 回退到旧管线时置位的只读停用标记：旧写入、旧调度与旧模型授权都不得隐式恢复。 */
+/** 保留已保存的停用标记。重新启用时仍须独立取得各项授权。 */
 export function memoryRolledBackFromV2(settings: Pick<ScribeSettings, 'memoryV2'> | undefined): boolean {
 	return resolveMemoryRuntime(settings) === 'legacy';
 }
 
-export type MemoryPipeline = MemoryV2RuntimeMode | 'disabled';
+export type MemoryPipeline = 'v2' | 'disabled';
 
-/** 配置仍可显示旧版选择，但从 V2 回退的实例没有可写内核。 */
+/** 只有显式选择当前版本或未设置过版本的用户才可启用记忆服务。 */
 export function selectedMemoryPipeline(settings: Pick<ScribeSettings, 'memoryV2'> | undefined): MemoryPipeline {
 	const config = settings?.memoryV2;
 	return config?.runtime === 'v2' || (config?.runtime === undefined && !config?.rolledBackFromV2) ? 'v2' : 'disabled';
 }
 
-export function routeMemoryRuntime<TLegacy, TV2>(
-	settings: Pick<ScribeSettings, 'memoryV2'> | undefined,
-	builders: { legacy: () => TLegacy; v2: () => TV2 },
-): { mode: 'legacy'; value: TLegacy } | { mode: 'v2'; value: TV2 } | { mode: 'disabled'; value: undefined } {
-	const selected = selectedMemoryPipeline(settings);
-	if (selected === 'disabled') return { mode: 'disabled', value: undefined };
-	return { mode: 'v2', value: builders.v2() };
-}
-
-export type MemoryDestination = 'legacy' | 'deep' | 'extract' | 'consolidate' | 'original' | 'vector';
+const destinations = ['deep', 'extract', 'consolidate', 'original', 'vector'] as const;
+export type MemoryDestination = typeof destinations[number];
 type NarrowOriginal = (main: boolean, deep: boolean) => Promise<void>;
 
 export interface MemoryServiceLifetime {
@@ -73,7 +65,7 @@ export function createMemoryLifetime(settings: Pick<ScribeSettings, 'memoryV2'>,
 		if (!revokeOriginal) throw new Error('当前记忆库未连接原文授权管理。');
 		await revokeOriginal(main, deep);
 	}
-	const available = (purpose: MemoryDestination) => active(purpose === 'legacy' ? 'legacy' : 'v2')
+	const available = (purpose: MemoryDestination) => active('v2') && destinations.includes(purpose)
 		&& !blocked.has(purpose) && !reservations.has(purpose);
 	function reserve(purposes: readonly MemoryDestination[]) {
 		for (const key of purposes) reservations.set(key, (reservations.get(key) ?? 0) + 1);

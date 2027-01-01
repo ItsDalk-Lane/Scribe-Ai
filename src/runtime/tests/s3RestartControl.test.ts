@@ -116,7 +116,7 @@ async function runWorker(phase: 'warm' | 'cold', root: string): Promise<WorkerRe
 		createAgent: bindAgent(createAgentLoop(coordinator, tools)),
 	};
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	let conversationId: string;
 	if (phase === 'warm') {
 		await memory.updateLibrarySettings({ actor: '' }, { masterEnabled: true });

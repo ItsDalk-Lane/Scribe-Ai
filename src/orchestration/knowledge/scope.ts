@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { lstat, open, opendir, realpath } from 'node:fs/promises';
 import { isAbsolute, join, relative as pathRelative, resolve, sep } from 'node:path';
 import { SCRIBE_DATA_DIRECTORY } from '../storage/paths';
-import { memoryIndexExclusion } from '../memory/paths';
+import { memoryIndexExclusion } from '../settings/memoryPaths';
 import {
 	applyCategories,
 	isHiddenName,

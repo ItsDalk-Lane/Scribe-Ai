@@ -537,7 +537,7 @@ void test('修复6：真实入口授权绑定实际工作区、任务、排队�
 			const models = { ...coordinator, modelConnection: connection } as never;
 			const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection);
 			const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-				undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+				undefined, undefined, undefined, undefined, undefined, undefined, service);
 			await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 			const waitFor = async (check: () => boolean, timeout = 3000) => {
 				const deadline = Date.now() + timeout;
@@ -808,7 +808,7 @@ void test('修复10：选择 V2 但服务缺失时旧开关不能启用旧写入
 	const models = { ...coordinator, modelConnection: connection } as never;
 	// 不传入 memoryV2 服务：选择 V2 时不得建立旧记忆备用实例，也不得捕获旧授权。
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	const run = sessions.submit({ conversationId: 'conv-noservice', instruction: '记住：审批约定', refs: [] }, {}, undefined, { executionMode: 'full-access' });
 	await run.result;
 	const snapshot = await store.load('conv-noservice');
@@ -821,7 +821,7 @@ void test('修复10：选择 V2 但服务缺失时旧开关不能启用旧写入
 	const service2 = makeService(t, f.cwd, { ownerContext: '', deviceBinding: '', conversations: store });
 	settings.memoryV2 = { runtime: 'v2' };
 	const sessions2 = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service2);
+		undefined, undefined, undefined, undefined, undefined, undefined, service2);
 	await service2.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	settings.memoryV2 = { runtime: 'legacy' };
 	const switched = sessions2.submit({ conversationId: 'conv-noservice-2', instruction: '切换后任务', refs: [] }, {}, undefined, { executionMode: 'full-access' });

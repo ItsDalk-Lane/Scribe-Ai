@@ -159,8 +159,8 @@ for (const mode of ['off','unavailable'] as const) void test('S5-FIX3-B M23 同�
 		create.click();
 		assert.equal(container.querySelector('.mvc-editor'), null);
 	} else assert.equal(create, undefined);
-	assert.equal(s.longTermMemory,undefined);
-	assert.equal(s.memoryRetrospective,undefined);
+	assert.equal('longTermMemory' in s, false);
+	assert.equal('memoryRetrospective' in s, false);
 	await assert.rejects(v.createRecord({ ...ctx,workspace },{ summary:'不应写入的规则。',scopeType:'workspace' }),
 		mode === 'off' ? /总开关未开启/u : /缺少配对/u);
 	const saved = await submit('history-one','青柠项目下周验收。',true);

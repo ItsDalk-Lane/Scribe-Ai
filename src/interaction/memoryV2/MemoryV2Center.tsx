@@ -8,9 +8,9 @@ import { Icon } from '../../ui/Icon';
 import { Select, SelectOption } from '../../ui/Select';
 import { MemoryV2Error, type MemoryV2Context, type MemoryV2ManagementView, type MemoryV2Relation, type MemoryV2Record, type MemoryV2SettingsView } from '../../orchestration/memoryV2/types';
 import type { MemoryV2Service } from '../../orchestration/memoryV2/service';
-import { normalizeWorkspacePath } from '../../orchestration/memory/paths';
-import { openMemoryModal } from '../memory/MemoryDialogs';
-import type { MemoryHost } from '../memory/memoryCommon';
+import { normalizeWorkspacePath } from '../../orchestration/settings/memoryPaths';
+import { openMemoryModal } from './MemoryDialogs';
+import type { MemoryHost } from './memoryCommon';
 import { tr } from '../locales/translate';
 import { Action, Check, centerError, reasonText, t, workspaceLabel, type CenterData, type CenterOptions,
 	type CenterTab, type CenterOperation, type EditorTarget } from './CenterShared';

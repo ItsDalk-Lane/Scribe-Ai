@@ -2,8 +2,6 @@ import { useState } from 'react';
 import { Notice } from 'obsidian';
 import { Button } from '../../ui/Button';
 import type { TimelineItem } from '../chatTimeline';
-import type { MemoryTrace } from '../../orchestration/memory/render';
-import type { RetrospectiveFeedbackEntry } from '../../orchestration/memory/retrospectiveState';
 import type { ScribeServices } from '../../types';
 import { allMemoryV2ReceiptsAt } from '../../orchestration/memoryV2/toolReceipts';
 import { tr } from '../locales/translate';
@@ -113,39 +111,6 @@ export function memoryFeedbackFromTimeline(items: readonly TimelineItem[]): Memo
 			...(parsed.duplicate === true ? { duplicate: true } : {}),
 			removed: action === 'disable' || action === 'forget',
 		});
-	}
-	return result;
-}
-
-/** 只读取 memoryTrace 中真正被采用的条目，未采用项不算已使用，也不携带任何记忆正文。 */
-export function memoryFeedbackFromRecallTrace(taskId: string, traces: readonly MemoryTrace[] | undefined): MemoryFeedbackEntry[] {
-	const result: MemoryFeedbackEntry[] = [];
-	const seen = new Set<string>();
-	for (const item of traces ?? []) {
-		if (!item.selected) continue;
-		const key = `recall:${taskId}:${item.id}:${item.version}`;
-		if (seen.has(key)) continue;
-		seen.add(key);
-		result.push({ key, kind: 'recall', action: 'recall', entryId: item.id, version: item.version, used: true, removed: false });
-	}
-	return result;
-}
-
-/** 复盘事件只含编号、版本与待确认状态；正文不会复制进聊天或轨迹。 */
-export function memoryFeedbackFromRetroEvents(events: readonly RetrospectiveFeedbackEntry[]): MemoryFeedbackEntry[] {
-	const result: MemoryFeedbackEntry[] = [];
-	for (const event of events) {
-		for (const entry of event.entries) {
-			const versions = entry.versions ?? (entry.operationId ? { [entry.id]: entry.version } : undefined);
-			result.push({
-				key: `review:${event.id}:${entry.id}`, kind: 'review',
-				action: entry.pending ? 'review-pending' : 'review-updated',
-				entryId: entry.id, version: entry.version,
-				...(entry.operationId ? { operationId: entry.operationId } : {}),
-				...(versions ? { versions } : {}),
-				pending: Boolean(entry.pending), removed: false,
-			});
-		}
 	}
 	return result;
 }

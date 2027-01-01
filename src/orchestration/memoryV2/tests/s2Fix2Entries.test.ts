@@ -61,7 +61,7 @@ async function createHarness(t: TestContext, suffix: string) {
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection)!;
 	void destination;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	const waitFor = async (check: () => boolean, timeout = 3000) => {
 		const deadline = Date.now() + timeout;
@@ -172,7 +172,7 @@ void test('S2-FIX2 修复6c：已捕获并撤销的提交授权不被控制器�
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection)!;
 	void destination;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 
 	// 真实输入入口先捕获，随后撤权；控制器提交时不得替换成新的允许授权。

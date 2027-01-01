@@ -75,7 +75,7 @@ function openHost(t: TestContext, app: App, cwd: string, memory: MemoryV2Service
 		}),
 	} as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { sessions.dispose(); });
 	const observer: RunObserver = {
 		approve: async (approval) => { approvals.approve.push(approval); return true; },
@@ -224,7 +224,7 @@ void test('S4-DEEP-WIRING 2：深度审批取消不调用模型；关闭尾块�
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const models = { ...coordinator, modelConnection: (providerId: string, model: string) => ({ api: 'openai-completions', baseUrl: 'https://model.test/v1', providerId, model, source: 'configured' as const }) } as never;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
 	t.after(() => sessions.dispose());
 	const id = await sessions.createConversation();
 	const deniedResult = await sessions.submit({ conversationId: id, instruction: '核实外发周报规则', refs: [] }, { approve: async () => false }, undefined, { executionMode: 'full-access' }).result;

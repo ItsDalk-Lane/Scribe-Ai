@@ -67,7 +67,7 @@ export interface MemoryV2BackgroundOptions {
 	embedder?: import('./quickTypes').MemoryV2QuickEmbedder;
 	vectorCachePath?: string;
 	/** 技能建议必须经既有人工审核；未提供时不生成可执行技能。 */
-	resolveSkillPort?: () => import('../memory/skillPort').MemorySkillPort | undefined;
+	resolveSkillPort?: () => import('./skillPort').MemorySkillPort | undefined;
 	/** 空闲调度间隔；默认 2 秒，测试可缩短。 */
 	idleDelayMs?: number;
 	/** 执行者租约时长；恢复只领取租约已过期（执行者已死亡）的运行中任务。默认 120 秒，测试可缩短。 */

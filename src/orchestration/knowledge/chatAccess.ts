@@ -2,7 +2,7 @@ import { lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import type { NoteRef } from '../../types';
 import { SCRIBE_DATA_DIRECTORY } from '../storage/paths';
-import { shouldExcludeMemoryFromNoteIndex } from '../memory/paths';
+import { shouldExcludeMemoryFromNoteIndex } from '../settings/memoryPaths';
 import { withinWorkspace } from '../workspace';
 import { isPathWithinDirectory, normalizeVaultRelativePath, resolveDocumentKind } from './formats';
 import type { KnowledgeRetrievalAccess } from './retrieval';

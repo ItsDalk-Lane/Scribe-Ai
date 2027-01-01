@@ -9,7 +9,7 @@ import type { TimelineItem } from '../chatTimeline';
 
 void test('S4-FIX1-UI1：写入预览展示范围、铁律与开场上限，明确勾选共享和常驻，关闭弹窗即取消待办', async t => {
 	mockModalHost(t);
-	const { MemoryV2WritePreviewContent, openMemoryV2WritePreview } = await import('../memory/MemoryV2WritePreview');
+	const { MemoryV2WritePreviewContent, openMemoryV2WritePreview } = await import('../memoryV2/MemoryV2WritePreview');
 	const preview: MemoryV2WritePreview = {
 		id: 'pw_fix1_1', action: 'remember', quote: '记住并共享：发布前先跑测试。', scope: 'personal',
 		scopeDescription: '本库全部工作区共享', text: '发布前先跑测试。', pin: true, targetId: null, expectedVersion: null,

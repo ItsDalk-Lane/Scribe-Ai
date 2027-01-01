@@ -211,7 +211,7 @@ function bootHost(app: import('obsidian').App, transcriptDir: string, opts: Harn
 	};
 	const store = createConversationStore(transcriptDir, undefined, undefined, undefined, true);
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, opts.memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, opts.memory);
 	return { settings, models, store, sessions };
 }
 

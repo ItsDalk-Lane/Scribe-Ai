@@ -109,7 +109,7 @@ export function openS3Host(t: TestContext, app: App, cwd: string, memory: Memory
 	});
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { sessions.dispose(); });
 	return { settings, requests, sessions, coordinator, registry, get attempts() { return attempts; }, settingsObject: settings };
 }

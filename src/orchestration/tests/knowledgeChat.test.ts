@@ -184,7 +184,7 @@ async function fixture(t: TestContext, stream: ModelService['stream'], options: 
 	const localState = await initializeLocalState(join(root, 'state.json'), app, [], directory);
 	const sessions = createSessionController(app, settings, runtime, store, service.thinkingOptions,
 		{ ...service, send: () => assert.fail('测试不应发起辅助模型请求') }, tools.shellJobs, skills, undefined, localState,
-		undefined, undefined, undefined, undefined, host);
+		undefined, undefined, undefined, host);
 	t.after(() => { sessions.dispose(); mcp.dispose(); });
 	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
 	return { root, cwd, app, settings, host, gateway, vault, store, snapshots, sessions };

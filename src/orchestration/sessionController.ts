@@ -13,8 +13,6 @@ import { createRunPromptContext } from './context/promptContext';
 import { createRecall, workspaceKey } from './semantic/recall';
 import { createKnowledgeCommandCall, createKnowledgeRun } from './knowledge/chatRun';
 import type { KnowledgeHost } from './knowledgeHost';
-import type { LongTermMemoryService } from './memory/runtime';
-import { memoryGrantWasDenied } from './memory/grant';
 import { createDirectoryRules } from './context/writingRules';
 import type { LocalState } from './storage/localState';
 import { guardModelConnection, queuedModelDestination, sameQueuedDestination, withPreparedModels } from './settings/modelConnection';
@@ -81,7 +79,7 @@ import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
 import type { HookTurn } from './automation/hookRules';
 import type {
-	ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskMemoryGrant, TaskRequest,
+	ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
 } from '../types';
 
 type SideRuntime = ReturnType<typeof createSideRuntime> & {
@@ -470,7 +468,6 @@ async function runTask(
 				}
 				: undefined;
 			ctx.reasoningLevels = models?.thinkingOptions?.(selection).levels;
-			ctx.memoryGrantRequired = true;
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
 			if (!generic && annotations) {
 				const sharedNotes = new Map<string, [number, number] | undefined>();
@@ -1027,7 +1024,6 @@ export function createSessionController(
 	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
 	annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>,
 	getUiLanguage?: () => UiLanguage,
-	_retiredMemory?: LongTermMemoryService,
 	knowledge?: KnowledgeHost,
 	/** 主聊天打开旧会话时提前准备已授权 MCP 连接（不阻塞打开、不调用工具）。 */
 	mcp?: Pick<import('../tools/external/mcp').McpManager, 'prepareSaved'>,
@@ -1036,9 +1032,8 @@ export function createSessionController(
 ): SessionController {
 	let disposed = false;
 	const loadedMode = selectedMemoryPipeline(settings);
-	const runtimeActive = (mode: 'legacy' | 'v2') => !disposed && loadedMode === mode
-		&& selectedMemoryPipeline(settings) === mode && (memoryRuntime?.active(mode) ?? true);
-	const memoryV2Active = () => Boolean(memoryV2) && runtimeActive('v2');
+	const memoryV2Active = () => Boolean(memoryV2) && !disposed && loadedMode === 'v2'
+		&& selectedMemoryPipeline(settings) === 'v2' && (memoryRuntime?.active('v2') ?? true);
 	if (models && thinkingOptions && !models.thinkingOptions) models = { ...models, thinkingOptions };
 	// 主装配已提供动态授权。独立会话构造时同样只允许实时收窄。
 	if (!memoryRuntime && memoryV2Active()) memoryV2?.setAuthorizationProvider?.(() => ({
@@ -1054,7 +1049,7 @@ export function createSessionController(
 		delete request.memoryV2Grant;
 	}
 	function retainDenial(target:TaskRequest, original:TaskRequest) {
-		if (memoryGrantWasDenied(original) || original.memoryGrant?.allowed===false || original.memoryV2Disabled ||
+		if (original.memoryGrant?.allowed===false || original.memoryV2Disabled ||
 			!memoryV2Active()) target.memoryV2Disabled=true;
 	}
 	async function captureV2ForRequest(request: TaskRequest, capturedBy: 'submit' | 'queue' | 'steer', destination?: QueuedModelDestination, options: {
@@ -1143,7 +1138,7 @@ export function createSessionController(
 		const enqueue: ConversationStore['enqueue'] = async (id, message) => {
 			if (disposed) return originalEnqueue.call(conversations, id, message);
 			retainDenial(message.request,message.request);
-			const legacySnapshot = message.request.memoryGrant !== undefined || memoryGrantWasDenied(message.request);
+			const legacySnapshot = message.request.memoryGrant !== undefined;
 			const destination = message.destination
 				?? queuedModelDestination({ providerId: settings.providerId, model: settings.model }, models?.modelConnection);
 			delete message.request.memoryGrant;
@@ -1532,14 +1527,13 @@ export function createSessionController(
 			}
 		},
 	});
-	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], memoryGrant?: TaskMemoryGrant, requestOverride?: TaskRequest) {
+	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], requestOverride?: TaskRequest) {
 		return new Promise<void>((resolve, reject) => {
 			const sourceRequest = requestOverride ?? message.request;
-			const baseRequest = steering.workspace?.mode === 'directory'
+			const request = steering.workspace?.mode === 'directory'
 				? { ...sourceRequest, workspace: steering.workspace, imageSourcePath: undefined, skillNotePaths: [] }
 				: forwarded || sourceRequest.skillNotePaths || !skills ? sourceRequest
 					: { ...sourceRequest, skillNotePaths: skills.notePaths(sourceRequest.refs, '') };
-			const request = memoryGrant ? { ...baseRequest, memoryGrant } : baseRequest;
 			steering.pending.set(message.id, { message, request, resolve, reject, forwarded, evidence, targetDestination });
 			const changed = steering.changed;
 			steering.changed = new AbortController();
@@ -1978,7 +1972,7 @@ export function createSessionController(
 		},
 		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation, interactiveTitle } = {}) {
 			const selection = initialSelection(model);
-			const memoryDeniedAtCapture = memoryGrantWasDenied(request) || request.memoryGrant?.allowed===false || request.memoryV2Disabled;
+			const memoryDeniedAtCapture = request.memoryGrant?.allowed===false || request.memoryV2Disabled;
 			const hasLegacySnapshot = request.memoryGrant !== undefined;
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			retainDenial(task.request,request);
@@ -2144,7 +2138,7 @@ export function createSessionController(
 					// 实时收窄立即生效并作为后续插话的父约束。
 					running.steering.memoryV2Grant = steeringRequest.memoryV2Grant;
 				}
-				await acceptSteering(running.steering, message, undefined, undefined, undefined, undefined, steeringRequest);
+				await acceptSteering(running.steering, message, undefined, undefined, undefined, steeringRequest);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
 				try { await conversations.rejectQueued(conversationId, message.id, reason); }

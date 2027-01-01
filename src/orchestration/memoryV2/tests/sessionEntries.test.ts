@@ -54,7 +54,7 @@ async function harness(t: TestContext) {
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection);
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	return { f, store, service, settings, sessions, requests, destination };
 }
 

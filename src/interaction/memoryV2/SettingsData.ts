@@ -9,7 +9,7 @@ import type { MemoryV2Service } from '../../orchestration/memoryV2/service';
 import type {
 	MemoryV2Context, MemoryV2LibrarySettings, MemoryV2ManagementView, MemoryV2RecipientBinding, MemoryV2SettingsView,
 } from '../../orchestration/memoryV2/types';
-import type { MemoryHost } from '../memory/memoryCommon';
+import type { MemoryHost } from './memoryCommon';
 import { localizeUi, selectUiText, type Localized } from '../uiLanguage';
 
 export type SettingsHost = MemoryHost;

@@ -76,7 +76,7 @@ function openHost(t: TestContext, app: App, cwd: string, memory: MemoryV2Service
 		modelConnection: (providerId: string, model: string) => ({ api: 'openai-completions', baseUrl: 'https://model.test/v1', providerId, model, source: 'configured' as const }),
 	} as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { sessions.dispose(); });
 	const observer: RunObserver = {
 		approve: async (approval) => { return options.onApprove ? await options.onApprove(approval) : true; },
@@ -557,7 +557,7 @@ void test('S4-FIX2-W6：仅主动回执无自动块时真实保温重放不新�
 	const tools = createToolCoordinator(f.app, createToolExecutor(registry));
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	const flushAsync = async () => {
 		for (let index = 0; index < 4; index++) {
@@ -666,7 +666,7 @@ void test('S4-FIX2-W7：混合签名批次经真实协议转换后保持调用�
 	const tools = createToolCoordinator(f.app, createToolExecutor(registry));
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	const result = await sessions.submit({ conversationId: 'conv-mixed-proto', instruction: '继续', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result;
 	assert.equal(result.status, 'done', result.error);

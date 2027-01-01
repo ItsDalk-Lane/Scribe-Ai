@@ -10,7 +10,7 @@ import { memoryV2ReceiptHistory, type SavedMemoryV2Receipt } from '../../orchest
 import type { MemoryV2Context } from '../../orchestration/memoryV2/types';
 import { queuedModelDestination } from '../../orchestration/settings/modelConnection';
 import { isModelAvailable } from '../../orchestration/settings/modelAvailability';
-import type { MemoryHost } from '../memory/memoryCommon';
+import type { MemoryHost } from './memoryCommon';
 
 export interface MemoryDispatch {
 	key: string;

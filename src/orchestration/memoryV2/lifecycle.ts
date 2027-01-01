@@ -196,7 +196,7 @@ export function memoryLifecycle(wiring: Wiring): MemoryRuntimeLifecycle {
 			if (!target.background?.paused && (previous.background?.paused || affected.has('extract') || affected.has('consolidate'))) service.backgroundResume();
 		} finally {
 			// 选项写入失败沿用原选择，已撤销的授权不会恢复。已生效的外部地址变化则保持拦截，直到撤权成功。
-			lifetime.release([...blocked].filter(key => key === 'original' || key === 'legacy' || key === 'vector' || !pending.has(key)));
+			lifetime.release([...blocked].filter(key => key === 'original' || key === 'vector' || !pending.has(key)));
 		}
 	}
 

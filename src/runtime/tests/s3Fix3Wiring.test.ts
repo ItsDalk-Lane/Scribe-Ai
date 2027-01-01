@@ -196,7 +196,7 @@ function openFakeHost(t: TestContext, app: App, cwd: string, memory: MemoryV2Ser
 	});
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { settings, requests, sessions, coordinator, registry, get attempts() { return attempts; } };
 }
@@ -236,7 +236,7 @@ async function openProtocolVault(t: TestContext, options: {
 		createAgent: bindAgent(createAgentLoop(coordinator, tools)),
 	};
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { app: f.app, cwd: f.cwd, transcripts, store, memory, settings, sessions, models };
 }
@@ -777,7 +777,7 @@ void test('S3-FIX3-WIRING 3：派发与保温的来源回调中停用条目后�
 		createAgent: bindAgent(createAgentLoop(coordinator3, tools3)),
 	};
 	const sessions3 = createSessionController(f3.app, settings3, runtime3, store3, undefined, models3, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, warmService);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, warmService);
 	t.after(() => sessions3.dispose());
 	const warmConId = await sessions3.createConversation();
 	const warmFirst = await sessions3.submit({ conversationId: warmConId, instruction: '发布检查风险', refs: [] },

@@ -1,16 +1,35 @@
 import { Buffer } from 'node:buffer';
-import type { StoredMemoryAnchor } from '../memory/runtime';
 import type { ReadingSnapshot } from '../semantic/service';
 import type { PromptSection } from './promptXml';
 import type { TaskListState } from './taskListContext';
 import { isMemoryV2Attempt, isMemoryV2DeliveryPart, memoryV2LatestCommitParts, type SavedMemoryV2Attempt, type SavedMemoryV2Delivery } from '../memoryV2/quickDelivery';
 import { isSavedMemoryV2ReceiptsDelivery, latestMemoryV2ReceiptsGroup, type SavedMemoryV2ReceiptsDelivery } from '../memoryV2/toolReceipts';
 
+// 旧会话只保留引用和跟踪信息的格式，用于读取历史记录，不再解析对应的记忆正文。
+interface LegacyMemoryRef {
+	id: string;
+	version: number;
+	fileHash: string;
+	category: 'preference' | 'decision' | 'experience';
+	scope: { kind: 'global' } | { kind: 'workspace'; workspaceId: string };
+}
+
+export interface LegacyMemoryTrace extends LegacyMemoryRef {
+	origin: 'resident' | 'experience' | 'search';
+	selected: boolean;
+	distilled?: boolean;
+	score?: number;
+	reason?: 'duplicate' | 'already-in-context' | 'budget';
+}
+
 /**
  * 请求真正发出时随消息交付的上下文（记忆提醒、共享待办、附带材料、技能正文、MCP 参考块）。
  * 它只是可重建的缓存：丢失后对话照常重建，旧版本可以安全跳过整条记录。
  */
-export interface SavedMemoryAnchor extends StoredMemoryAnchor {
+export interface SavedMemoryAnchor {
+	refs: LegacyMemoryRef[];
+	scores: number[];
+	distilled: boolean;
 	anchorKey: string;
 }
 

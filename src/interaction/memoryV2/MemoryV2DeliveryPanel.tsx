@@ -6,7 +6,7 @@ import type { MemoryV2Context, MemoryV2EffectiveSettings } from '../../orchestra
 import { estimateTextTokens, renderBudgetCard, residentPayload } from '../../orchestration/memoryV2/budget';
 import type { MemoryV2QuickCard } from '../../orchestration/memoryV2/quickTypes';
 import type { DispatchAudit } from '../../orchestration/memoryV2/dispatchAudit';
-import type { MemoryHost } from '../memory/memoryCommon';
+import type { MemoryHost } from './memoryCommon';
 import { localizeUi } from '../uiLanguage';
 import { dispatches, resolveDispatch, sendsForRecord, type DeliveryReason, type DeliveryResult, type MemoryDispatch } from './dispatchView';
 

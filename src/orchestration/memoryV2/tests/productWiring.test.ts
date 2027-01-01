@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeSettings } from '../../settings/defaults';
-import { resolveMemoryRuntime, routeMemoryRuntime } from '../runtime';
+import { resolveMemoryRuntime, selectedMemoryPipeline } from '../runtime';
 import { DEFAULT_MEMORY_V2_SETTINGS, normalizeMemoryV2Settings } from '../settings';
 import { conversationStore, finishEntry, makeService, messagesEntry, ownerContext, startEntry, tempVault } from './fixtures';
 import type { TaskRequest } from '../../../types';
@@ -20,24 +20,12 @@ void test('运行时默认 V2，旧版和未知选择保持停用，构造不提
 	assert.equal(normalized.memoryV2?.runtime, 'v2');
 	assert.equal(resolveMemoryRuntime(normalized), 'v2');
 	assert.equal(normalizeMemoryV2Settings({ runtime: 'unknown' }).runtime, 'legacy');
-	let legacyCalls = 0;
-	let v2Calls = 0;
-	const legacy = routeMemoryRuntime({memoryV2: { runtime: 'legacy' }}, {
-		legacy: () => { legacyCalls += 1; return 'legacy-runtime'; },
-		v2: () => { v2Calls += 1; return 'v2-runtime'; },
-	});
-	assert.equal(legacyCalls, 0);
-	assert.equal(v2Calls, 0);
-	assert.deepEqual(legacy, { mode: 'disabled', value: undefined });
+	assert.equal(selectedMemoryPipeline(base), 'v2');
+	assert.equal(selectedMemoryPipeline(normalized), 'v2');
+	assert.equal(selectedMemoryPipeline({ memoryV2: { runtime: 'legacy' } }), 'disabled');
+	assert.equal(selectedMemoryPipeline({ memoryV2: normalizeMemoryV2Settings({ runtime: 'unknown' }) }), 'disabled');
 	const vault = await tempVault(t);
 	const service = makeService(t, vault);
-	const routed = routeMemoryRuntime(normalized, {
-		legacy: () => { legacyCalls += 1; return 'legacy-runtime'; },
-		v2: () => { v2Calls += 1; return service; },
-	});
-	assert.equal(v2Calls, 1);
-	assert.equal(legacyCalls, 0);
-	assert.equal(routed.mode, 'v2');
 	assert.equal((await service.status()).exists, false, '仅构造 V2 服务不得创建主库文件');
 });
 

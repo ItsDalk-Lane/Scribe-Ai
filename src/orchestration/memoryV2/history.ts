@@ -1,7 +1,7 @@
 import type { ConversationSnapshot, ConversationSummary } from '../../types';
 import { createIndex, type Candidate } from '../semantic/engine';
 import { chatParts, digest, type Part } from '../semantic/sources';
-import { normalizeWorkspacePath } from '../memory/paths';
+import { normalizeWorkspacePath } from '../settings/memoryPaths';
 import { entryForRequest } from './capture';
 import { grantBindingDenied, historyPolicy } from './grantsOps';
 import { getGrantRow } from './grantRows';

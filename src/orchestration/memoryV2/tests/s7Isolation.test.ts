@@ -105,7 +105,8 @@ void test('S7 A4 三种状态动态枚举，无重复注册，只保留当前会
 	const {createMemoryTools}=await import('../../../tools/memoryTools');
 	const {createToolRegistry}=await import('../../../tools/toolRegistry');
 	let mode:'legacy'|'v2'|'disabled'='legacy';
-	const registry=createToolRegistry([createMemoryTools(()=>mode)]);
+	const {selectedMemoryPipeline}=await import('../runtime');
+	const registry=createToolRegistry([createMemoryTools(()=>mode==='disabled' ? 'disabled' : selectedMemoryPipeline({memoryV2:{runtime:mode}}))]);
 	const history=['SearchChatHistory'];
 	assert.equal(registry.lookup!('SearchLocal'),undefined);
 	assert.equal(registry.lookup!('SearchMemory'), undefined);

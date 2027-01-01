@@ -97,7 +97,7 @@ export async function session(t: TestContext, options: { derived?:boolean; origi
 	const models = { ...coordinator, modelConnection: (providerId: string, model: string) =>
 		({ api: 'openai-completions', baseUrl: options.localProbe?'http://127.0.0.1:1234/v1':'https://main.fixture.invalid/v1', providerId, model, source: 'configured' as const }) } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	const conversationId = await sessions.createConversation();
 	const admin = { actor: '', workspace: { mode: 'vault' as const, path: root }, conversationId };

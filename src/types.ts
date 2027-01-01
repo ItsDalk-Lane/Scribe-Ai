@@ -216,6 +216,7 @@ export interface TaskTarget {
 
 export type Workspace = import('./orchestration/workspace').Workspace;
 
+/** 仅用于识别旧会话、队列和插话中的授权快照，不能授予当前记忆服务访问权。 */
 export interface TaskMemoryGrant {
 	allowed: boolean;
 	recipient: string;
@@ -227,7 +228,7 @@ export interface TaskRequest {
 	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
 	/** 用户通过 /knowledge 明确触发的只读知识库检索；仅由界面写入并与本轮问题一致。 */
 	knowledgeLookup?: { query: string; mode?: 'fast' | 'deep'; limit?: number };
-	/** 提交/入队/插话时冻结的记忆授权与聊天接收方；缺省按旧任务保守不注入。 */
+	/** 旧任务的授权记录。恢复时保留拒绝语义，不为历史任务补授新权限。 */
 	memoryGrant?: TaskMemoryGrant;
 	/** 记忆各自目的、接收方与目标版本的持久授权记录；缺省视为旧任务无授权。 */
 	memoryV2Grant?: import('./orchestration/memoryV2/types').MemoryV2TaskGrant;
@@ -527,7 +528,6 @@ export interface ToolCollaboration {
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	recall?: RunContext['recall'];
 	knowledge?: RunContext['knowledge'];
-	memory?: RunContext['memory'];
 	memoryAuthorized?: RunContext['memoryAuthorized'];
 	memoryV2?: RunContext['memoryV2'];
 	memoryV2Access?: RunContext['memoryV2Access'];
@@ -777,7 +777,7 @@ export interface ModelRequest {
 	toolExecutionAllowList?: readonly string[];
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
 	/** 记忆只记录引用与版本，不保存正文。 */
-	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
+	memoryTrace?: import('./orchestration/context/contextDelivery').LegacyMemoryTrace[];
 	memoryWrite?: true;
 	/** 提示中包含授权检索到的本地原文；没有会话记录接管时，独立调用轨迹只保留发送元数据。 */
 	containsLocalEvidence?: true;
@@ -860,7 +860,7 @@ export interface RequestInputSource {
  */
 export interface ModelRequestSnapshot {
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
-	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
+	memoryTrace?: import('./orchestration/context/contextDelivery').LegacyMemoryTrace[];
 	memoryWrite?: true;
 	taskId: string;
 	/** 与本轮助手消息标识一致，便于把请求和回复对上。 */
@@ -2183,12 +2183,8 @@ export interface RunContext {
 	writingRulesCurrent?: () => Promise<string | undefined>;
 	canDescribeTool?: PermissionPolicy['canCallTool'];
 	recall?: import('./orchestration/semantic/recall').Recall;
-	/** 记忆运行时；按入口授权提供：主 Agent、普通对话、计划、侧聊与启用记忆的子代理。审查与受限任务不注入。 */
-	memory?: import('./orchestration/memory/runtime').MemoryRun;
 	/** 记忆快速路径运行绑定：只给取得授权的入口提供；审查与受限任务不注入。 */
 	memoryV2?: import('./orchestration/memoryV2/quickTypes').MemoryV2RunContext;
-	/** 真实会话入口要求请求携带冻结授权；缺省用于直接组装测试。 */
-	memoryGrantRequired?: true;
 	/** 本轮实时开关与冻结授权取交集后的结果，供工具可见性和执行核对。 */
 	memoryAuthorized?: boolean;
 	/** 本轮已确认的模型接收方，用于发送前核验带记忆请求的实际地址。 */
@@ -2315,7 +2311,7 @@ export interface ScribeSettings {
 	/** 本地知识库在聊天侧的检索偏好；索引范围与模型保存在库内独立配置。 */
 	knowledge?: import('./orchestration/knowledgeSettings').KnowledgeRetrievalSettings;
 	/** 保留旧版记忆配置，供定位旧资料和排除索引路径使用。 */
-	memory?: import('./orchestration/memory/settings').MemorySettings;
+	memory?: import('./orchestration/settings/legacyMemory').MemorySettings;
 	/** 默认加载 V2，历史旧版选择保持停用。 */
 	memoryV2?: import('./orchestration/memoryV2/settings').MemoryV2PluginSettings;
 	mcp?: McpSettings;
@@ -2391,10 +2387,6 @@ export interface ScribeServices {
 	localSearch: import('./orchestration/semantic/sourceIndex').SourceIndex;
 	memory: import('./orchestration/semantic/sourceIndex').SourceIndex;
 	retrieval: import('./orchestration/semantic/service').Retrieval;
-	longTermMemory?: import('./orchestration/memory/runtime').LongTermMemoryService;
-	memoryRetrospective?: import('./orchestration/memory/retrospective').MemoryRetrospectiveService;
-	memoryConsolidation?: import('./orchestration/memory/consolidation').MemoryConsolidationService;
-	memoryConsolidationTrigger?: import('./orchestration/memory/consolidationTrigger').MemoryConsolidationTrigger;
 	memoryV2?: import('./orchestration/memoryV2/service').MemoryV2Service;
 	mediaVideos?: import('./orchestration/mediaVideoJobs').MediaVideoJobs;
 	app: App;

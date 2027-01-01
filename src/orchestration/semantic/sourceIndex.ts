@@ -11,9 +11,8 @@ import { MessageLedger, matchesMemory, type MemoryFilter, type MemoryRow, type P
 import { compatibleLegacySpace, sourceConsent, stringList, type SourcePreferences } from './preferences';
 import { chatParts, currentDecision, digest, embeddingText, noteParts, redact, selectEvidence, sourceMessageIds, type Evidence, type Part } from './sources';
 import { ensurePrivateStoredDirectory } from '../storage/jsonFile';
-import { normalizeWorkspacePath, shouldExcludeMemoryFromNoteIndex } from '../memory/paths';
-import type { MemorySourceDecision, MemorySourceSnapshot } from '../memory/sourceAccess';
-import type { MemorySourceRef } from '../memory/types';
+import { normalizeWorkspacePath, shouldExcludeMemoryFromNoteIndex } from '../settings/memoryPaths';
+import type { MemorySourceDecision, MemorySourceSnapshot, MemorySourceRef } from './sourceAccess';
 import { scribeDataPaths } from '../storage/paths';
 import { clearCorpus, openCache, prepareCache, removeCachedSource } from './storage';
 

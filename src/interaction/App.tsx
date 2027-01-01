@@ -39,7 +39,7 @@ import type { InspectSubagent } from './components/SubagentsPanel';
 import { QuestionCard } from './components/QuestionCard';
 import { useQuestionRequest } from './useQuestionRequest';
 import { captureMemoryGrant, captureReading } from './retrievalUi';
-import { openMemoryV2WritePreview } from './memory/MemoryV2WritePreview';
+import { openMemoryV2WritePreview } from './memoryV2/MemoryV2WritePreview';
 import TaskInput from './components/TaskInput';
 import { prepareSkillMentions, sliceSkillMentions } from './components/skillMentionText';
 import type { SkillDraft } from './components/skillMentionText';

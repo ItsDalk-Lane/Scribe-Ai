@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { MissingConversationError, type ConversationSnapshot, type Message } from '../../types';
-import type { MemorySourceRef } from '../memory/types';
+import type { MemorySourceRef, MemorySourceDecision } from '../semantic/sourceAccess';
 import { sha256, targetVersionOf } from './scope';
 import { userTurnDenied } from './grants';
 import { entryForRequest } from './capture';
@@ -53,11 +53,7 @@ export interface SourceSnapshot {
 	runs: readonly SourceRun[];
 }
 
-export interface AuthorizerDecision {
-	allowed: boolean;
-	permanent?: boolean;
-	reason?: string;
-}
+export type AuthorizerDecision = MemorySourceDecision;
 
 /** 面向具体接收方与用途的来源原文转交判定；缺省时只做排除与删除核验。 */
 export interface SourceAuthorizeContext {

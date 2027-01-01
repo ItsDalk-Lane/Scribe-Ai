@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import type { App, FileSystemAdapter } from 'obsidian';
 import { join } from 'node:path';
-import type { LongTermMemoryService } from '../../orchestration/memory/runtime';
 import { createContextBuilder } from '../../orchestration/context/contextBuilder';
 import { createSkillRegistry } from '../../orchestration/context/skills';
 import { normalizeSettings } from '../../orchestration/settings/defaults';
@@ -68,7 +67,6 @@ export function scripted(steps: Step[], options: { dispatched?: () => void; befo
 export interface RestartOptions {
 	service: Scripted['service'];
 	modules?: ToolModule[] | ((all: () => ToolDefinition[]) => ToolModule[]);
-	memory?: LongTermMemoryService;
 	models?: Pick<ModelService, 'modelCapabilities' | 'send'>;
 	/** 改写默认设置，例如换一个模型。 */
 	settings?: (settings: import('../../types').ScribeSettings) => void;
@@ -100,7 +98,7 @@ export function restart(app: App, options: RestartOptions) {
 	// 与真实插件一致：普通聊天带技能注册表，技能工具才可见。
 	const skills = createSkillRegistry(app, settings, async () => {}, { draft: async () => false, install: async () => false });
 	const sessions = createSessionController(app, settings, runtime, store, undefined, options.models, undefined, skills,
-		undefined, undefined, undefined, undefined, undefined, options.memory, undefined, options.mcp);
+		undefined, undefined, undefined, undefined, undefined, undefined, options.mcp);
 	return { store, sessions };
 }
 

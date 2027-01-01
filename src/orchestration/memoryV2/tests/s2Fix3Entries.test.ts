@@ -61,7 +61,7 @@ async function createHarness(t: TestContext, suffix: string, options: { delay?: 
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection)!;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	const waitFor = async (check: () => boolean | Promise<boolean>, timeout = 4000) => {
 		const deadline = Date.now() + timeout;

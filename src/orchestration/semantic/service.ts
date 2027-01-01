@@ -1,8 +1,8 @@
 import type { App, Plugin } from 'obsidian';
 import type { ConversationStore, QueuedModelDestination, ScribeSettings } from '../../types';
 import type { LocalState } from '../storage/localState';
-import { normalizeWorkspacePath, shouldExcludeMemoryFromNoteIndex } from '../memory/paths';
-import { memoryRoots as configuredMemoryRoots } from '../memory/settings';
+import { normalizeWorkspacePath, shouldExcludeMemoryFromNoteIndex } from '../settings/memoryPaths';
+import { memoryRoots as configuredMemoryRoots } from '../settings/legacyMemory';
 import { builtinRef, sameRef, type EmbeddingRef, type EmbeddingService } from './backend';
 import type { Corpus } from './engine';
 import type { MemoryRow } from './messageLedger';
@@ -11,8 +11,7 @@ import { retireChatCache } from './storage';
 import { SourceIndex } from './sourceIndex';
 import { digest } from './sources';
 import { searchChatHistoryExplicit, type ExplicitChatHistoryRequest } from './explicit';
-import type { MemorySourceDecision, MemorySourceSnapshot } from '../memory/sourceAccess';
-import type { MemorySourceRef } from '../memory/types';
+import type { MemorySourceDecision, MemorySourceSnapshot, MemorySourceRef } from './sourceAccess';
 
 export function recipientKey(route?: QueuedModelDestination, workspace = '') {
 	return route ? digest(JSON.stringify([route.providerId, route.model, route.fingerprint, route.baseUrl, route.api, workspace])) : '';
