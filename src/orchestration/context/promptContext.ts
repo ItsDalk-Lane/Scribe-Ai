@@ -136,6 +136,17 @@ export function createRunPromptContext(
 	const deliveredNotes = (restored?.promptCheckpoints ?? []).filter(isSelectedNoteReceipt);
 	const versionOf = (section: PromptSection) => JSON.stringify(section);
 	const latest = new Map([...past, ...committed].map((checkpoint) => [checkpoint.key, versionOf(checkpoint.section)]));
+	// 按实际派发顺序推进检查点。写盘失败时保留余下的整条队列，后续只重试保存。
+	const pending: PromptCheckpoint[] = [];
+	let writing = Promise.resolve();
+	const drain = async () => {
+		while (pending.length) {
+			try { await save(pending[0]!); }
+			catch { break; }
+			pending.shift();
+		}
+	};
+	const persist = () => writing = writing.then(drain);
 	const directories = new Set<string>();
 	const deliveredRules = new Map<string, string>();
 	const directoryKey = 'directory:';
@@ -148,6 +159,10 @@ export function createRunPromptContext(
 		deliveredRules,
 		known,
 		previousNotes, deliveredNotes,
+		async flush() {
+			await persist();
+			return !pending.length;
+		},
 		offerNotes(message: Message, sections: PromptSection[]) {
 			if (sections.length) noteOffers.set(message, sections);
 		},
@@ -159,10 +174,11 @@ export function createRunPromptContext(
 				if (sentNotes.has(entry)) continue;
 				const checkpoint: PromptCheckpoint = { after: 0, key: selectedNoteKey, section: { tag: 'system-reminder', text: '', source },
 					selectedNoteText: section.text.slice(section.text.indexOf('\n') + 1) };
-				await save(checkpoint);
+				pending.push(checkpoint);
 				deliveredNotes.push(checkpoint);
 				sentNotes.add(entry);
 			}
+			if (pending.length) await persist();
 		},
 		ownerOf: (item: PromptCheckpoint) => owners.get(item),
 		updates(values: PromptCheckpoint[]) {
@@ -171,16 +187,18 @@ export function createRunPromptContext(
 		async record(items: PromptCheckpoint[]) {
 			for (const item of items) {
 				if (latest.get(item.key) === versionOf(item.section)) continue;
-				await save(item);
+				pending.push(item);
 				committed.push(item);
 				latest.set(item.key, versionOf(item.section));
 			}
+			if (pending.length) await persist();
 		},
 		/** 同样内容在新位置再交付一次（例如 MCP 参考块的增量与此前某一块一字不差）：检查点照常落盘，不受“与最近一次相同就不记”的去重影响。 */
 		async repeat(item: PromptCheckpoint) {
 			if (committed.some((saved) => saved.key === item.key && saved.after === item.after && saved.section.text === item.section.text)) return;
-			await save(item);
+			pending.push(item);
 			committed.push(item);
+			await persist();
 		},
 	};
 }

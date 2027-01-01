@@ -49,6 +49,7 @@ async function harness(vault: string, app: App, settings: ReturnType<typeof norm
 		const user = taskMessage(request);
 		const built = await builder.build(ctx, [user], options.maxBytes ?? 200_000);
 		await built.beforeSend?.('https://model.test/chat');
+		await built.onDispatch?.('https://model.test/chat', 0);
 		runs.push({ request, model: ctx.model, promptCheckpoints: checkpoints,
 			state: { taskId: `task-${n}`, turn: 1, status: 'done', pendingCalls: [], messages: [user, { role: 'assistant', content: '完成。' }] } });
 		return built;
@@ -300,6 +301,7 @@ void test('技能目录按 512 条元数据和 64 KiB 字节稳定分批，超�
 		const user = taskMessage(request);
 		const built = await builder.build(ctx, [user], maxBytes);
 		await built.beforeSend?.('https://model.test/chat');
+		await built.onDispatch?.('https://model.test/chat', 0);
 		runs.push({ request, model: ctx.model, promptCheckpoints: checkpoints,
 			state: { taskId, turn: 1, status: 'done', pendingCalls: [], messages: [user, { role: 'assistant', content: '完成。' }] } });
 		return { built, checkpoints };
@@ -373,6 +375,7 @@ void test('旧开场混有已知局部技能（元数据无 projectScoped）时�
 		const user = taskMessage(request);
 		const built = await builder.build(ctx, [user], 200_000);
 		await built.beforeSend?.('https://model.test/chat');
+		await built.onDispatch?.('https://model.test/chat', 0);
 		return { built, run: { request, model: ctx.model, promptCheckpoints: checkpoints,
 			state: { taskId: 'legacy-next', turn: 1, status: 'done' as const, pendingCalls: [], messages: [user, { role: 'assistant' as const, content: '完成。' }] } } };
 	};

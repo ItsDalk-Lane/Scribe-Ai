@@ -7,16 +7,16 @@ import { realpath } from 'node:fs/promises';
 import { clearProgramEvidence } from '../tools/programmaticRead';
 import { clearNoteEvidence } from '../tools/noteEvidence';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
-import { deferredInvokeName, isDeferredTool } from '../tools/deferredTools';
+import { unwrapToolCall } from '../tools/deferredTools';
+import { isToolNotApproved } from '../tools/support/approvalDecision';
 import { relative, resolve } from 'node:path';
 import { taskMessage } from '../orchestration/context/contextBuilder';
 import { directoryWriteGuard } from '../orchestration/context/promptContext';
 import { pauseRun } from '../orchestration/runResume';
-import { knowledgeLookupToolName } from '../orchestration/knowledge/chatRun';
+import { runSessionEntry } from '../orchestration/sessionEntry';
 import { SkillSteeringError } from '../skills/mentions';
 import type { McpManager } from '../tools/external/mcp';
 import { createMcpRun, type McpPromptWindow } from '../tools/external/mcpTools';
-import { checkCitedAmounts } from './citedAmounts';
 import { webFetchToolName, webSearchToolName } from '../tools/external/webTools';
 import { readOnlySkillTools } from '../tools/skillTools';
 import { backupToolName, deleteToolName } from '../tools/backupTools';
@@ -24,17 +24,18 @@ import { chatTaskToolNames } from '../tools/chatTaskTools';
 import { planDraftToolNames, submitPlanToolName } from '../tools/planTools';
 import { contactSubagentTool, manageSubagentsTool, reportToParentTool, subagentOperation, subagentSubmissionInstruction } from '../tools/subagentTools';
 import { isWithinPath, resolveToolPath, toolAbsolutePath } from '../tools/support/pathUtils';
+import { withRequestToolScope } from '../tools/toolScope';
 import { toolSignature } from '../tools/support/toolSignature';
 import type { AgentLoop, Message, ModelCoordinator, RunContext, RunEvent, RunState, SubagentNote, ToolCall, ToolContext, ToolCoordinator, ToolResult } from '../types';
-import { calculationReply } from './calculationReply';
+import { directToolReply, finalizeTurnReply, planTurnReply } from './replyDelivery';
 import { batchAdmission, hasNewInboxMessage, readSteering, waitForTurnInput } from './toolAdmission';
 import { isSteeringMessage, latestIncompleteReply, mayHaveStoppedEarly, newContinuationText } from './continuationText';
-import { chatAcknowledgement, tableOnlyReply, wantsOnlyTable } from './explicitReply';
 import { InitialContextBudgetError } from './modelCoordinator';
 import { explicitNoteTargets } from './noteTargets';
 import { assistantMessageId } from './runState';
 import { heldReply, nextTurnAction } from './turnDecision';
 import { declinedQuestion, deliveryGap, deliveryReminder, type DeliveryGap } from './deliveryCheck';
+import { completedBatchItems, isPendingResumeResult, pairedMessages, pendingResume } from './toolResultPairing';
 
 const MAX_UNCHANGED_RESULTS = 3;
 /** 连续超过两分钟未输出正文时，在下一次模型调用附加临时阶段性说明提醒。 */
@@ -43,9 +44,6 @@ const fileChangeTools = new Set(['Write', 'Edit', 'NotebookEdit', deleteToolName
 const resumeTools = new Set([askUserQuestionName, 'Read', 'Glob', 'Grep', obsidianSearchToolName, webSearchToolName, webFetchToolName, ...readOnlySkillTools, ...fileChangeTools,
 	contactSubagentTool, manageSubagentsTool, reportToParentTool, 'wait_agent', 'review_subagent_result', 'read_subagent_result', backupToolName, ...chatTaskToolNames, ...planDraftToolNames]);
 const repeatedToolsError = 'Tools repeatedly returned the same result; stopped repeating operations.';
-const pendingResume = 'Not executed before exit. Complete this step when resuming; file modifications still require fresh confirmation.';
-const legacyPendingResume = '退出前未执行。继续任务时需要重新请求确认。';
-const legacyPendingResumeV2 = '退出前未执行。继续任务时请补做此步骤，修改文件仍需重新请求确认。';
 const outputContinuation: Message = {
 	role: 'user',
 	content: 'The previous reply was truncated. Continue the original task from where it stopped, preserve the formatting, and avoid repeating written text or completed actions. If a tool is needed, emit a complete tool call.',
@@ -55,8 +53,8 @@ const earlyEndReminder: Message = {
 	content: 'The previous turn ended with neither reply text nor tool calls. If the previous reply was unfinished, continue from where it stopped. If executable steps remain, continue the original task without repeating already output text or succeeded operations. If everything is complete or user input is needed, conclude directly.',
 };
 
-function skippedResults(calls: ToolCall[], content: string): Message[] {
-	return calls.map((call) => ({ role: 'tool', toolCallId: call.id, toolName: call.name, isError: true, skipped: true, content }));
+function skippedResults(calls: ToolCall[], content: string, skipReason?: Message['skipReason']): Message[] {
+	return calls.map(call => ({ role: 'tool', toolCallId: call.id, toolName: call.name, isError: true, skipped: true, content, skipReason }));
 }
 
 // 暂停时只让尚未提交的失败调用保留在待办中，防止恢复后再次执行。
@@ -145,20 +143,6 @@ function assistantReply(state: RunState, response: Awaited<ReturnType<ModelCoord
 	return { ...message, thinkingBlocks: thinkingBlocks.length ? thinkingBlocks : undefined, textIndex: textIndex > 0 ? textIndex : undefined };
 }
 
-function* savedResults(messages: Message[]) {
-	let calls = new Map<string, ToolCall>();
-	for (const message of messages) {
-		if (message.role === 'user' && message.id?.startsWith('steer:')) yield { steering: true as const };
-		if (message.role === 'assistant' && !message.incomplete) calls = new Map(message.toolCalls?.map((call) => [call.id, call]));
-		if (message.role !== 'tool' || !message.toolCallId) continue;
-		const call = calls.get(message.toolCallId);
-		const pending = message.skipped && (message.content === pendingResume || message.content === legacyPendingResume || message.content === legacyPendingResumeV2);
-		if (call && (!message.skipped || pending)) {
-			yield { call, pending, result: { callId: call.id, content: message.content, isError: message.isError ?? false } };
-		}
-	}
-}
-
 function fileChangePathKey(call: ToolCall): string {
 	return call.name === 'NotebookEdit' ? 'notebook_path' : 'file_path';
 }
@@ -200,6 +184,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 			const toolOutcomes = new Map<string, { content: string; isError: boolean; unchanged: number; progressVersion: number }>();
 			const priorWrittenPaths = new Set<string>();
 			const completedChanges = new Set<string>();
+			const blockedRetries = new Set<string>();
 			const pendingOverwrites = new Set<string>();
 			const pendingNotePaths = new Set<string>();
 			let failedResumeCreation: string | undefined;
@@ -302,7 +287,9 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							ctx.permissions.canCallTool(tool) && (resumeTools.has(tool.name) || Boolean(tool.mcp)),
 					},
 				} : ctx;
-				const skipContinuation = async (call: ToolCall) => {
+				const skipContinuation = async (original: ToolCall) => {
+					const call = unwrapToolCall(original);
+					if (blockedRetries.has(toolSignature(call))) return 'This operation was declined or its result is unknown. Do not repeat it on resume.';
 					if (call.name === 'Read') {
 						const file = fileTarget(call);
 						if (file && ctx.resumeEvidence && !pendingNotePaths.has(await canonicalNote(file))) return ctx.resumeEvidence.skipRead(call);
@@ -331,7 +318,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					toolOutcomes.set(signature, { content, isError, unchanged, progressVersion });
 				};
 				const rememberResumeChange = async (call: ToolCall, kind: 'restored' | 'pending' | 'current') => {
-						if (!fileChangeTools.has(call.name) && !(kind === 'pending' && call.name === 'Read')) return;
+					if (!fileChangeTools.has(call.name) && !(kind === 'pending' && call.name === 'Read')) return;
 					const target = fileTarget(call);
 					if (!target) return;
 					const path = await canonicalNote(target);
@@ -344,21 +331,32 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					completedChanges.add(key);
 					if (kind === 'restored') priorWrittenPaths.add(path);
 				};
+				const rememberReceipt = async (original: ToolCall, message: Message, kind: 'restored' | 'current') => {
+					const call = unwrapToolCall(original);
+					const { progress, externalRequest, fileCommitted } = message.execution ?? {};
+					if (externalRequest?.state === 'uncertain' || externalRequest?.deliveryFailed || message.approvalReview === 'denied'
+						|| (message.isError && isToolNotApproved(message.content))) blockedRetries.add(toolSignature(call));
+					if (progress?.kind === 'batch') {
+						for (const item of completedBatchItems(call, progress)) await rememberResumeChange(item, kind);
+					} else if (fileCommitted || (!message.skipped && !message.isError)) await rememberResumeChange(call, kind);
+				};
 				if (resuming) {
-					for (const saved of savedResults(state.messages)) {
-						if (saved.steering) {
-							progressVersion++;
+					for (const { call, message, conflict } of pairedMessages(state.messages)) {
+						if (message.role === 'user' && message.id?.startsWith('steer:')) progressVersion++;
+						if (conflict) blockedRetries.add(toolSignature(unwrapToolCall(conflict)));
+						if (!call) continue;
+						if (isPendingResumeResult(message)) {
+							await rememberResumeChange(unwrapToolCall(call), 'pending');
 							continue;
 						}
-						const { call, pending, result } = saved;
-						if (pending) await rememberResumeChange(call, 'pending');
-						else {
-							// 退出后认领会释放，协作者也能变更清单。续做时重新观察当前结果。
-							if (!chatTaskToolNames.has(call.name)) remember(call, result);
-							if (!result.isError) await rememberResumeChange(call, 'restored');
-						}
+						if (message.skipReason !== undefined) blockedRetries.add(toolSignature(unwrapToolCall(call)));
+						await rememberReceipt(call, message, 'restored');
+						if (message.skipped) continue;
+						const result = { callId: call.id, content: message.content, isError: message.isError ?? false };
+						// 退出后认领会释放，协作者也能变更清单。续做时重新观察当前结果。
+						if (!chatTaskToolNames.has(call.name)) remember(call, result);
 					}
-					for (const call of state.pendingCalls) await rememberResumeChange(call, 'pending');
+					for (const call of state.pendingCalls) await rememberResumeChange(unwrapToolCall(call), 'pending');
 					resumePrompt = { role: 'user', content: 'Continue from the saved, verified progress. Reuse valid reads, evidence, and write receipts. Complete only remaining steps; unexecuted writes still need fresh approval.' };
 					outputSoFar = latestIncompleteReply(state.messages);
 					if (outputSoFar) resumePrompt.content += ' The previous reply was unfinished; continue from the end of the saved text without repeating it.';
@@ -368,22 +366,14 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					? ctx.resumeCreate.call : undefined;
 				if (savedCreation) await ctx.resumeCreate!.commit();
 				await update({ status: 'running', resumed: resuming || undefined, pendingCalls: savedCreation ? [savedCreation] : [], messages: [...previous,
-					...skippedResults(state.pendingCalls.filter(({ id }) => id !== savedCreation?.id), pendingResume),
+					...skippedResults(state.pendingCalls.filter(({ id }) => id !== savedCreation?.id), pendingResume, 'not-executed-before-exit'),
 				] });
-				const runLocalCall = async (call: ToolCall, saved = false) => {
+				const runLocalCall = async (call: ToolCall, callOrigin: 'internal' | 'history', permissions = requestContext.permissions) => {
+					const saved = callOrigin === 'history';
 					if (!saved) await update({ pendingCalls: [call], messages: [...state.messages,
 						{ role: 'assistant', id: assistantMessageId(state), content: '', toolCalls: [call] }] });
-					// 显式 /knowledge 由应用执行，不受模型工具能力开关或自动检索偏好影响，但仍由工具自身核对授权与权限。
-					const command = !saved && ctx.knowledgeCommand?.id === call.id && ctx.knowledge !== undefined;
-					const basePermissions = requestContext.permissions;
-					const permissions = command ? {
-						...basePermissions,
-						get executionMode() { return basePermissions.executionMode; },
-						canCallTool: (tool: Parameters<typeof basePermissions.canCallTool>[0]) =>
-							tool.name === knowledgeLookupToolName || basePermissions.canCallTool(tool),
-					} : basePermissions;
 					for await (const { result, skipped } of tools.runCalls(state, { ...requestContext, permissions,
-						callOrigin: saved ? 'history' : 'internal', resumeCreate: saved ? ctx.resumeCreate : undefined }, approve,
+						callOrigin, resumeCreate: saved ? ctx.resumeCreate : undefined }, approve,
 						saved ? skipContinuation : undefined)) {
 						if (signal.reason === pauseRun && canPauseBeforeReceipt(result)) signal.throwIfAborted();
 						await update({ pendingCalls: [], messages: [...state.messages, toolResultMessage(call, result, skipped)] });
@@ -394,8 +384,8 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					return undefined;
 				};
 				if (savedCreation) {
-					const result = await runLocalCall(savedCreation, true);
-					if (result && !result.isError) await rememberResumeChange(savedCreation, 'current');
+					const result = await runLocalCall(savedCreation, 'history');
+					if (result && (!result.isError || result.execution?.fileCommitted)) await rememberResumeChange(savedCreation, 'current');
 					else {
 						const target = fileTarget(savedCreation);
 						if (target) failedResumeCreation = fileChangeSignature(savedCreation, await canonicalNote(target));
@@ -407,45 +397,13 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					await update({ turn: next.turn, status: 'done', messages: [...state.messages,
 						{ role: 'assistant', id: assistantMessageId(next), content }] });
 				};
-				const knowledgeCall = ctx.knowledgeCommand;
-				const knowledgeDone = knowledgeCall && state.messages.some((message) =>
-					message.toolCallId === knowledgeCall.id || message.toolCalls?.some((item) => item.id === knowledgeCall.id));
-				if (knowledgeCall && !knowledgeDone) {
-					await runLocalCall(knowledgeCall);
-					signal.throwIfAborted();
-				}
-				const acknowledgement = !resuming && !ctx.subagentId && !ctx.submission && !ctx.delegatedRun
-					&& !ctx.goalCommand && !ctx.knowledgeCommand && !ctx.testCleanup && chatAcknowledgement(task.request);
-				if (acknowledgement && !ctx.inbox?.().length && !collaboration?.pending().blocking && !(await readSteering(ctx)).length) {
-					await finishLocal(acknowledgement);
-					return state;
-				}
-				if (ctx.goalCommand && !resuming) {
-					const result = await runLocalCall(ctx.goalCommand);
-					const exitCode = result?.execution?.exitCode;
-					await finishLocal(typeof exitCode === 'number'
-						? `前台命令已结束，退出码为 ${exitCode}。`
-						: '没有取得前台命令的退出码。实际结果见工具回执。');
-					return state;
-				}
-				if (ctx.testCleanup && !resuming) {
-					const { targets, unmarked } = await ctx.testCleanup();
-					let deleted = 0;
-					if (targets.length) {
-						await update({ turn: state.turn + 1 });
-						const result = await runLocalCall({ id: `test-cleanup:${task.id}`, name: 'DeleteConversation',
-							input: { conversation_ids: targets.map(({ id }) => id) } });
-						if (result && !result.isError) deleted = targets.length;
-						else if (result?.content.startsWith('{')) {
-							try { deleted = (JSON.parse(result.content) as { deletedIds?: string[] }).deletedIds?.length ?? 0; }
-							catch { /* 未收到完整的删除回执。 */ }
-						}
-					}
-					await finishLocal(`找到 ${targets.length} 个明确标记的测试对话，已删除 ${deleted} 个。`
-						+ (deleted < targets.length ? ' 遇到拒绝或执行失败，已停止，剩余候选未处理。具体结果见操作记录。' : '')
-						+ (unmarked ? ` 另有 ${unmarked} 个未标记对话。若其中有测试对话，可以先在标题加「[测试]」再清理。` : ''));
-					return state;
-				}
+				const entry = await runSessionEntry(ctx, {
+					resuming, messages: state.messages, finishLocal,
+					runLocalCall: (call, override) => runLocalCall(call, 'internal', override?.(requestContext.permissions)),
+					advanceTurn: () => update({ turn: state.turn + 1 }),
+					hasNewMessage: async () => (await readSteering(ctx)).length > 0,
+				});
+				if (entry === 'done') return state;
 					if (resuming && !ctx.resumeReview && ctx.submission?.staged() && !collaboration?.pending().blocking && !(await readSteering(ctx)).length) {
 						await update({ status: 'done', waitingForMailbox: false });
 						return state;
@@ -455,7 +413,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					let pendingCheck: DeliveryGap | undefined;
 					const ordinaryTask = !task.request.intent && !task.request.goalRound && !task.request.target
 						&& !task.request.conversationKind && !task.request.subagentNotice && !task.request.conversationSource
-						&& !ctx.submission && !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && !ctx.goalCommand
+						&& !ctx.submission && !ctx.subagentId && !ctx.sideChat && !ctx.delegatedRun && entry !== 'reply-only'
 						&& ctx.hookToolBudget === undefined;
 					let awaitingCollaboration = false;
 					let hookToolBatches = 0;
@@ -496,15 +454,10 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					} : requestContext;
 				const deliveredResults = new Set((inbox ?? []).filter(({ kind, review }) =>
 					kind === 'result' && review?.status === 'passed').map(({ id }) => id));
-				const tableOnly = !ctx.submission && !ctx.subagentId && !ctx.delegatedRun && !task.request.intent
-					&& !task.request.goalRound && !task.request.approvedPlanTaskId && !task.request.target
-					&& !ctx.goalCommand && !task.request.subagentNotice
-					&& !inbox?.some(({ from, kind }) => from === 'user' || kind === 'question')
-					&& !steering.length && !state.messages.some(isSteeringMessage)
-					&& wantsOnlyTable(task.request.instruction);
-				const modelContext = tableOnly || heldReply(collaboration?.pending()) ? {
+				const { deferTextStream } = planTurnReply(ctx, state.messages, inbox, steering);
+				const modelContext = deferTextStream || heldReply(collaboration?.pending()) ? {
 						...turnContext,
-						// 有待处理的分工时，先核对本次模型响应的用途，再显示正文。
+						// 有输出格式限制或待处理的分工时，收齐后再显示正文。
 						observer: { ...observer, onEvent: (event: RunEvent) => {
 							if (event.type !== 'text-delta') observer.onEvent?.(event);
 						} },
@@ -512,7 +465,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						// 插话在模型请求成功后才写入记录；先让界面把它排在本次新输出之前。
 						for (const message of steering) observer.onEvent?.({ type: 'steer', message });
 						const canPromptProgress = activeMsSinceText >= PROGRESS_UPDATE_INTERVAL_MS
-							&& !tableOnly
+							&& !deferTextStream
 							&& state.turn > 1
 							&& !heldReply(collaboration?.pending())
 							&& outputSoFar === undefined
@@ -530,16 +483,6 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 									promptResuming: restoring, ...(check && !inbox?.length && { promptDeliveryCheck: deliveryReminder(check) }),
 									...(canPromptProgress && { promptProgressUpdate: true }) };
 								response = await models.nextTurn(requestState, turnRequestContext);
-								// 上下文组装按实时授权计算结果；工具执行沿用同一份结果，避免复制请求上下文后丢失。
-								requestContext.memoryAuthorized = turnRequestContext.memoryAuthorized;
-								ctx.memoryAuthorized = turnRequestContext.memoryAuthorized;
-								requestContext.memoryV2Access = turnRequestContext.memoryV2Access;
-								ctx.memoryV2Access = turnRequestContext.memoryV2Access;
-								// 工具执行与本次最终声明/合法发现共用同一允许集合，禁止在复制后的上下文里丢失。
-								requestContext.toolAllowList = turnRequestContext.toolAllowList;
-								ctx.toolAllowList = turnRequestContext.toolAllowList;
-								requestContext.channelTargetAllowList = turnRequestContext.channelTargetAllowList;
-								ctx.channelTargetAllowList = turnRequestContext.channelTargetAllowList;
 								break;
 							} catch (error) {
 							// 只在模型请求尚未发出时移除插话并继续原任务。
@@ -576,7 +519,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						const label = ctx.mcpRun?.label(call.name, call.input);
 						return label ? { ...call, label } : call;
 					});
-					if (ctx.goalCommand && calls.length) throw new Error('本轮命令由应用执行，答复阶段不能调用工具。');
+					if (entry === 'reply-only' && calls.length) throw new Error('本轮命令由应用执行，答复阶段不能调用工具。');
 					const finished = response.stopReason === 'end' && calls.length === 0;
 					if (finished && ctx.takeSteering) {
 						const pending = await readSteering(ctx);
@@ -586,11 +529,9 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 					const held = heldReply(progress);
 					awaitingCollaboration = held;
 					const segment = outputSoFar === undefined ? response.content : newContinuationText(outputSoFar, response.content);
-					const formatted = tableOnly && finished && outputSoFar === undefined ? tableOnlyReply(segment, state.messages) : segment;
-					const content = held ? '' : finished && outputSoFar === undefined
-						? checkCitedAmounts(task.request.instruction, formatted, state.messages) : formatted;
-					// 工具请求保留原始签名，修正后的纯文字用已拼接的正文回放。
-					const keepRaw = !held && !truncated && (content === response.content || calls.length > 0);
+					const { content, keepRaw } = finalizeTurnReply(task.request.instruction, response, state.messages, {
+						deferTextStream, segment, held, continuing: outputSoFar !== undefined,
+					});
 					if (calls.some((call) => !call.id) || new Set(calls.map((call) => call.id)).size !== calls.length) {
 						throw new Error('模型返回了无法配对的工具请求。');
 					}
@@ -603,11 +544,12 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						});
 						// 进度与交付共用一次补查。只在模型自行收尾时判断，插话、截断与协作优先。
 						const progressTurn = response.progressOnly ? 'marked' : canPromptProgress || check?.progressOnly ? 'reminded' : undefined;
-						const gap = next === 'finish' && (ordinaryTask || progressTurn) && !tableOnly && !inbox?.length
+						const gap = next === 'finish' && (ordinaryTask || progressTurn) && !deferTextStream && !inbox?.length
 							&& !response.structuredOutput && response.toolsAvailable && outputSoFar === undefined
 							? deliveryGap(task.request.instruction, content, state.messages, ctx.cwd, progressTurn, !ordinaryTask) : undefined;
 						const recheck = gap && !gap.stop && !earlyEndCheck;
-						const progressUpdate = recheck || gap?.progressOnly || (!held && !truncated && content.trim()
+						// 空答复也以非最终消息持久化，续做时与进度、交付缺口共用已消耗的补查机会。
+						const progressUpdate = next === 'check-empty-reply' || recheck || gap?.progressOnly || (!held && !truncated && content.trim()
 							&& (response.progressOnly || (canPromptProgress && calls.length > 0)))
 							? true as const : undefined;
 						const segmentSummary = !held && response.segmentSummary ? response.segmentSummary : undefined;
@@ -681,29 +623,11 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							resumePrompt = { role: 'user', content: 'This turn is nearing its tool call budget. Finish only necessary operations and prepare the final reply.' };
 						}
 					}
-					const firstWebSearch = task.request.conversationKind === 'dialog' && calls.length > 1
-						&& (!response.offeredTools || response.offeredTools.has(webSearchToolName))
-						&& !state.messages.some(message => message.role === 'tool' && message.toolName === webSearchToolName && !message.skipped)
-						? calls.find(call => call.name === webSearchToolName) : undefined;
-						const admission = batchAdmission(ctx, inbox, answering === true, async (call) => {
-							if (response.offeredTools && !response.offeredTools.has(call.name)) {
-								if (task.request.workspace?.mode === 'directory' && call.name === obsidianSearchToolName) {
-									return 'This capability is unavailable in directory workspace mode.';
-								}
-								if (call.name === deferredInvokeName && call.input && typeof call.input === 'object' && !Array.isArray(call.input)) {
-									const targetName = (call.input as { name?: unknown }).name;
-									if (typeof targetName === 'string' && !isDeferredTool(targetName) && !targetName.startsWith('mcp__')
-										&& response.offeredTools.has(targetName)) {
-										return `Tool not authorized: call_tool was not offered in the current request and was not executed. Call ${targetName} directly by name, without call_tool. No further search needed.`;
-									}
-								}
-								return 'Tool not authorized: this tool is unavailable or was not offered in the current request and was not executed. Deliver within the current scope, or use the provided tool-search entry if another capability is genuinely needed.';
-							}
-							if (firstWebSearch && call.id !== firstWebSearch.id) {
-								return 'Dialog mode executes only one web_search in the first batch. Review its result first and answer directly if evidence is sufficient.';
-							}
-							return resuming ? skipContinuation(call) : undefined;
-						});
+					const executionContext = withRequestToolScope(requestContext, response.toolScope);
+					const admission = batchAdmission(executionContext, state, {
+						inbox, answering: answering === true,
+						resumeCheck: resuming ? skipContinuation : undefined,
+					});
 					const signatures = new Map(calls.map((call) => [call.id, toolSignature(call)]));
 					const allStalled = (pending: ToolCall[]) => pending.length > 0 && pending.every((call) => {
 						const outcome = toolOutcomes.get(signatures.get(call.id)!);
@@ -717,7 +641,7 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 						mailboxWaitDuringCall = 0;
 						autoReviewMsDuringCall = 0;
 						let submitted: 'plan' | 'subagent' | undefined;
-						for await (const { call, result, skipped, activeMs } of tools.runCalls(state, requestContext, approve,
+						for await (const { call, result, skipped, activeMs } of tools.runCalls(state, executionContext, approve,
 							(call) => submitted ? Promise.resolve((submitted === 'plan' ? 'Plan' : 'Final draft') + ' already submitted; remaining calls in this batch were not executed.') : admission.skip(call))) {
 							if (signal.reason === pauseRun && canPauseBeforeReceipt(result)) signal.throwIfAborted();
 							activeMsSinceText += activeMs ?? (Math.max(0, (result.durationMs ?? 0) - mailboxWaitDuringCall) + autoReviewMsDuringCall);
@@ -728,8 +652,8 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 								if (call.name === submitPlanToolName && ctx.plan && task.request.intent === 'plan') submitted = 'plan';
 								if (subagentOperation(call) === 'report_result' && ctx.submission?.staged()) submitted = 'subagent';
 							}
-						if (resuming && !skipped && !result.isError) await rememberResumeChange(call, 'current');
 						const message = toolResultMessage(call, result, skipped, activeMs);
+						if (resuming) await rememberReceipt(call, message, 'current');
 						if (result.fileRead) ctx.readDelivery.remember(message, result.fileRead);
 						if (message.fileReads) {
 							for (const page of message.fileReads) ctx.readDelivery.remember(message, page, ctx.readFiles);
@@ -754,15 +678,12 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 							}
 						}
 						if (state.status === 'limit') break;
-						if (response.calculationDelivery && ordinaryTask && !resuming && state.turn === 1 && !content.trim()
-							&& calls.length === 1 && !state.pendingCalls.length && !inbox?.length && !steering.length
-							&& !collaboration?.pending().blocking && !ctx.subagents?.hasChildren?.()) {
-							const answer = calculationReply(task.request.instruction, calls[0]!, state.messages.at(-1)!);
-							if (answer && !deliveryGap(task.request.instruction, answer, state.messages, ctx.cwd, undefined, false)
-								&& !await admission.userHasSteered() && !hasNewInboxMessage(ctx, inbox)) {
-								await finishLocal(answer);
-								break;
-							}
+						const answer = directToolReply(ctx, state, response, {
+							calls, content, ordinaryTask, resuming, inbox, steering,
+						});
+						if (answer && !await admission.userHasSteered() && !hasNewInboxMessage(ctx, inbox)) {
+							await finishLocal(answer);
+							break;
 						}
 						if (submitted && !await admission.userHasSteered() && !hasNewInboxMessage(ctx, inbox) && !collaboration?.pending().blocking) {
 							await update({ status: 'done', waitingForMailbox: false });
@@ -785,7 +706,8 @@ export function createAgentLoop(models: ModelCoordinator, tools: ToolCoordinator
 				// 最后一拍没写成的窗口与已交付上下文在这里补写，必须早于本轮的结束记录。
 				await flushToolWindow(toolWindow);
 				await flushDeliveries(ctx.delivered);
-				if (ctx.delivered?.unconfirmed && state.deliveryUnconfirmed !== true) {
+				const checkpointsSaved = await ctx.promptContext?.flush();
+				if ((ctx.delivered?.unconfirmed || checkpointsSaved === false) && state.deliveryUnconfirmed !== true) {
 					try {
 						await update({ deliveryUnconfirmed: true });
 					} catch {

@@ -20,6 +20,47 @@ const list = { id: 'list', name: 'Glob', input: { pattern: '*.md', limit: 1 } };
 const find = paired(list);
 const create = { id: 'create', name: 'Write', input: { file_path: '摘要.md', content: '甲' } };
 
+void test('文件落盘后处理失败、批量部分完成和外发结果不明均保留事实，禁止催促重放', () => {
+	const task = '修改 摘要.md。';
+	const edit = { id: 'edit', name: 'Edit', input: { file_path: '摘要.md' } };
+	const batch = { id: 'batch', name: 'BatchFiles', input: { operation: 'Write', items: [create.input, { file_path: '乙.md' }] } };
+	const external = { id: 'service', name: 'mcp__service', input: {} };
+	for (const [messages, expected] of [
+		[paired(edit, { execution: { fileCommitted: true, completionIssues: ['annotation'] } }), /file.*saved.*annotation/iu],
+		[paired(edit, { isError: true, execution: { fileCommitted: true } }), /file.*saved/iu],
+		[paired(batch, { isError: true, execution: { progress: { kind: 'batch', operation: 'Write', completed: 1, total: 2 } } }), /1 of 2/u],
+		[paired(external, { isError: true, execution: { externalRequest: { kind: 'mcp', state: 'uncertain' } } }), /unknown/iu],
+	] as const) {
+		const gap = deliveryGap(task, '已修改。', messages, '/tmp');
+		assert.equal(gap?.stop, true);
+		assert.match(gap.detail, expected);
+		assert.equal(deliveryProgress(task, messages, '/tmp'), undefined);
+	}
+	assert.equal(deliveryGap(task, '已修改。', paired(edit, { execution: { fileCommitted: true } }), '/tmp'), undefined);
+});
+
+void test('批量写入中断后，只用后续匹配的成功回执补齐明确目标', () => {
+	const task = '创建 摘要.md 和 乙.md。';
+	const missing = { ...create, input: { file_path: '乙.md', content: '乙' } };
+	const batch = { id: 'group', name: 'BatchFiles', input: { operation: 'Write', items: [create.input, missing.input] } };
+	const progress = { kind: 'batch' as const, operation: 'Write', completed: 1, total: 2 };
+	const first = paired(batch, { isError: true, execution: { progress, fileCommitted: true } });
+	const duplicate = paired(create, { isError: true, skipped: true });
+	for (const next of [[], duplicate, paired(create), paired(missing, { isError: true })]) {
+		const gap = deliveryGap(task, '已创建。', [...first, ...next], '/tmp');
+		assert.equal(gap?.stop, true);
+		assert.match(gap.detail, /1 of 2/u);
+	}
+	assert.equal(deliveryGap(task, '第二篇已写入。', [...first, ...duplicate, ...paired(missing)], '/tmp'), undefined);
+});
+
+void test('补查只带入用户明确指定且仍缺回执的目标名', () => {
+	const gap = deliveryGap('创建 摘要.md 和 附表.md。', '已创建。', paired(create), '/tmp');
+	assert.ok(gap && !gap.stop);
+	assert.match(gap.detail, /附表\.md/u);
+	assert.doesNotMatch(gap.detail, /摘要\.md|\/tmp/u);
+});
+
 void test('首次执行只根据本轮回执展示缺口，目录、落盘、拒绝与未知结果分别处理', () => {
 	const task = '把展馆网站的前四篇公告内容保存到资料夹。';
 	const catalog = { name: 'BrowserExtract', id: 'index', input: { catalog: true, selector: 'ul a' } };

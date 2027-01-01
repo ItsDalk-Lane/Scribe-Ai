@@ -12,7 +12,9 @@ import { libraryIdForVault } from '../scope';
 import { withRetrievalPriority, yieldToRetrieval } from '../retrievalPriority';
 import { memoryV2VectorCachePath, memoryV2VectorContentHash, memoryV2VectorKey } from '../quickVectors';
 import * as contextDeliveryModule from '../../context/contextDelivery';
-import { commitDeliveries, type DeliveryHost } from '../../context/contextDelivery';
+import { describeDispatch } from '../dispatchAudit';
+import { allMemoryV2ReceiptsAt, serializeMemoryV2ReceiptParts } from '../toolReceipts';
+import { commitDeliveries, flushDeliveries, restoreDeliveryState, type DeliveryHost, type SavedContextDelivery } from '../../context/contextDelivery';
 import { collectMemoryV2Selection, serializeMemoryV2DeliveryParts } from '../quickDelivery';
 import type { MemoryV2Service } from '../service';
 import type { MemoryV2QuickSelection } from '../quickTypes';
@@ -609,4 +611,40 @@ void test('检索抛错立即让出优先权，单个挂起的会话也不能无
 	await waiting;
 	finish();
 	await pending;
+});
+
+void test('多次派发写盘失败后完整补写不同选择、回执和尝试，重开后不重复追加早先的回执组', async () => {
+	const disk: SavedContextDelivery[] = [];
+	let fail = true;
+	const host: DeliveryHost = { saved: new Map(), record: async items => {
+		if (fail) throw new Error('模拟不可写');
+		disk.push(...items);
+	} };
+	const make = (send: number) => {
+		const selection = rawSelection({ queryHash: String(send).repeat(64) });
+		const parts = serializeMemoryV2DeliveryParts(selection, 1);
+		const receipts = serializeMemoryV2ReceiptParts([{ version: 1, tool: 'SearchMemory', token: 'r_test_' + send,
+			mode: 'fast', status: 'empty', items: [] }], 1);
+		const attempt = { kind: 'memory-v2-attempt' as const, after: 1, group: parts[0]!.group, requestId: 'req-1', attempt: 0, send };
+		const audit = describeDispatch(selection, true, 0, [], [], () => undefined);
+		return { parts, receipts, attempt, audit };
+	};
+	const first = make(1);
+	const next = make(2);
+	for (const { parts, receipts, attempt, audit } of [first, next]) {
+		await commitDeliveries(host, [...parts, ...receipts, attempt]);
+		await commitDeliveries(host, [{ ...attempt, audit }]);
+	}
+	assert.equal(disk.length, 0);
+	fail = false;
+	await flushDeliveries(host);
+	assert.deepEqual(disk.filter(item => item.kind === 'memory-v2-attempt').map(item => item.send), [1, 2]);
+	assert.deepEqual(disk.filter(item => item.kind === 'memory-v2'), [...first.parts, ...next.parts]);
+	assert.deepEqual([...allMemoryV2ReceiptsAt(disk).keys()], ['r_test_1', 'r_test_2']);
+	const count = disk.length;
+	const reopened: DeliveryHost = { saved: new Map(), record: items => host.record(items) };
+	restoreDeliveryState(reopened, disk);
+	await commitDeliveries(reopened, [...next.parts, ...first.receipts, { ...first.attempt, audit: first.audit }]);
+	assert.equal(disk.length, count);
+	assert.equal(allMemoryV2ReceiptsAt(disk).size, 2);
 });

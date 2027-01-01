@@ -1,0 +1,87 @@
+--- a/src/runtime/deliveryCheck.ts
++++ b/src/runtime/deliveryCheck.ts
+@@ -3,6 +3,7 @@
+ import { unwrapToolCall } from '../tools/deferredTools';
+ import { askUserQuestionName } from '../tools/askUserQuestion';
+ import { isToolNotApproved } from '../tools/support/approvalDecision';
++import { fileFingerprint } from '../tools/support/fileAccess';
+ import { readCoverage } from '../tools/support/readCoverage';
+ import { toolExecutionInput } from '../tools/support/toolInput';
+ import { explicitNoteTargets } from './noteTargets';
+@@ -32,6 +33,25 @@
+ 		links++;
+ 	}
+ 	return links > 0;
++}
++
++// 只核对单个目标和一段带明确边界的原文。该结果不能授权补写，也不向模型发送文件内容。
++function literalWrite(instruction: string, path: string, after: string, proposed: unknown) {
++	const match = /^(?:请)?(?:把|将)?(?:正文|原文|全文|内容)\s*(?:“([^”]+)”|「([^」]+)」|"([^"]+)")\s*(?:原样)?(?:保存到|写入到?)\s*([\p{L}\p{M}\p{N}_./-]+\.md)[。.]?$/iu.exec(instruction.trim());
++	const target = match?.[4];
++	if (!match || !target || target.match(/\.md/giu)?.length !== 1 || !target.split('/').every(part => part && part !== '.' && part !== '..')) return;
++	if (path !== target) return 'different';
++	const value = match[1] ?? match[2] ?? match[3]!;
++	if (after === value || (!/[\r\n]$/u.test(value) && after.replace(/\r?\n$/u, '') === value)) return 'exact';
++	// 预览改稿以实际批准的版本为准。工具输入只能帮助识别改稿，不能证明文件已保存。
++	return after === proposed ? 'different' : undefined;
++}
++
++// 模型转述的猜测可能来自原文。仅当要求逐字复述、已完整读取该文件且答复与版本指纹相符时才免查。
++function verbatimRead(instruction: string, reply: string, read: Message['fileRead'], cwd: string) {
++	if (!read || read.start !== 0 || read.end !== read.lineCount || !read.lineCount) return false;
++	const path = /^(?:请)?(?:读取|通读|完整读取)\s*([\p{L}\p{M}\p{N}_./-]+\.md)\s*(?:[，,]|并)\s*(?:原样|逐字)(?:复述|输出|返回)(?:原文|全文|内容)?[。.]?$/iu.exec(instruction.trim())?.[1];
++	return path && path.match(/\.md/giu)?.length === 1 && resolve(cwd, path) === read.path && fileFingerprint(reply) === read.fingerprint;
+ }
+ 
+ export interface DeliveryGap {
+@@ -97,6 +117,8 @@
+ 	if (ongoing && !needsFile && !completeScope) return;
+ 	const coverage = readCoverage();
+ 	const reads = new Map<string, { fingerprint: string; total: number; ranges: [number, number][] }>();
++	let directRead: Message['fileRead'];
++	let literal: ReturnType<typeof literalWrite>;
+ 	let written = false;
+ 	let unknownResult = false;
+ 	let partialBatch: DeliveryGap | undefined;
+@@ -162,14 +184,17 @@
+ 		if (declinedQuestion(message)) { unanswered = true; continue; }
+ 		count++;
+ 		const input = toolExecutionInput(call.input) as Record<string, unknown> | undefined;
++		if (call.name === 'Read' && message.isError === false && !message.execution?.truncated) directRead = message.fileRead;
+ 		if (ongoing && call.name === 'BrowserAct' && input?.steps) return;
+ 		if (call.name === 'Glob' && input?.type === 'directory') directoryQuery = true;
+ 		else if (['Glob', 'Grep', 'Read', 'ReadFiles', 'ObsidianSearch'].includes(call.name)) fileQuery = true;
+ 		if (changes.has(call.name)) {
+-			written = true;
+ 			const path = message.noteChange?.path ?? input?.file_path ?? input?.notebook_path;
+ 			if (typeof path === 'string') targets.delete(resolve(cwd, path));
+ 			const change = message.noteChange;
++			literal = !ongoing && !written && call.name === 'Write' && message.isError === false && !message.execution?.completionIssues?.length
++				&& change && 'after' in change && !change.sideOperation ? literalWrite(instruction, change.path, change.after, input?.content) : undefined;
++			written = true;
+ 			if (change && 'after' in change) files.set(change.path, change.after);
+ 			else otherOutputs = true;
+ 		} else if (call.name === 'BrowserExtract') {
+@@ -220,8 +245,13 @@
+ 		if (!otherOutputs && files.size && [...files.values()].every(linksOnly)) {
+ 			return { detail: 'Verifiable written files contain only headings and links without confirming the requested body content.', stop };
+ 		}
+-		if (alternative.test(text)) return { detail: 'Reply mentions a substitute deliverable or missing content without confirming the actual delivered scope.', stop };
++		if (alternative.test(text) && (stop || otherOutputs || literal !== 'exact' || !writeClaim.test(text))) {
++			return { detail: 'Reply mentions a substitute deliverable or missing content without confirming the actual delivered scope.', stop };
++		}
+ 	}
++	if (!otherOutputs && literal === 'different') {
++		return noRetry('A file was saved, but its path or contents differ from the explicit request. Verify the result without repeating the write.');
++	}
+ 	if (stop) return reportedGap;
+ 	if (!ongoing && !text && !written && !messages.some(m => m.role === 'assistant' && !m.progressUpdate && m.content.trim())
+ 		&& !/(?:不用|不要|不必|无需|空白?)(?:回复|回答|答复|输出)|保持沉默|\b(?:silent|no reply|empty (?:reply|response))\b/iu.test(request)) {
+@@ -250,6 +280,7 @@
+ 	}
+ 	if (promised) return progressGap;
+ 	if (text.length < 400 && assumption.test(text) && (count || needsFile || /检查|查找|执行|读取|搜索|\b(?:find|check|run|read)\b/iu.test(request))) {
++		if (reply && !needsFile && count === 1 && verbatimRead(instruction, reply, directRead, cwd)) return;
+ 		return { detail: 'The technical obstacle may still be an assumption; distinguish verified facts from unknowns.' };
+ 	}
+ 	return;

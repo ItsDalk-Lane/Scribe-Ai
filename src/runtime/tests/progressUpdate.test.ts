@@ -529,6 +529,38 @@ void test('两分钟提醒后只给进度时补查一次，拒绝和空转后不
 	}
 });
 
+void test('空答复触发补查后中断，重开不能为同一任务再申请一次交付补查', async t => {
+	const { app, cwd } = await fixture(t);
+	await writeFile(join(cwd, '素材.md'), '虚构资料');
+	const requests: ModelRequest[] = [];
+	const call = { id: 'source', name: 'Read', input: { file_path: '素材.md' } };
+	const before = sessionsFor(app, { stream(request) {
+		requests.push(request);
+		if (requests.length === 1) return fakeStream(emptyModelResponse('接下来我会核对资料。', [call]), request.signal);
+		if (requests.length === 3) before.pause(running.taskId);
+		return fakeStream(emptyModelResponse(''), request.signal);
+	} }, [readTools]);
+	t.after(() => before.dispose());
+	const conversationId = await before.createConversation();
+	const instruction = '创建 摘要.md。';
+	const running = before.submit({ conversationId, instruction, refs: [] });
+	const paused = await running.result;
+	assert.equal(paused.status, 'interrupted', paused.error);
+	assert.equal(requests.length, 3);
+	assert.ok(requestContains(requests[2]!, 'ended with neither reply text nor tool calls'));
+	before.dispose();
+	const after = sessionsFor(app, { stream(request) {
+		requests.push(request);
+		return fakeStream(emptyModelResponse('已创建。'), request.signal);
+	} }, [readTools]);
+	t.after(() => after.dispose());
+	const result = await after.resume(conversationId, running.taskId).result;
+	assert.equal(result.status, 'partial', result.error);
+	assert.equal(requests.length, 4, '续做只请求一次，不能再请求补查');
+	assert.ok(!requestContains(requests[3]!, 'Delivery check.'));
+	assert.deepEqual(result.messages.filter(m => m.role === 'user').map(m => m.content), [instruction]);
+});
+
 void test('进度瞬态不破坏前缀缓存：进度只往后追加，更早的历史字节逐字冻结', async t => {
 	const { app, cwd } = await fixture(t);
 	const tagged = '[SCRIBE_PROGRESS]\n接下来核对第二篇。';

@@ -4,6 +4,10 @@
 
 Open Agent chat and select a text model with tool support. State what the Agent should read, what it should produce, and how you will check it. Send a single task directly, use Plan mode for work that benefits from a review, and use a goal to carry work across several rounds.
 
+For example, the Chinese request “创建 摘要.md。不要修改其他文件。” asks the Agent to create a specific note and leave other files unchanged. Scribe Ai checks the write record for that note. If the model only says it created the note, Scribe Ai can ask it to check once when the task can safely continue. If the record is still missing, chat shows **Completion unverified** alongside the original reply. Check the file and the operation details before trying again. If you declined the write, this check won't prompt you again.
+
+For a table-only reply, try the Chinese instruction “核对资料，只交付表格。” (“Check the material and return only a table.”). Scribe Ai waits for the complete reply before displaying and saving the tables it recognizes. For a single-column table, each row needs a pipe on both ends. If Scribe Ai cannot identify a complete table, it keeps the original reply.
+
 ## Review a plan before running it
 
 1. Attach the relevant material. Send `/plan Turn these review notes into an action list`, or enter `/plan` and then describe the work.
@@ -54,6 +58,8 @@ Use `/review` to inspect a note or changes. Ask for issues in severity order wit
 
    ![① Expand the goal card. ② Check the round count and remaining criteria. ③ Add any missing material, then click Resume to continue the goal.](../../../readme/en/agent-goal-paused.png)
 
-The goal can continue while the chat is open and available. Resume manually after closing or reopening the chat. Verification can make additional model calls. The goal card and `/goal pause`, `/goal edit`, `/goal resume`, and `/goal clear` control the goal.
+A goal can continue when the chat is available and both the previous round’s transcript and goal progress have been saved. Even if the same chat is open in two places, each round runs once. Closing the last view pauses the goal. Select **Resume** when you reopen it. If saving fails, check the last round’s operations and any changed notes before resuming.
+
+Verification can make additional model calls. The goal card and `/goal pause`, `/goal edit`, `/goal resume`, and `/goal clear` control the goal.
 
 [Automation](automation.md) · [Permissions and approvals](../reference/permissions.md) · [Skills and subagents](skills.md) · [Model request traces](../reference/usage.md)

@@ -259,6 +259,30 @@ void test('显式知识库命令的短句不会被本地应答快捷回复吞掉
 	assert.ok(!request.messages.some((message) => message.role === 'assistant' && !message.toolCalls?.length && message.content === '已记'));
 });
 
+void test('模型复用本地知识库命令的原始调用编号也不能继承本地执行授权', async t => {
+	const { stream, requests } = recorder(() => 'https://api.openai.com', (request, index) => {
+		if (index) return emptyModelResponse('已按首次结果回答。');
+		const command = request.messages.flatMap(m => m.toolCalls ?? []).find(call => call.name === 'KnowledgeLookup');
+		assert.ok(command);
+		assert.ok(!request.tools.some(tool => tool.name === command.name));
+		return calls([{ id: command.id, name: command.name, input: { query: '其他资料' } }]);
+	});
+	const env = await fixture(t, stream, { files: { [FILE]: FILE_TEXT }, retrieval: { allowModelSearch: false } });
+	const search = t.mock.method(env.host, 'search');
+	const conversationId = await env.sessions.createConversation();
+	const result = await env.sessions.submit({ conversationId, instruction: QUESTION, refs: [], knowledgeLookup: { query: QUESTION } },
+		asking, undefined, { executionMode: 'ask' }).result;
+	assert.equal(result.status, 'done', result.error);
+	assert.equal(requests.length, 2);
+	assert.equal(search.mock.callCount(), 1);
+	const receipts = result.messages.filter(m => m.role === 'tool' && m.toolName === 'KnowledgeLookup');
+	assert.equal(receipts.length, 2);
+	assert.equal(receipts[0]?.toolCallId, receipts[1]?.toolCallId);
+	assert.equal(receipts[0]?.isError, false);
+	assert.equal(receipts[1]?.skipped, true);
+	assert.equal(receipts[1]?.isError, true);
+});
+
 void test('模型自主调用使用设置默认模式与数量，显式 deep 强制深度；关闭开关后直接和间接调用均被拒绝', async t => {
 	let mode: 'auto' | 'deep' | 'blocked' = 'auto';
 	let step = 0;

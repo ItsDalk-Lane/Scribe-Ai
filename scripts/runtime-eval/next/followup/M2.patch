@@ -1,0 +1,128 @@
+--- a/src/tools/programmaticRead.ts
++++ b/src/tools/programmaticRead.ts
+@@ -29,7 +29,11 @@
+ 	}, []),
+ 	description: 'For a whole directory supply only {path:"folder"}. For a list of files supply only {paths:["file.csv",...]}.',
+ } as const;
+-const manualDescription = 'Read-only JS. await tools.Dataset({path:"folder",pattern:"*"}) or ({paths:[...]}) lists, pages, reads and parses short files. Returns {byFormat,rows:[{value,path,format,source,line?}],issues:[{path,line,reason}],files:[{path,rowCount,issueCount}]}. value is a header-keyed object of strings for CSV/TSV/Markdown pipe tables, parsed value for JSONL or JSON (top-level array expands, nested fields preserved), string per TXT/log line. byFormat[extension] groups rows (whole index serializes to rowCounts only). tools.items(rows,"data","entries") flattens values at row.value.data.entries. tools.field(value,...aliases) matches a unique top-level key ignoring case/spaces/_/-, undefined if absent. For raw text: for await(const f of tools.TextFiles({path,pattern})){ /* f.text, f.path, f.lines, f.source */ }. await tools.ReadMany(paths) returns ordered {ok,path,text,source,lines,partial?,nextOffset?}[] (128 max). Check partial, page with nextOffset. Use (await tools.MatchLines({pattern})).lines, for await over tools.SearchPages({query}) or tools.ConversationPages({archived:true}) for chat metadata, (await tools.TaskList({})).tasks. Return a compact object (5 KB). ' + manualCalculationUsage + ' Only to cite lines, return {result:summary,citations:[{source,line}]} (max 32).';
++const manualDescription = 'Without source: await tools.Dataset({path,pattern}) or tools.Dataset({paths}) → {byFormat,rows:[{value,path,format,source,line?}],issues:[{path,line,reason}],files:[{path,rowCount,issueCount}]}. '
++	+ 'byFormat[extension] groups rows (index serializes as counts). tools.items(rows,...path) flattens row.value. tools.field(value,...aliases) matches a unique key ignoring case/spaces/_/-, undefined if absent. '
++	+ 'Raw text: for await(const f of tools.TextFiles({path,pattern})) use f.text/path/lines/source. await tools.ReadMany(paths) → ordered {ok,path,text,source,lines,partial?,nextOffset?}[] (≤128, page partials via nextOffset). '
++	+ '(await tools.MatchLines({pattern})).lines, (await tools.TaskList({})).tasks. Async iterators: tools.SearchPages({query}), tools.ConversationPages({archived:true}). ' + manualCalculationUsage
++	+ ' Only for line citations return {result:summary,citations:[{source,line}]} (≤32).';
+ const programmaticReadInputSchema = {
+ 	type: 'object',
+ 	properties: {
+@@ -247,7 +251,9 @@
+ export function programmaticReadTools(find: ToolRegistry['find'], executor: () => ToolExecutor): ToolModule {
+ 	const tool = defineTool({
+ 		name: programmaticReadName,
+-		description: 'Read-only JS. With source, use preloaded data.values, data.tables[extension], data.rows and data.issues, without I/O. ' + calculationUsage + ' Reversing file order must not change the returned JSON answer. Without source use the following API. ' + manualDescription,
++		description: 'Read-only JS. Return ≤5 KB. With source use data.values (records), data.tables[extension] (records), data.rows (wrappers, use row.value for fields), data.issues (rejects). No I/O. '
++			+ 'CSV/TSV/Markdown tables have string fields, JSON/JSONL parsed values (top-level arrays expand), TXT/log lines are strings. Reversing file order must not change the JSON result. '
++			+ calculationUsage + ' ' + manualDescription,
+ 		inputSchema: programmaticReadInputSchema,
+ 		outputSchema: programmaticReadOutputSchema,
+ 		adaptLegacyInput(input, fields) {
+--- a/src/tools/toolVisibility.ts
++++ b/src/tools/toolVisibility.ts
+@@ -1,3 +1,4 @@
++import { excludesProgram } from './toolDiscovery';
+ import { obsidianSearchToolName } from './workspaceTools';
+ import { workspaceToolDescription } from '../orchestration/context/workspacePrompt';
+ import { reportGoalToolName } from '../orchestration/chatGoal';
+@@ -9,14 +10,17 @@
+ import type { RunContext, ToolContext, ToolDefinition } from '../types';
+ 
+ /** 发送与执行共用的场景字段，避免两处各自判断出现分歧。 */
+-export type ToolScene = Pick<ToolContext, 'task' | 'permissions' | 'skillRun' | 'chatTasks' | 'plan'
++export type ToolScene = Pick<ToolContext, 'task' | 'toolScope' | 'permissions' | 'skillRun' | 'chatTasks' | 'plan'
+ 	| 'goalReport' | 'recall' | 'knowledge' | 'memoryAuthorized' | 'memoryV2' | 'memoryV2Access' | 'historySearch' | 'conversationTools' | 'subagents' | 'subagentId' | 'sideChat' | 'automationDraft'>
+-	& { canDescribeTool?: RunContext['canDescribeTool'] };
++	& { canDescribeTool?: RunContext['canDescribeTool']; excludedByUser?: ReadonlySet<string> };
+ 
+ /** 本场景可用的工具。执行按需调用时重新算一遍，权限中途变化立即生效。 */
+ export function sceneTools(all: readonly ToolDefinition[], ctx: ToolScene, purpose: 'describe' | 'execute' = 'describe'): ToolDefinition[] {
++	const excludeCode = (ctx.excludedByUser ?? ctx.toolScope?.excludedByUser)?.has('run_code')
++		?? excludesProgram(ctx.task?.request?.instruction ?? '');
+ 	return all.filter((tool) => {
+ 		const { name } = tool;
++		if (!tool.mcp && name === 'run_code' && excludeCode) return false;
+ 		if (name === obsidianSearchToolName && ctx.task?.request.workspace?.mode === 'directory') return false;
+ 		if (skillToolNames.has(name) && !ctx.skillRun?.canUse(name)) return false;
+ 		if (name === 'OpenSkillApp' && !ctx.skillRun?.canUse(name)) return false;
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -477,6 +477,8 @@
+ 
+ /** 单次模型请求经过场景过滤、预算筛选和最终声明后生成的唯一工具与记忆访问范围。 */
+ export interface RequestToolScope {
++	/** 用户本轮明确排除的渠道。按需发现也遵守插话调整后的约束。 */
++	readonly excludedByUser?: ReadonlySet<string>;
+ 	/** 本次请求实际声明并允许直接调用的入口工具名集合；与 channelTargets 严格分离，不得合并。 */
+ 	readonly direct: ReadonlySet<string>;
+ 	/** 当 call_tool 在 direct 中时，允许经其间接调用的已合法发现目标集合；未声明 call_tool 时为空。 */
+--- a/src/tools/toolScope.ts
++++ b/src/tools/toolScope.ts
+@@ -3,6 +3,7 @@
+ import { obsidianSearchToolName } from './workspaceTools';
+ 
+ export interface CreateRequestToolScopeOptions {
++	excludedByUser?: ReadonlySet<string>;
+ 	direct?: Iterable<string>;
+ 	channelTargets?: Iterable<string>;
+ 	trimmed?: Iterable<string>;
+@@ -42,16 +43,17 @@
+ 	const direct = new Set<string>();
+ 	if (!unavailable) {
+ 		for (const name of options.direct ?? []) {
+-			if (!trimmed.has(name)) direct.add(name);
++			if (!trimmed.has(name) && !options.excludedByUser?.has(name)) direct.add(name);
+ 		}
+ 	}
+ 	const channelTargets = new Set<string>();
+ 	if (!unavailable && direct.has(deferredInvokeName)) {
+ 		for (const name of options.channelTargets ?? []) {
+-			if (!trimmed.has(name)) channelTargets.add(name);
++			if (!trimmed.has(name) && !options.excludedByUser?.has(name)) channelTargets.add(name);
+ 		}
+ 	}
+ 	return Object.freeze({
++		...(options.excludedByUser?.size ? { excludedByUser: new Set(options.excludedByUser) } : {}),
+ 		direct,
+ 		channelTargets,
+ 		trimmed,
+--- a/src/orchestration/context/contextBuilder.ts
++++ b/src/orchestration/context/contextBuilder.ts
+@@ -884,7 +884,9 @@
+ 				}
+ 			}
+ 			// 发送前重新读取工作区和权限，记忆工具仍受本次请求取得的授权上限约束。
+-			const toolScene = () => ({ ...ctx, memoryAuthorized: false, memoryV2Access });
++			const raw = [ctx.task.request.instruction, ...current.filter(m => m.role === 'user' && m.id?.startsWith('steer:')).map(m => m.content)].join('\n');
++			const excludedByUser = excludesProgram(raw) ? new Set(['run_code']) : undefined;
++			const toolScene = () => ({ ...ctx, memoryAuthorized: false, memoryV2Access, excludedByUser });
+ 			const sceneCtx = toolScene();
+ 			const writingRules = ctx.writingRules && (!ctx.writingRulesCurrent || await ctx.writingRulesCurrent())
+ 				? ctx.writingRules : undefined;
+@@ -934,11 +936,10 @@
+ 				? browserRequest(instructionText) : undefined;
+ 			const focusBrowser = browser === 'focus' && focused && !original.refs.length && !ctx.delegatedRun
+ 				&& canOffer(deferredSearchName) && canOffer('BrowserRead') && canOffer('BrowserAct') && canOffer('BrowserExtract');
+-			const raw = [instructionText, ...current.filter(m => m.role === 'user' && m.id?.startsWith('steer:')).map(m => m.content)].join('\n');
+ 			const text = routingText(raw);
+ 			const selectedData = original.refs.some(ref => !ref.lines && !ref.addedExternal
+ 				&& (ref.kind === 'folder' || /\.(?:csv|tsv|jsonl?|ndjson|txt|log)\b$/iu.test(ref.path)));
+-			const aggregate = !excludesProgram(raw) && aggregateFiles(text, selectedData) && canOffer('Glob') && canOffer('Read');
++			const aggregate = !excludedByUser && aggregateFiles(text, selectedData) && canOffer('Glob') && canOffer('Read');
+ 			const dataFocus = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !ctx.subagents?.hasChildren?.()
+ 				&& aggregate && /只读|仅(?:可|允许)?读取|\bread[- ]only\b/iu.test(purpose)
+ 				&& !/(?:联网|网页|子助手|分工|外部服务|记录对话|聊天记录|任务清单|待办清单|\b(?:MCP|Bash|PowerShell|web|browser)\b|(?:调用|启用|创建|分派|委托|交给)\s*agents?\b|\b(?:spawn|invoke|delegate|ask|use)\s+(?:(?:an?|the)\s+)?agents?\b)/iu.test(purpose)
+@@ -3622,6 +3623,7 @@
+ 			}
+ 			const toolScope = createRequestToolScope({
+ 				direct: executionAllowList,
++				excludedByUser,
+ 				channelTargets: channelTargetAllowList,
+ 				trimmed: trimmedToolNames,
+ 				unavailable: toolsUnavailable,

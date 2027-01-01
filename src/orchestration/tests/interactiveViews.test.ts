@@ -171,6 +171,7 @@ void test('announces visualization directory in environment only when visualize 
 	const joinedFirst = first.messages.map((message) => promptText(message)).join('\n');
 	assert.match(joinedFirst, new RegExp(`Visualization directory for this session: \\.scribe-ai/conversations/${conversationId}/views`, 'u'));
 	await first.beforeSend?.('https://example.test');
+	await first.onDispatch?.('https://example.test', 0);
 
 	// 技能撤销后发出失效提醒，且不再保留旧目录提示。
 	authorizedNames = [];

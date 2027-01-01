@@ -1891,7 +1891,13 @@ export function createModelService(
 				try {
 					// 可信实际派发时刻必须在等待日志/审计落盘之前取，避免异步写盘吃掉保温余量。
 					const observedAt = event.phase === 'dispatched' ? now() : undefined;
-					await observe?.(event);
+					let auditFailure: { error: unknown } | undefined;
+					try { await observe?.(event); }
+					catch (error) {
+						if (event.phase !== 'dispatched') throw error;
+						// 传输已经发生。先通知本次材料确认，再按原路径报错并停止 SDK 重试。
+						auditFailure = { error };
+					}
 					if (event.status !== undefined && usageSend?.send === send) usageSend.status = event.status;
 					if (event.phase === 'response' && event.status !== undefined && event.status >= 400) {
 						await finalizePrefixRecord(send, { status: 'failed' });
@@ -1941,6 +1947,7 @@ export function createModelService(
 						}
 						try {
 							await request.onDispatch?.(address, send);
+							if (auditFailure) throw auditFailure.error;
 							if (latestDispatch !== send) return;
 							reportedUsage.reset(promptEstimate);
 							if (promptEstimate !== undefined || audit) await publishCurrentUsage();
@@ -1948,6 +1955,7 @@ export function createModelService(
 							if (closed && usageSend?.send === send) settleUsage();
 						}
 					}
+					if (auditFailure) throw auditFailure.error;
 				} catch (error) { recordingFailed(error); }
 			};
 		};

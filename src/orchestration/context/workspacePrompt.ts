@@ -14,8 +14,6 @@ export function buildWorkspaceSystemPrompt(statusLanguage?: UiLanguage): string 
 	].join('\n');
 }
 
-export const workspaceSystemPrompt = buildWorkspaceSystemPrompt();
-
 export function workspaceWording(value: string): string {
 	return value.replace(/(?:the )?vault[’']s private backups directory/giu, 'the application’s private backup directory')
 		.replace(/ordinary vault files/giu, 'ordinary workspace files')

@@ -3,7 +3,7 @@ import type { ReadingSnapshot } from '../semantic/service';
 import type { PromptSection } from './promptXml';
 import type { TaskListState } from './taskListContext';
 import { isMemoryV2Attempt, isMemoryV2DeliveryPart, memoryV2LatestCommitParts, type SavedMemoryV2Attempt, type SavedMemoryV2Delivery } from '../memoryV2/quickDelivery';
-import { isSavedMemoryV2ReceiptsDelivery, latestMemoryV2ReceiptsGroup, type SavedMemoryV2ReceiptsDelivery } from '../memoryV2/toolReceipts';
+import { completeReceiptGroups, isSavedMemoryV2ReceiptsDelivery, latestMemoryV2ReceiptsGroup, type SavedMemoryV2ReceiptsDelivery } from '../memoryV2/toolReceipts';
 
 // 旧会话只保留引用和跟踪信息的格式，用于读取历史记录，不再解析对应的记忆正文。
 interface LegacyMemoryRef {
@@ -562,25 +562,17 @@ export interface DeliveryHost {
 	committed?: { memory?: Map<string, string> } & Partial<Record<Exclude<SavedContextDelivery['kind'], 'memory'>, string>>;
 	/** 每次真实派发尝试的已落盘集合：同一次尝试重放不重复写，不同尝试逐条保留。 */
 	committedAttempts?: Set<string>;
-	/** 上一次没写成的交付：下一次提交会被同类或同锚点的最新内容取代，本轮结束时若仍失败则保留并标为无法确认。 */
+	committedReceiptGroups?: Set<string>;
+	/** 上一次没写成的交付：快照可被新版本取代，增量与每次发送必须按序保留，本轮结束时若仍失败则保留并标为无法确认。 */
 	unsaved?: SavedContextDelivery[];
 	/** 写盘最终失败，已发出的请求存在无法确认的交付/尝试记录；不得为补记而重发请求。 */
 	unconfirmed?: boolean;
 }
 
-type CommittedItem = Exclude<SavedContextDelivery, SavedMemoryDelivery> | SavedMemoryAnchor;
-const committedKey = (host: DeliveryHost, item: CommittedItem): string | undefined =>
-	'anchorKey' in item ? host.committed?.memory?.get(item.anchorKey) : host.committed?.[item.kind];
+// 发送的身份与可选审计计数、材料版本分开。同一通知补齐计数时仍然是同一次发送。
+const attemptKey = (item: SavedMemoryV2Attempt) => JSON.stringify([item.requestId, item.attempt, item.send]);
 
-/**
- * 待办、附带材料与技能正文每个类别只留最新的一份（它们记录的是完整状态）；
- * MCP 参考块每条是独立的增量，逐条保留；记忆按锚点合并，后交付的形式覆盖先交付的。
- */
 function memoryV2Signature(parts: readonly SavedMemoryV2Delivery[]): string {
-	return JSON.stringify([...parts].sort((a, b) => a.part - b.part).map(part => contextDeliveryKey(part)));
-}
-
-function memoryV2ReceiptSignature(parts: readonly SavedMemoryV2ReceiptsDelivery[]): string {
 	return JSON.stringify([...parts].sort((a, b) => a.part - b.part).map(part => contextDeliveryKey(part)));
 }
 
@@ -589,7 +581,7 @@ export function committedMemoryV2State(deliveries: readonly SavedContextDelivery
 	if (!deliveries?.length) return { attemptKeys: [] };
 	const attemptKeys = [...new Set(deliveries
 		.filter((item): item is SavedMemoryV2Attempt => item.kind === 'memory-v2-attempt')
-		.map(item => contextDeliveryKey(item)))];
+		.map(attemptKey))];
 	const v2 = deliveries.filter((item): item is SavedMemoryV2Delivery => item.kind === 'memory-v2');
 	if (!v2.length) return { attemptKeys };
 	const commit = memoryV2LatestCommitParts(v2);
@@ -597,95 +589,125 @@ export function committedMemoryV2State(deliveries: readonly SavedContextDelivery
 	return { signature: memoryV2Signature(commit.parts), attemptKeys };
 }
 
-function mergeUnsaved(unsaved: readonly SavedContextDelivery[], delivered: readonly SavedContextDelivery[]): SavedContextDelivery[] {
-	const items = [...unsaved, ...delivered];
-	const latest = <K extends Exclude<SavedContextDelivery['kind'], 'memory' | 'mcp' | 'memory-v2' | 'memory-v2-attempt' | 'memory-v2-receipts'>>(kind: K) =>
-		[...items].reverse().find((item): item is Extract<SavedContextDelivery, { kind: K }> => item.kind === kind);
-	const memories = items.filter((item): item is SavedMemoryDelivery => item.kind === 'memory');
-	const memory = memories.at(-1);
-	// V2 交付按组完整提交：只保留最后一组的全部分段，旧组或残缺组不混入；每次派发尝试逐条保留。
-	const v2 = items.filter((item): item is SavedMemoryV2Delivery => item.kind === 'memory-v2');
-	const v2Group = v2.at(-1)?.group;
-	const v2Parts = new Map<number, SavedMemoryV2Delivery>();
-	for (const part of v2) if (v2Group && part.group === v2Group) v2Parts.set(part.part, part);
-	const v2Latest = [...v2Parts.values()].sort((a, b) => a.part - b.part);
-	const attempts = [...new Map(items
-		.filter((item): item is SavedMemoryV2Attempt => item.kind === 'memory-v2-attempt')
-		.map(item => [contextDeliveryKey(item), item] as const)).values()];
-	const receiptParts = latestMemoryV2ReceiptsGroup(items);
-	return [latest('tasks'), latest('materials'), latest('skills'), latest('recall'), latest('directory-rules'),
-		latest('images'), latest('knowledge'), latest('memory-receipts'), latest('receipt-fold'),
-		...items.filter((item) => item.kind === 'mcp'),
-		...v2Latest, ...receiptParts, ...attempts,
-		memory && { ...memory, anchors: [...new Map(memories.flatMap(({ anchors }) => anchors)
-			.map((anchor) => [anchor.anchorKey, anchor] as const)).values()] }]
-		.filter((item): item is SavedContextDelivery => item !== undefined);
-}
 
-/** 写入成功后才记为已保存；写失败不影响已经发出的请求，没写成的留在宿主里等下一次提交或本轮结束补写。 */
-async function write(host: DeliveryHost): Promise<boolean> {
-	const pending = host.unsaved;
-	if (!pending?.length) return true;
-	try {
-		await host.record(pending);
-	} catch {
-		host.unconfirmed = true;
-		return false;
-	}
+/** 重开与写入成功后使用相同的去重依据。残缺的分段组不能冒充完整提交。 */
+export function restoreDeliveryState(host: DeliveryHost, records: readonly SavedContextDelivery[] | undefined): void {
+	if (!records?.length) return;
 	const committed = host.committed ??= {};
-	const v2Parts = pending.filter((item): item is SavedMemoryV2Delivery => item.kind === 'memory-v2');
-	const attempts = pending.filter((item): item is SavedMemoryV2Attempt => item.kind === 'memory-v2-attempt');
-	const receiptParts = latestMemoryV2ReceiptsGroup(pending);
-	for (const item of pending) {
+	for (const item of records) {
 		if (item.kind === 'memory') {
 			const anchors = committed.memory ??= new Map<string, string>();
 			for (const anchor of item.anchors) anchors.set(anchor.anchorKey, formOf(anchor));
-		} else if (item.kind !== 'memory-v2' && item.kind !== 'memory-v2-attempt' && item.kind !== 'memory-v2-receipts') committed[item.kind] = contextDeliveryKey(item);
+		} else if (item.kind === 'mcp') committed.mcp = JSON.stringify(item);
+		else if (item.kind !== 'memory-v2' && item.kind !== 'memory-v2-attempt' && item.kind !== 'memory-v2-receipts') {
+			committed[item.kind] = contextDeliveryKey(item);
+		}
 	}
-	if (receiptParts.length) committed['memory-v2-receipts'] = memoryV2ReceiptSignature(receiptParts);
-	if (v2Parts.length) committed['memory-v2'] = memoryV2Signature(v2Parts);
-	if (attempts.length) {
-		const seen = host.committedAttempts ??= new Set<string>();
-		for (const attempt of attempts) seen.add(contextDeliveryKey(attempt));
-		committed['memory-v2-attempt'] = contextDeliveryKey(attempts.at(-1)!);
-	}
-	host.unsaved = undefined;
-	host.unconfirmed = false;
-	return true;
+	const { signature, attemptKeys } = committedMemoryV2State(records);
+	if (signature) committed['memory-v2'] = signature;
+	for (const key of attemptKeys) (host.committedAttempts ??= new Set()).add(key);
+	for (const group of completeReceiptGroups(records)) (host.committedReceiptGroups ??= new Set()).add(group);
 }
 
-/** 请求实际发出后才调用；试组装或发送前失败不会留下记录。内容与已落盘的相同就不写。 */
+function pendingRecords(host: DeliveryHost, delivered: readonly SavedContextDelivery[]): SavedContextDelivery[] {
+	const pending = host.unsaved ?? [];
+	const snapshots = new Map<string, SavedContextDelivery>();
+	const anchors = new Map<string, SavedMemoryAnchor>();
+	let legacy: SavedMemoryDelivery | undefined;
+	let tasks = host.committed?.tasks;
+	let mcp = host.committed?.mcp;
+	const attempts = new Set<string>();
+	const result: SavedContextDelivery[] = [];
+	for (const item of [...pending, ...delivered]) {
+		switch (item.kind) {
+			case 'tasks': {
+				// 增量依赖前一份清单。即使先改后又改回原值，也必须能恢复中间步骤。
+				const key = contextDeliveryKey(item);
+				if (tasks !== key) result.push(item);
+				tasks = key;
+				break;
+			}
+			case 'mcp': {
+				// 同样的目录文字可以来自另一次连接或另一个检查点。
+				const key = JSON.stringify(item);
+				if (mcp !== key) result.push(item);
+				mcp = key;
+				break;
+			}
+			case 'memory-v2-attempt': {
+				const key = attemptKey(item);
+				if (!attempts.has(key) && !host.committedAttempts?.has(key)) result.push(item);
+				attempts.add(key);
+				break;
+			}
+			case 'memory-v2':
+			case 'memory-v2-receipts':
+				break;
+			case 'memory':
+				legacy = item;
+				for (const anchor of item.anchors) anchors.set(anchor.anchorKey, anchor);
+				break;
+			default:
+				snapshots.set(item.kind, item);
+		}
+	}
+	const current = [...snapshots.values()].filter(item => host.committed?.[item.kind] !== contextDeliveryKey(item));
+	if (legacy) {
+		const changed = [...anchors.values()].filter(anchor => host.committed?.memory?.get(anchor.anchorKey) !== formOf(anchor));
+		if (changed.length) result.push({ ...legacy, anchors: changed });
+	}
+	// 不跨请求拼接分段。先前失败的选择和回执仍可能被已派发的尝试引用，后续换组也不能丢弃。
+	const groups = pending.filter(item => item.kind === 'memory-v2' || item.kind === 'memory-v2-receipts');
+	const selection = delivered.filter((item): item is SavedMemoryV2Delivery => item.kind === 'memory-v2');
+	if (selection.length && memoryV2Signature(selection) !== (committedMemoryV2State(groups).signature ?? host.committed?.['memory-v2'])) {
+		groups.push(...selection);
+	}
+	const receipts = latestMemoryV2ReceiptsGroup(delivered);
+	const group = receipts[0]?.group;
+	if (group && !host.committedReceiptGroups?.has(group) && !completeReceiptGroups(groups).includes(group)) {
+		groups.push(...receipts);
+	}
+	return [...current, ...groups, ...result];
+}
+
+async function write(host: DeliveryHost): Promise<void> {
+	const pending = host.unsaved;
+	if (pending?.length) {
+		try { await host.record(pending); }
+		catch {
+			host.unconfirmed = true;
+			return;
+		}
+		restoreDeliveryState(host, pending);
+		host.unsaved = undefined;
+	}
+	host.unconfirmed = false;
+}
+
+// 图片加载结束、协议重试和收尾可能同时提交。同一任务的写入依次读取上次结果，不能互相清空待补记录。
+const writes = new WeakMap<DeliveryHost, Promise<void>>();
+function serialize(host: DeliveryHost, operation: () => Promise<void>): Promise<void> {
+	const writing = (writes.get(host) ?? Promise.resolve()).then(operation);
+	writes.set(host, writing);
+	return writing;
+}
+
 export function commitDeliveries(host: DeliveryHost | undefined, delivered: readonly SavedContextDelivery[]): Promise<void> | undefined {
 	if (!host) return;
-	const merged = mergeUnsaved(host.unsaved ?? [], delivered);
-	const v2Parts = merged.filter((item): item is SavedMemoryV2Delivery => item.kind === 'memory-v2');
-	const v2Unchanged = v2Parts.length > 0 && host.committed?.['memory-v2'] === memoryV2Signature(v2Parts);
-	const receiptParts = latestMemoryV2ReceiptsGroup(merged);
-	const receiptsUnchanged = receiptParts.length > 0 && host.committed?.['memory-v2-receipts'] === memoryV2ReceiptSignature(receiptParts);
-	const pending = merged.filter((item) => {
-		if (item.kind === 'memory-v2') return !v2Unchanged;
-		if (item.kind === 'memory-v2-attempt') return !host.committedAttempts?.has(contextDeliveryKey(item));
-		if (item.kind === 'memory-v2-receipts') return !receiptsUnchanged;
-		return item.kind === 'memory'
-			? item.anchors.some((anchor) => committedKey(host, anchor) !== formOf(anchor))
-			: committedKey(host, item) !== contextDeliveryKey(item);
+	return serialize(host, () => {
+		const pending = pendingRecords(host, delivered);
+		host.unsaved = pending.length ? pending : undefined;
+		return write(host);
 	});
-	host.unsaved = pending.length ? pending : undefined;
-	return write(host).then(() => undefined);
 }
 
-/** 每次实际派发尝试独立提交；写入失败只保留待写并标记无法确认，绝不重发请求。 */
-export async function recordDeliveryAttempt(host: DeliveryHost | undefined, attempt: SavedMemoryV2Attempt): Promise<void> {
-	if (!host) return;
-	await commitDeliveries(host, [attempt])?.catch(() => { host.unconfirmed = true; });
-}
-
-const flushedHosts = new WeakSet<object>();
-/** 本轮结束时补写一次没写成的交付；仍失败时保留待写并标记无法确认，不静默清空也不重复补写。 */
+const flushedHosts = new WeakSet<DeliveryHost>();
+/** 只在本轮结束时补写一次，仍失败则保留待写和无法确认状态。 */
 export async function flushDeliveries(host: DeliveryHost | undefined): Promise<void> {
 	if (!host) return;
-	if (flushedHosts.has(host) && host.unconfirmed) return;
-	flushedHosts.add(host);
-	const saved = await write(host);
-	if (!saved && host.unsaved?.length) host.unconfirmed = true;
+	await serialize(host, async () => {
+		if (!host.unsaved?.length || flushedHosts.has(host)) return;
+		flushedHosts.add(host);
+		await write(host);
+	});
 }

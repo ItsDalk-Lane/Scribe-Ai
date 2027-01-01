@@ -421,6 +421,11 @@ export function memoryV2ReceiptsAt(deliveries: readonly { kind: string }[]): Map
 	return map;
 }
 
+/** 同组只可连续出现一次。仅继承已通过分段校验的组号，防止重开后重复追加使整组失效。 */
+export function completeReceiptGroups(deliveries: readonly { kind: string }[]): string[] {
+	return validGroups(deliveries).map(group => group.group);
+}
+
 /** 同一工具回执在后一次请求中可能改变状态或被裁剪。查看发送记录时保留各次完整版本。 */
 export function memoryV2ReceiptHistory(deliveries: readonly { kind: string }[]): SavedMemoryV2Receipt[] {
 	return validGroups(deliveries).flatMap(group => mergeGroup(group.parts));
