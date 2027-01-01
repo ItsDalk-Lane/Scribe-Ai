@@ -1,0 +1,84 @@
+Bundling test files 1–1 of 1
+✔ Wiki W04 W12 真实派发拒绝 乙方支付甲方。 (250.754125ms)
+ℹ {"source":"甲方支付乙方。","wrong":"乙方支付甲方。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 乙方向甲方付款。 (179.533ms)
+ℹ {"source":"甲方向乙方付款。","wrong":"乙方向甲方付款。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户否决方案。 (177.220792ms)
+ℹ {"source":"客户批准方案。","wrong":"客户否决方案。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户周报禁止列出风险。 (183.938042ms)
+ℹ {"source":"客户周报先列风险，再列进展。","wrong":"客户周报禁止列出风险。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户周报先列进展，再列风险。 (182.108875ms)
+ℹ {"source":"客户周报先列风险，再列进展。","wrong":"客户周报先列进展，再列风险。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 周报一律先列风险。 (190.966666ms)
+ℹ {"source":"内部周报先列风险，客户周报只列进展。","wrong":"周报一律先列风险。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 周五已验收。 (186.048292ms)
+ℹ {"source":"预计周五送达，尚未验收。","wrong":"周五已验收。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 预算为 10 万元。 (184.072708ms)
+ℹ {"source":"预算至多 10 万元。","wrong":"预算为 10 万元。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 已确认天气造成延期。 (185.593792ms)
+ℹ {"source":"用户说明延期，助手推测是天气原因。","wrong":"已确认天气造成延期。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户需要汇总。 (172.075375ms)
+ℹ {"source":"客户不需要汇总。","wrong":"客户需要汇总。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 验收窗口超过 3 小时。 (168.753042ms)
+ℹ {"source":"验收窗口不超过 3 小时。","wrong":"验收窗口超过 3 小时。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 交付数量为 12 件。 (174.854875ms)
+ℹ {"source":"交付数量为 12 箱。","wrong":"交付数量为 12 件。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 登记日为 2026-07-19。 (173.840375ms)
+ℹ {"source":"登记日为 2026-07-09。","wrong":"登记日为 2026-07-19。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W11 例外驳回后通则不可重新发布 (76.222666ms)
+✔ Wiki W14 同名不同对象按标题不混编 (14.80075ms)
+✔ Wiki W08 已打开和重开均不能接受缺表库 (11.327708ms)
+✔ Wiki W10 到期剔除一条后仍可达三条且可重建 (64.556416ms)
+ℹ {"managed":3,"tool":3,"jobs":[{"status":"success","error":null},{"status":"success","error":null}]}
+✔ Wiki W04 同条件互斥额度不发布 (34.974375ms)
+✔ Wiki W05 全拒收不等于正常空页 (31.602416ms)
+ℹ {"rows":[{"status":"failed","error":"wiki-rejected"}],"log":[{"result":"wiki-rejected"}]}
+✔ Wiki W13 合并再遗忘全部成员后以旧名重建 (32.926125ms)
+✔ Wiki W14 W15 依赖失去依据 改名 (39.675875ms)
+✔ Wiki W14 W15 依赖失去依据 拆分 (38.437959ms)
+✔ Wiki W15 改名撤销保留无关修订 (72.271875ms)
+✔ Wiki W14 改名两次再更正保留中间别名 (26.673167ms)
+✔ Wiki W16 冷子页不支撑索引 (34.37775ms)
+✔ Wiki W18 同号变预算不变段 (53.216667ms)
+ℹ {"first":3,"second":3,"larger":3,"tiny":"budget"}
+✔ Wiki W17 长正文另读保留末尾例外 (13.42475ms)
+✔ Wiki W23 日期暂未敲定不销项 (65.324458ms)
+✔ Wiki W28 暂停后重验和再次批准可读 (25.890042ms)
+✔ Wiki W29 重建按新用途发出 (60.261041ms)
+✔ Wiki W29 未决定不标决定 (39.513417ms)
+✔ Wiki W30 旧题仅重算取材 (570.431ms)
+ℹ {"counts":[0,12,20,20],"sizes":{"5":12,"6":8}}
+✔ Wiki W04 W12 原句与跨条核验 local (183.910084ms)
+ℹ {"variant":"local","writer":1,"main":2,"delivered":true,"job":"success"}
+✔ Wiki W04 W12 原句与跨条核验 review (312.541625ms)
+ℹ {"variant":"review","writer":2,"main":2,"delivered":true,"job":"success"}
+✔ Wiki W04 W12 原句与跨条核验 fabricated (206.6755ms)
+ℹ {"variant":"fabricated","writer":2,"main":2,"delivered":false,"job":"failed"}
+✔ Wiki W04 W12 原句与跨条核验 timeout (187.286416ms)
+ℹ {"variant":"timeout","writer":2,"main":2,"delivered":false,"job":"failed"}
+✔ Wiki W04 W12 原句与跨条核验 date (179.447583ms)
+ℹ {"variant":"date","writer":1,"main":2,"delivered":false,"job":"failed"}
+✔ Wiki W04 按实际生效区间选择，明确更正不与旧版本合并 (73.979209ms)
+✔ Wiki W05 已有修订的不同结算和再次空闲 empty (58.032958ms)
+ℹ {"mode":"empty","job":"success","reason":null,"outcome":"committed","claims":0,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 question (60.189167ms)
+ℹ {"mode":"question","job":"success","reason":null,"outcome":"committed","claims":0,"gaps":1}
+✔ Wiki W05 已有修订的不同结算和再次空闲 partial (58.389417ms)
+ℹ {"mode":"partial","job":"success","reason":null,"outcome":"committed","claims":1,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 rejected (63.226583ms)
+ℹ {"mode":"rejected","job":"failed","reason":"wiki-rejected","outcome":"failed","claims":0,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 malformed (59.821875ms)
+ℹ {"mode":"malformed","job":"failed","reason":"invalid-output","outcome":"failed","claims":2,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 timeout (58.358709ms)
+ℹ {"mode":"timeout","job":"failed","reason":"network","outcome":"unknown","claims":2,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 interrupt (60.864ms)
+ℹ {"mode":"interrupt","job":"failed","reason":"network","outcome":"unknown","claims":2,"gaps":0}
+✔ Wiki W23 无关问题不保留，无效日期和名称前缀相同的另一对象不能销项 (225.172125ms)
+ℹ tests 46
+ℹ suites 0
+ℹ pass 46
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5670.986125

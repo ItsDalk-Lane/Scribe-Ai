@@ -1,0 +1,31 @@
+✖ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (188.75175ms)
+ℹ {"day":"1970-01-01","accepted":1,"skipped":["duplicate-source","source-excluded"],"jobs":1,"added":0,"sends":1,"status":"success","linked":["M-61ee0528651242cc"],"gaps":["日期是否已经确认？"],"records":[["灯展日期为周五。","active",1],["会场开放。","active",1],["日期待核实。","active",1]]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 274.223625
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55504:32
+✖ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (188.75175ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + undefined
+  - 'M-61ee0528651242cc'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55585:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: 'M-61ee0528651242cc',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

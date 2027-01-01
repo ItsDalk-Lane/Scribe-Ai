@@ -1,5 +1,5 @@
 {
-  "version": "2.8.0",
+  "version": "2.17.1",
   "examples": [
     {
       "stage": "MAIN",
@@ -2253,6 +2253,135 @@
           "T0123456789abcdef"
         ]
       }
+    },
+    {
+      "stage": "WIKI",
+      "name": "分句顺序与例外核验",
+      "input": {
+        "topic": "周报",
+        "verify": {
+          "text": "外发版先列风险，内部版不适用这项要求。",
+          "ids": [
+            "M1",
+            "M2"
+          ]
+        },
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "外发版先列风险。",
+            "when": "",
+            "at": null,
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 1,
+            "scope": "workspace",
+            "text": "内部版没有此规则。",
+            "when": "",
+            "at": null,
+            "refs": [
+              "U2"
+            ]
+          }
+        ]
+      },
+      "output": {
+        "verdict": "supported",
+        "evidence": [
+          {
+            "id": "M1",
+            "part": 0,
+            "offset": 0,
+            "text": "外发版先列风险。",
+            "when": "",
+            "role": "statement"
+          },
+          {
+            "id": "M2",
+            "part": 1,
+            "offset": 0,
+            "text": "内部版没有此规则。",
+            "when": "",
+            "role": "exception"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "用途与编写约束一致",
+      "input": {
+        "topic": "周报",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ],
+        "purpose": "rule",
+        "structure": "对象、触发条件、强度、动作、例外、最近确认。外发例外不能覆盖内部通则，局部偏好不升级。"
+      },
+      "output": {
+        "summary": [
+          {
+            "text": "周报先列风险，再列进展。",
+            "ids": [
+              "M1"
+            ]
+          },
+          {
+            "text": "外发周报只列风险。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "timeline": [
+          {
+            "at": "2026-06-03",
+            "text": "确认周报顺序。",
+            "ids": [
+              "M1"
+            ]
+          },
+          {
+            "at": "2026-06-08",
+            "text": "明确外发周报的例外。",
+            "ids": [
+              "M2"
+            ]
+          }
+        ],
+        "links": [
+          "M1",
+          "M2"
+        ],
+        "gaps": []
+      }
     }
   ],
   "rejects": [
@@ -3155,6 +3284,80 @@
             "backward": false
           }
         ]
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "仅回显引文",
+      "check": "semantic",
+      "base": "分句顺序与例外核验",
+      "replace": {
+        "summary": [],
+        "links": [],
+        "timeline": [],
+        "gaps": []
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "分句冒用例外依据",
+      "check": "semantic",
+      "base": "分句顺序与例外核验",
+      "replace": {
+        "verdict": "supported",
+        "evidence": [
+          {
+            "id": "M2",
+            "part": 1,
+            "offset": 0,
+            "text": "内部版没有此规则。",
+            "when": "",
+            "role": "exception"
+          },
+          {
+            "id": "M1",
+            "part": 0,
+            "offset": 0,
+            "text": "外发版先列风险。",
+            "when": "",
+            "role": "statement"
+          }
+        ]
+      }
+    },
+    {
+      "stage": "WIKI",
+      "name": "决定套用规则用途",
+      "base": "用途与编写约束一致",
+      "check": "inputSemantic",
+      "replace": {
+        "topic": "周报",
+        "items": [
+          {
+            "id": "M1",
+            "v": 1,
+            "scope": "workspace",
+            "text": "周报先列风险，再列进展。",
+            "when": "周报",
+            "at": "2026-06-03",
+            "refs": [
+              "U1"
+            ]
+          },
+          {
+            "id": "M2",
+            "v": 2,
+            "scope": "workspace",
+            "text": "外发周报只列风险。",
+            "when": "外发周报",
+            "at": "2026-06-08",
+            "refs": [
+              "U2"
+            ]
+          }
+        ],
+        "purpose": "decision",
+        "structure": "对象、触发条件、强度、动作、例外、最近确认。外发例外不能覆盖内部通则，局部偏好不升级。"
       }
     }
   ]

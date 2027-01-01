@@ -1,0 +1,24 @@
+✔ Wiki W20 真实会话的发送边界与主题热度 index (477.660667ms)
+ℹ {"mode":"index","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17716,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[323],"recall":0,"packet":18331,"bytes":1626,"tokens":829,"dispatched":1}],"actual":["Td29fd1d13d96c939"],"expected":["Td29fd1d13d96c939"],"other":"T58905bffe0e24357","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":178,"page":{"members":0,"gaps":0,"links":2,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 edge (648.322541ms)
+ℹ {"mode":"edge","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17716,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[517],"recall":0,"packet":18553,"bytes":1820,"tokens":926,"dispatched":1},{"turn":2,"tool":[517,740],"recall":0,"packet":19643,"bytes":2562,"tokens":1297,"dispatched":1},{"turn":3,"tool":[517,740,517],"recall":0,"packet":20480,"bytes":3081,"tokens":1557,"dispatched":1}],"actual":["T3790b5dc60a64765","T5e4d2db6c6454c6f"],"expected":["T3790b5dc60a64765","T5e4d2db6c6454c6f"],"other":"T00900d5b0a744470","attempts":4,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":386,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":386,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 trim (742.865541ms)
+ℹ {"mode":"trim","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17298,"bytes":949,"tokens":491,"dispatched":1}],"actual":[],"expected":[],"other":"T740e5bb1f273429d","attempts":1,"audits":[{"trim":3,"directory":29,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 cancel (259.746709ms)
+ℹ {"mode":"cancel","status":"cancelled","observed":[{"turn":0,"tool":[],"recall":114,"packet":17999,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"T07a3bf084a8a44b5","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 failure (218.497209ms)
+ℹ {"mode":"failure","status":"failed","error":"模型服务请求失败（request-failed）。","observed":[{"turn":0,"tool":[],"recall":114,"packet":17999,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"T12ef04da90904f38","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 unknown (308.212209ms)
+ℹ {"mode":"unknown","status":"failed","error":"模型服务请求失败（request-failed）。","observed":[{"turn":0,"tool":[],"recall":114,"packet":17999,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["T17372458a0044f02"],"expected":["T17372458a0044f02"],"other":"T14bfe1de08a4463b","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 retry (494.476375ms)
+ℹ {"mode":"retry","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":17999,"bytes":1497,"tokens":765,"dispatched":2}],"actual":["T8fb170457d4b4e07"],"expected":["T8fb170457d4b4e07"],"other":"T840ffdf916d4497c","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 direct (256.808083ms)
+ℹ {"mode":"direct","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":17999,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["Ta5f2d3ec3bd0437f"],"expected":["Ta5f2d3ec3bd0437f"],"other":"T104c5a9017ef44b4","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3591.050041

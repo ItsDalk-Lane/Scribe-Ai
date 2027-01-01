@@ -1,0 +1,51 @@
+Bundling test files 1–1 of 1
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (65.176166ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (40.061417ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (92.1185ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (131.904083ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (53.662208ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (200.556875ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (36.353875ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (181.538792ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (25.649208ms)
+✔ Wiki W15 预览后独立页更正和新增不干扰撤销，拆分只移动主成员 (95.276208ms)
+✔ Wiki W21 主任务正常，跨工作区、换接收方、普通对话及计划不越权 (46.353791ms)
+✔ Wiki W27 W28 真实知识库变更订阅、暂停重验、同位置不同文件与接收方撤回 (298.431666ms)
+✔ Wiki W28 彻底清除后另一主题重选相同行也不能绕过抑制，另一条保留 (33.211958ms)
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 merge (113.562833ms)
+ℹ {"action":"merge","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 purpose (103.332667ms)
+ℹ {"action":"purpose","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 correct (93.986459ms)
+ℹ {"action":"correct","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 reapprove (103.299875ms)
+ℹ {"action":"reapprove","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 pause (112.451917ms)
+ℹ {"action":"pause","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (101.706417ms)
+✔ Wiki W27 本批行数、行长、指令、重复定位和越权输入不写不发送 (17.086916ms)
+✔ Wiki W06 W19 关系段、签发间隙、回执分组缺失和乱序、服务重开 (76.524209ms)
+ℹ {"receipts":90,"parts":2,"delayed":true,"postRestart":true}
+✔ Wiki W10 W13 修复悬空的旧归属，连续维护既不丢成员也不重复变更 (29.813542ms)
+✔ Wiki W19 W21 本机接收方走完整发送检查后仍能读到已签发回执 (543.949917ms)
+✖ Wiki W15 W24 两份独立事实才可提议综合页，拒绝、过时和撤销保留原有归属 (12.758083ms)
+ℹ tests 24
+ℹ suites 0
+ℹ pass 23
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2764.492209
+
+✖ failing tests:
+
+test at <tmp>/scribe-tests-FWSspo/orchestration/memoryV2/tests/wikiOperations.test.cjs:216068:33
+✖ Wiki W15 W24 两份独立事实才可提议综合页，拒绝、过时和撤销保留原有归属 (12.758083ms)
+  ReferenceError: canTransferText is not defined
+      at libraryView (<tmp>/scribe-tests-FWSspo/orchestration/memoryV2/tests/wikiOperations.test.cjs:20147:31)
+      at async Object.pages3 [as pages] (<tmp>/scribe-tests-FWSspo/orchestration/memoryV2/tests/wikiOperations.test.cjs:215513:31)
+      at async proposal (<tmp>/scribe-tests-FWSspo/orchestration/memoryV2/tests/wikiOperations.test.cjs:216071:33)
+      at async TestContext.<anonymous> (<tmp>/scribe-tests-FWSspo/orchestration/memoryV2/tests/wikiOperations.test.cjs:216072:32)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7)

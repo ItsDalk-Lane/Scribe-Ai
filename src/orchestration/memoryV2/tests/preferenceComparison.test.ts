@@ -23,6 +23,7 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 	const extracts=new Map<string,Preference|null|undefined>();
 	const conditions=new Map<string,string>();
 	const subjects=new Map<string,string>();
+	const topics=new Map<string,string>();
 	const summaries=new Map<string,string>();
 	const compare: {answer?:(items:typeof packet.options)=>unknown; waiting?:()=>Promise<void>; before?:()=>void}={};
 	const requests:unknown[]=[];
@@ -75,7 +76,7 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 			const text=(input.evidence as {text:string;kind:string}[]).find(e=>e.kind==='user')!.text;
 			const preference=extracts.get(text);
 			const subject=subjects.get(text) ?? preference?.context ?? text.slice(0,4);
-			return response(JSON.stringify({candidates:[{...BELIEF,quote:text,summary:summaries.get(text)??text,subject,topic:subject,when:conditions.get(text)??subject,preference}]}));
+			return response(JSON.stringify({candidates:[{...BELIEF,quote:text,summary:summaries.get(text)??text,subject,topic:topics.get(text)??subject,when:conditions.get(text)??subject,preference}]}));
 		}});
 	const place=async()=>ownerContext({entry:'agent',workspace:workspaceObject(await tempDirectory(t),device)});
 	const [a,b,c,d]=await Promise.all([place(),place(),place(),place()]);
@@ -84,8 +85,74 @@ async function fixture(t:TestContext,embedder?:MemoryV2QuickEmbedder) {
 		await commitTask(h,{workspace:ctx.workspace,id,taskId:id,instruction:text,extra:{refs}});
 		return h.service.backgroundDrain();
 	};
-	return {a,b,c,d,give,compare,screen,screens,rephrases,rewrite,s:h.service,h,requests,deny,conditions,subjects,summaries};
+	return {a,b,c,d,give,compare,screen,screens,rephrases,rewrite,s:h.service,h,requests,deny,conditions,subjects,topics,summaries};
 }
+
+void test('A08 A09 本人肯定被改述且主题不是原词时，只使用完整引文和核实过的场景',async t=>{
+	const {a,b,c,give,s,requests,summaries,subjects,topics,conditions}=await fixture(t);
+	const pref={context:'给初学者解释概念时',action:'先举例再给定义'};
+	const quote=feedback(pref),summary=quote.replace('我很喜欢','用户很喜欢'),topic='举例与定义的顺序';
+	const subject=pref.context.slice(0,-1);
+	const candidate:BackgroundCandidate={...BELIEF,kind:'belief',subject,topic,when:pref.context,summary,quote,preference:pref};
+	const restore=(change:Partial<BackgroundCandidate>,text=quote)=>originalStatement(
+		{...candidate,...change},[{id:'U1',kind:'user',text,at:'2026-06-03'}]);
+	assert.equal(restore({}).summary,quote);
+	assert.equal(restore({}).topic,pref.context);
+	const reported={subject:'用户',topic:subject,summary:'用户喜欢'+pref.action+'的解释方式'};
+	assert.equal(restore(reported).summary,quote);
+	assert.equal(restore(reported).subject,pref.context);
+	for(const change of [{preference:null},{when:'给初学者'},{subject:'同事'},{topic:'技术文档'},
+		{summary:'用户喜欢先举例的解释方式'},{summary:'用户喜欢'+pref.action+'的项目方式'},
+		{summary:'用户不喜欢'+pref.action+'的解释方式'},{summary:'用户喜欢'+pref.action+'，仅限本次'}]) {
+		assert.equal(restore({...reported,...change}).summary,change.summary??reported.summary);
+	}
+	for(const lead of ['青瓷项目','同事说','请帮我','本次']) {
+		assert.equal(restore({...reported,quote:lead+quote},lead+quote).summary,reported.summary);
+	}
+	for(const change of [{preference:null},{subject:'另一个对象'},{when:'给初学者'},{preference:{...pref,action:'先举例'}},
+		{summary:summary.replace('先举例再给定义','先给定义再举例')},{summary:summary.replace('很喜欢','不喜欢')}]) {
+		assert.equal(restore(change).summary,change.summary??summary);
+	}
+	for(const lead of ['青瓷项目','同事说','请帮我','本次']) {
+		assert.equal(restore({quote:lead+quote,summary:lead+summary},lead+quote).summary,lead+summary);
+	}
+	topics.set(quote,topic);summaries.set(quote,summary);subjects.set(quote,subject);conditions.set(quote,pref.context);
+	await give(a,'reworded',pref);
+	assert.deepEqual((await s.listRecords(a)).map(r=>[r.summary,r.conditions]),[[quote,pref.context]]);
+	assert.deepEqual((await s.libraryView(a)).candidates.map(p=>p.supports),[1]);
+	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(await s.listRecords(b),[]);
+	assert.deepEqual(requests,[]);
+});
+
+void test('A08 A09 摘要把本人肯定移到做法前，场景与做法均须逐字相符',async t=>{
+	const {a,b,c,give,s,summaries,subjects,topics,conditions}=await fixture(t);
+	const pref={context:'面向新手讲解概念时',action:'先展示实例再说明定义'};
+	const quote=feedback(pref),summary=pref.context+'，偏好'+pref.action+'。',subject=pref.context.slice(0,-1);
+	const candidate:BackgroundCandidate={...BELIEF,kind:'belief',subject,topic:pref.action,when:pref.context,summary,quote,preference:pref};
+	const restore=(change:Partial<BackgroundCandidate>,text=quote)=>originalStatement(
+		{...candidate,...change},[{id:'U1',kind:'user',text,at:'2026-06-03'}]);
+	assert.equal(restore({}).summary,quote);
+	const leading='用户偏好'+pref.context+pref.action+'。';
+	assert.equal(restore({summary:leading}).summary,quote);
+	for(const invalid of [leading.replace('偏好','不偏好'),leading.replace('面向新手','给专家'),leading+'只限项目']) {
+		assert.equal(restore({summary:invalid}).summary,invalid);
+	}
+	for(const change of [{preference:null},{subject:'同事'},{topic:'青瓷项目'},{when:'面向新手'},
+		{summary:summary.replace('偏好','不偏好')},{summary:summary.replace('新手','专家')},
+		{summary:summary+'只在本次'},{summary:summary.replace(pref.action,'先说明定义再展示实例')}]) {
+		assert.equal(restore(change).summary,change.summary??summary);
+	}
+	for(const lead of ['青瓷项目','同事说','请帮我','仅本次']) {
+		assert.equal(restore({quote:lead+quote},lead+quote).summary,summary);
+	}
+	topics.set(quote,pref.action);summaries.set(quote,summary);subjects.set(quote,subject);conditions.set(quote,pref.context);
+	await give(a,'reordered',pref);
+	assert.deepEqual((await s.listRecords(a)).map(r=>[r.summary,r.conditions]),[[quote,pref.context]]);
+	assert.deepEqual((await s.libraryView(a)).candidates.map(p=>p.supports),[1]);
+	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(await s.listRecords(b),[]);
+});
 
 void test('A08 A09 摘要只漏掉句末肯定时以完整原话入档，缺少个人标记、场景或例外时不能补推',async t=>{
 	const {a,b,c,give,s,requests,summaries}=await fixture(t);
@@ -495,6 +562,32 @@ void test('A09 项目中的解释活动可以留档，但不能把材料转述�
 	}
 	assert.deepEqual(await s.listRecords(b),[]);
 	assert.deepEqual(await s.listRules(c),[]);
+	assert.deepEqual(requests,[]);
+});
+
+void test('A09 条件仅含受众时，项目名与完整活动逐字核对后只在原工作区留档',async t=>{
+	const {a,b,give,s,requests,conditions,subjects,topics}=await fixture(t);
+	const subject='青瓷项目',when='给初学者',context=when+'解释概念时',action='先举例再给定义';
+	const topic=context+action,quote=subject+topic+'，我很喜欢。';
+	const proposal:BackgroundCandidate={...BELIEF,kind:'belief',subject,topic,when,quote,summary:quote,preference:null};
+	const restore=(change:Partial<BackgroundCandidate>,text=quote)=>originalStatement(
+		{...proposal,quote:text,summary:text,...change},[{id:'U1',kind:'user',text,at:'2026-06-03'}]);
+	assert.equal(restore({}).when,subject+context);
+	for(const change of [{topic:context+'先举例'},{topic:context+'先给定义再举例'},{subject:'另一个项目'},
+		{quote:topic+'，我很喜欢。'},{preference:{context,action}},{summary:subject+topic}]) {
+		assert.equal(restore(change).when,when);
+	}
+	for(const prefix of ['同事说','请帮我','转述']) {
+		assert.equal(restore({subject:prefix+subject},prefix+quote).when,when);
+	}
+	const ambiguous=topic.replace('概念','时间概念');
+	assert.equal(restore({topic:ambiguous},quote.replace(topic,ambiguous)).when,when);
+	conditions.set(quote,when);subjects.set(quote,subject);topics.set(quote,topic);
+	await give(a,'scoped-only',null,quote);
+	assert.deepEqual((await s.listRecords(a)).map(r=>[r.summary,r.conditions]),[[quote,subject+context]]);
+	assert.deepEqual((await s.libraryView(a)).candidates,[]);
+	assert.deepEqual(await s.listRules(b),[]);
+	assert.deepEqual(await s.listRecords(b),[]);
 	assert.deepEqual(requests,[]);
 });
 

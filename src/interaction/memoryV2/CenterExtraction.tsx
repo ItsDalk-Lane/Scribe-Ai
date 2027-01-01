@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import type { WikiQuestionTarget } from '../../orchestration/memoryV2/types';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { Textarea } from '../../ui/Textarea';
@@ -85,15 +86,24 @@ function ConversationPicker({data,selected,onChange}:{data:CenterData;selected:s
 	</details>;
 }
 
-export function CenterExtraction({data}:{data:CenterData}) {
+export function CenterExtraction({data,wiki}:{data:CenterData;wiki?:WikiQuestionTarget}) {
 	const {context,workspace,service,busy}=data;
-	const [ids,setIds]=useState(context.conversationId??'');
+	const [ids,setIds]=useState(wiki?'':context.conversationId??'');
 	const [tasks,setTasks]=useState('');
 	const [start,setStart]=useState('');
 	const [end,setEnd]=useState('');
 	const [preview,setPreview]=useState<MemoryV2HistoryPreview>();
 	const [confirm,setConfirm]=useState(false);
 	const [count,setCount]=useState<number>();
+	const ticket=useRef<string|undefined>(undefined);
+	const generation=useRef(0);
+	const discard=()=>{
+		generation.current++;
+		const token=ticket.current;
+		ticket.current=undefined;
+		if(token) void service.cancelHistoryPreview(context,token).catch(()=>undefined);
+	};
+	useEffect(()=>discard,[service,context]);
 	if (data.readOnly) return <p>{tr('memory-v2-readonly-hint')}</p>;
 	if (!workspace || context.conversationKind==='dialog') return <p>{reasonText('workspace-unavailable')}</p>;
 	const recipient=service.backgroundReceivers().extract;
@@ -101,22 +111,33 @@ export function CenterExtraction({data}:{data:CenterData}) {
 	const invalidDates=!!start && !!end && start>end;
 	const conversationIds=parseIds(ids);
 	const taskIds=parseIds(tasks);
-	const invalidate=()=>{setPreview(undefined);setConfirm(false);setCount(undefined);};
+	const invalidate=()=>{discard();setPreview(undefined);setConfirm(false);setCount(undefined);};
 	const scan=()=>void data.run(async()=>{
 		invalidate();
+		const seq=generation.current;
 		const receiver=service.backgroundReceivers().extract;
 		if (!receiver) throw new MemoryV2Error('denied','',{reason:'recipient-missing'});
-		const result=await service.previewHistoryExtraction(context,{conversationIds,recipient:receiver,
+		const result=await service.previewHistoryExtraction(context,{wiki,conversationIds,recipient:receiver,
 			...(taskIds.length && {taskIds}),...(start && {dateStart:start}),...(end && {dateEnd:end})});
-		if (result.workspaceKey!==workspace.key) throw new MemoryV2Error('workspace-unavailable','');
+		if(seq!==generation.current || result.workspaceKey!==workspace.key){
+			await service.cancelHistoryPreview(context,result.token);
+			if(seq!==generation.current)return;
+			throw new MemoryV2Error('workspace-unavailable','');
+		}
+		ticket.current=result.token;
 		setPreview(result);
 	});
 	const enqueue=()=>void data.run(async()=>{
 		if (!preview || !confirm || !preview.available.length || !preview.recipient) return;
-		invalidate();
 		const receiver=service.backgroundReceivers().extract;
-		if (!receiver || receiver.fingerprint!==preview.recipient.fingerprint) throw new MemoryV2Error('denied','',{reason:'recipient-changed'});
-		const grant=await service.authorizeHistoryExtraction(context,{token:preview.token,recipient:receiver,confirm:true});
+		if (!receiver || receiver.fingerprint!==preview.recipient.fingerprint||ticket.current!==preview.token){
+			invalidate();
+			throw new MemoryV2Error('denied','',{reason:'recipient-changed'});
+		}
+		ticket.current=undefined;
+		invalidate();
+		const grant=await service.authorizeHistoryExtraction(context,{token:preview.token,recipient:receiver,confirm:true})
+			.catch(async error=>{await service.cancelHistoryPreview(context,preview.token);throw error;});
 		const enqueued=await service.backgroundEnqueueHistory(context,grant);
 		setCount(enqueued);data.refresh();
 	});
@@ -127,6 +148,7 @@ export function CenterExtraction({data}:{data:CenterData}) {
 	return <section className="mvc-stack">
 		<h2>{t('Extract from history','历史提炼','歷程提煉')} · {workspaceLabel(workspace)}</h2>
 		<small>{workspace.canonicalPath}</small>
+		{wiki && <p>{wiki.question} · {wiki.topic}</p>}
 		<p>{t('Enter one ID per line. The preview reads only the selected conversations locally. Excluded and incomplete tasks are skipped.',
 			'每行一个编号。预览只在本机读取指定会话，跳过被排除和未完成的任务。','每行一個編號。預覽只在本機讀取指定對話，略過已排除和未完成的任務。')}</p>
 		<ConversationPicker data={data} selected={conversationIds} onChange={next=>{invalidate();setIds(next.join('\n'));}}/>
@@ -145,6 +167,15 @@ export function CenterExtraction({data}:{data:CenterData}) {
 		<Button disabled={busy || !data.enabled || !recipient || !conversationIds.length || invalidDates} onClick={scan}>{tr('memory-v2-preview')}</Button>
 		{preview && <section className="mvc-preview mvc-stack">
 			<Bounds preview={preview}/>
+			{!!preview.suggestions?.length && <div className="mvc-stack">
+				<small>{t('These messages mention the topic and the missing field. Pick one to narrow the batch, then preview again.',
+					'以下用户原话同时提到了主题和待核实字段。选择一项可缩小批次，之后请重新预览。',
+					'以下使用者原話同時提到主題和待核實欄位。選一項可縮小批次，之後請重新預覽。')}</small>
+				{preview.suggestions.map(s=><Action key={s.conversationId+':'+s.taskId} disabled={busy} onClick={()=>{
+					invalidate();setIds(s.conversationId);setTasks(s.taskId);
+					if(s.day){setStart(s.day);setEnd(s.day);}
+				}}>{s.conversationId} · {s.taskId} {s.day&&' · '+s.day+' UTC'}</Action>)}
+			</div>}
 			<details open><summary>{t('Eligible tasks','可提炼任务','可提煉任務')} · {preview.available.length}</summary>
 				{preview.available.map(item=><p key={item.conversationId+':'+item.taskId}>{item.conversationId} · {item.taskId}</p>)}
 			</details>

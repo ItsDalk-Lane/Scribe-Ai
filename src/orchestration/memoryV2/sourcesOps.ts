@@ -1,4 +1,4 @@
-import { invalidateDocument, liveDocument } from './wikiDocuments';
+import { checkDocuments, liveDocument } from './wikiDocuments';
 import { canTransferRecord } from './materialPolicy';
 import type { SqliteDatabase } from '../knowledge/sqlite';
 import { inTransaction } from './db';
@@ -238,7 +238,7 @@ async function reverifySourceById(rt: MemoryV2Internal, sourceId: string): Promi
 	if (rowString(initial, 'status') === 'blocked') return mapSource(initial);
 	if (rowString(initial, 'kind') === 'manual') return mapSource(initial);
 	if (rowString(initial,'kind')==='document') {
-		if(!liveDocument(rt,db,sourceId)) inTransaction(db,()=>invalidateDocument(db,sourceId,rt.now()));
+		await checkDocuments(rt);
 		return mapSource(getSourceRow(db,sourceId)!);
 	}
 	if (!rt.conversations) throw new MemoryV2Error('unavailable', '没有可读取的已提交会话存储。');

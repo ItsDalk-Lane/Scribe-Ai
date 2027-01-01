@@ -1,0 +1,10 @@
+{"source":"f6bc398eaa67e851eb6605ef8b7f86220cb6c8b77156155c1708e6694f4af6fb","bundle":"2db8705f0c34951db858cc48c6e97b81a79f374517ffd2d404f561d8a12a9490","corpus":"516e1cbcd6e96ad3a6c26d0795d7a541d5e5992b5235b732aa857152804c7fff","seed":729694,"repeat":1,"model":"scribe-wiki-eval","destination":"http://127.0.0.1:1234/v1/chat/completions"}
+{"completed":4,"calls":12,"errors":0}
+ℹ tests 0
+ℹ suites 0
+ℹ pass 0
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33271.689542

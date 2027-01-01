@@ -1,0 +1,48 @@
+✔ Wiki W27 核对中断及最终载荷复验 oversize (75.857666ms)
+✔ Wiki W27 核对中断及最终载荷复验 mutate (24.331916ms)
+✔ Wiki W27 核对中断及最终载荷复验 cancel (20.34875ms)
+✔ Wiki W27 核对中断及最终载荷复验 interrupted (28.71775ms)
+✔ Wiki W27 核对中断及最终载荷复验 returned (26.945791ms)
+✖ Wiki W27 核对中断及最终载荷复验 output-limit (18.732333ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 5
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 286.463417
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55295:34
+✖ Wiki W27 核对中断及最终载荷复验 output-limit (18.732333ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    Comparison {
+  +   details: undefined
+  -   details: {
+  -     reason: 'document-check-limit'
+  -   }
+    }
+  
+      at async TestContext.<anonymous> (<work>/suite.cjs:55317:35)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: MemoryV2Error: 本批核对已失效、被中断或超出可用范围，请重新预览。
+        at reject (<work>/suite.cjs:16614:9)
+        at reviewDocuments (<work>/suite.cjs:16705:12)
+        at async documentBatch (<work>/suite.cjs:16852:33)
+        at async Object.wikiDocuments (<work>/suite.cjs:54154:23)
+        at async waitForActual (node:assert:646:5)
+        at async strict.rejects (node:assert:769:25)
+        at async TestContext.<anonymous> (<work>/suite.cjs:55317:35)
+        at async Test.run (node:internal/test_runner/test:1313:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:897:7),
+    expected: { details: { reason: 'document-check-limit' } },
+    operator: 'rejects',
+    diff: 'simple'
+  }

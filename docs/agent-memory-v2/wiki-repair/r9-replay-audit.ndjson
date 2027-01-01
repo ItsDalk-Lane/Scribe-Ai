@@ -1,0 +1,3 @@
+{"phase":"audit","tools":[{"digest":"03a2553404df7e3b4861b8a8fead02b792e893d3cce9a5441507a3f70ea90f74","tokens":353,"wiki":{"members":1,"gaps":0,"links":1,"continuation":false}},{"digest":"5cdf378fa883b33552a3fa0a424c9eca5f6192854ca1a0cc4036b43c639e3204","tokens":191,"wiki":{"members":1,"gaps":0,"links":0,"continuation":true}},{"digest":"07c86bf092ead3b1c78a8f293d92eb9e8cb807c2667485ac5d625a262887c8b6","tokens":146,"wiki":{"members":0,"gaps":0,"links":2,"continuation":false}}],"tamperRejected":2}
+{"phase":"active","verified":3,"afterRevocation":3,"parts":2,"markers":90}
+{"phase":"reopen","blocked":90,"parts":2,"invalidGroups":3,"manual":1}

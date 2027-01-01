@@ -2,8 +2,9 @@ import { PI_AI_VERSION } from '@earendil-works/pi-ai';
 import { embeddingName } from './embeddingProfiles';
 import type { ModelCatalogDetails, ModelCatalogEvidence, ModelCatalogField, ModelCatalogModelType, ModelCatalogResult, ProviderModelInfo, Transport } from '../types';
 import { openCodeCatalogProtocol } from './openCodeModels';
-import { addProviderCapabilityEvidence } from './providerCapabilityEvidence';
+import { addProviderCapabilityEvidence, bundledEfforts, documentedEffort, effortRoute } from './providerCapabilityEvidence';
 import { isVolcengineSubscriptionProvider } from './extraProviders';
+import { officialEffortSite } from './effortDiscovery';
 
 interface ModelsDevProviderMapping {
 	readonly catalogId: string;
@@ -106,6 +107,10 @@ interface CatalogRow {
 	n_ctx_train?: unknown;
 	meta?: { n_ctx_train?: unknown; context_length?: unknown };
 	effort?: { supported_levels?: unknown; default_level?: unknown };
+	supported_reasoning_levels?: unknown;
+	supported_reasoning_efforts?: unknown;
+	default_reasoning_level?: unknown;
+	default_reasoning_effort?: unknown;
 	features?: { tools?: { function_calling?: unknown }; structured_outputs?: { json_schema?: unknown } };
 	token_limits?: { context_window?: unknown; max_output_token_length?: unknown };
 	supportedGenerationMethods?: unknown;
@@ -311,6 +316,59 @@ function catalogThinkingOff(row: CatalogRow, efforts: readonly string[], map: { 
 	return offValue ?? (toggle || reported?.mandatory === false ? true : undefined);
 }
 
+/** 可选项没有顺序语义。显式的默认关闭、空列表和互相矛盾的声明都不能被其他目录补成高档。 */
+function catalogEfforts(row: CatalogRow): Pick<ModelCatalogDetails, 'supportedEfforts' | 'defaultEffort'> {
+	const reasoning = row.reasoning as { supported_efforts?: unknown; default_effort?: unknown; default_enabled?: unknown } | null;
+	const choices = [reasoning?.supported_efforts, row.supported_reasoning_levels, row.supported_reasoning_efforts]
+		.filter(Array.isArray).map(items => catalogStrings(items.map((item: unknown) =>
+			typeof item === 'object' && item !== null && 'effort' in item ? item.effort : item)) ?? []);
+	const supportedEfforts = choices.reduce<string[] | undefined>((a, b) => a?.filter(level => b.includes(level)) ?? b, undefined);
+	const defaults = [reasoning?.default_effort, row.effort?.default_level, row.default_reasoning_level, row.default_reasoning_effort]
+		.filter(value => value != null);
+	const first = defaults[0];
+	if (reasoning?.default_enabled === false) return { supportedEfforts, defaultEffort: 'off' };
+	if (first !== undefined && (typeof first !== 'string' || !/^[a-z][a-z0-9_-]*$/iu.test(first) || defaults.some(v => v !== first))) {
+		return { supportedEfforts: [] };
+	}
+	return { supportedEfforts, defaultEffort: typeof first === 'string' ? first : undefined };
+}
+
+/** 账户目录缺少档位时，从本服务的公开目录批量补缺。只查固定地址，绝不附带账户凭据或查询的型号。 */
+export async function supplementAccountEfforts(account: ModelCatalogResult, fetch: Transport['fetch'],
+	signal: AbortSignal): Promise<ModelCatalogResult> {
+	const ids = new Set(account.models.filter(id => {
+		const row = account.details?.get(id);
+		return row?.reasoning !== false && (!row?.type || row.type === 'text')
+			&& row?.supportedEfforts === undefined && row?.reportedThinkingLevels === undefined && row?.defaultEffort === undefined;
+	}));
+	if (!ids.size) return account;
+	const base = 'https://openrouter.ai/api/v1';
+	const timed = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+	const page = await fetchCatalogJson(fetch, new URL(base + '/models'), { accept: 'application/json' }, timed)
+		.catch(() => undefined) as CatalogPage | undefined;
+	signal.throwIfAborted();
+	if (!Array.isArray(page?.data)) return account;
+	const details = new Map(account.details);
+	const seen = new Set<string>();
+	for (const row of page.data) {
+		const id = row?.id;
+		if (typeof id !== 'string' || !ids.has(id)) continue;
+		if (seen.has(id)) {
+			details.set(id, account.details?.get(id) ?? {});
+			continue;
+		}
+		seen.add(id);
+		if (row.enabled === false || row.archived === true || row.reasoning === false || !isChatModel(row, id, 'openrouter')) continue;
+		const { supportedEfforts, defaultEffort } = catalogEfforts(row);
+		if (!supportedEfforts?.length || !defaultEffort) continue;
+		const proof = { source: 'provider' as const, effortRoute: effortRoute('openrouter', base, 'openai-completions', id) };
+		const entry = details.get(id);
+		details.set(id, { ...entry, supportedEfforts, defaultEffort,
+			evidence: { ...entry?.evidence, supportedEfforts: proof, defaultEffort: proof } });
+	}
+	return { ...account, details };
+}
+
 function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDetails {
 	const parameters = catalogStrings(row.supported_parameters);
 	const caps = row.capabilities;
@@ -333,10 +391,9 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 	const levels = reportedLevels?.length ? reportedLevels : effortLevels ?? catalogStrings(reasoning?.effort) ?? catalogStrings(row.effort?.supported_levels);
 	const map = row.thinkingLevelMap && typeof row.thinkingLevelMap === 'object' && !Array.isArray(row.thinkingLevelMap)
 		? row.thinkingLevelMap as { off?: unknown } : undefined;
-	const reported = row.reasoning as { supported_efforts?: unknown; default_effort?: unknown } | null;
-	const supportedEfforts = catalogStrings(reported?.supported_efforts);
-	const defaultEffort = reported?.default_effort ?? row.effort?.default_level;
-	const thinkingOff = catalogThinkingOff(row, [...(levels ?? []), ...supportedEfforts ?? []], map);
+	const { supportedEfforts, defaultEffort } = catalogEfforts(row);
+	const offOptions = catalogStrings((row.reasoning as { supported_efforts?: unknown } | null)?.supported_efforts);
+	const thinkingOff = catalogThinkingOff(row, [...levels ?? [], ...offOptions ?? []], map);
 	const loadedContextWindow = positiveInteger(row.loaded_context_length);
 	const fields: ModelCatalogDetails = {
 		type: catalogModelType(row, providerId),
@@ -363,7 +420,7 @@ function readCatalogDetails(row: CatalogRow, providerId: string): ModelCatalogDe
 		reportedThinkingLevels: levels?.map((level, index) => index === 0 && level === thinkingOff ? 'off' : level)
 			.filter((level) => level !== thinkingOff),
 		supportedEfforts,
-		defaultEffort: typeof defaultEffort === 'string' ? defaultEffort : undefined,
+		defaultEffort,
 		thinkingOff,
 	};
 	// 缺失字段保留给其他来源补齐，明确的 false 则保留。
@@ -432,7 +489,11 @@ export function sourceModelCatalogDetails(details: ReadonlyMap<string, ModelCata
 	const evidence = { source, ...(checkedAt && { checkedAt }) };
 	return new Map([...details ?? []].map(([id, row]) => [id, {
 		...row, ...(catalogFields(row).length && {
-			evidence: Object.fromEntries(catalogFields(row).map((field) => [field, row.evidence?.[field] ?? evidence])),
+			evidence: Object.fromEntries(catalogFields(row).map((field) => {
+				const existing = row.evidence?.[field];
+				const mark = existing?.effortRoute && checkedAt && !existing.checkedAt ? { ...existing, checkedAt } : existing;
+				return [field, mark ?? evidence];
+			})),
 		}),
 	}]));
 }
@@ -536,6 +597,11 @@ export function documentedModelDetails(providerId: string): ReadonlyMap<string, 
 export function documentedRouteDetails(providerId: string, model: string, api: string, baseUrl: string): ModelCatalogDetails | undefined {
 	const url = URL.parse(baseUrl);
 	if (url?.protocol !== 'https:') return undefined;
+	// 当前官方路由明确要求推理时，不能借另一服务商的同名型号发送关闭值。
+	const effort = documentedEffort(providerId, baseUrl, api, model);
+	if (effort?.requiresReasoning) {
+		return { thinkingOff: false, evidence: { thinkingOff: { source: 'docs', checkedAt: effort.checkedAt } } };
+	}
 	const path = url.pathname.replace(/\/$/u, '');
 	if (providerId === 'azure' && /\.(?:openai\.azure\.com|services\.ai\.azure\.com)$/u.test(url.hostname)
 		&& /^\/(?:openai(?:\/v1)?\/?)?$/u.test(url.pathname)
@@ -741,6 +807,10 @@ export async function fetchModelList(
 			const chat = isChatModel(row, id, providerId, nonChat);
 			if (chat) models.add(id);
 			if (chat || catalogModelType(row, providerId) !== undefined) addCatalogRow(details, id, row, providerId);
+			if (chat && providerId === 'openrouter' && url.origin === 'https://openrouter.ai'
+				&& (url.pathname === '/api/v1/models/user' || url.pathname === '/api/v1/models')) {
+				confirmPublicEfforts(details.get(id), 'provider', effortRoute(providerId, 'https://openrouter.ai/api/v1', 'openai-completions', id));
+			}
 		}
 		const nextLink = page?.links?.next;
 		if (typeof nextLink === 'string' && nextLink) {
@@ -804,7 +874,17 @@ function normalizeCatalogAddress(address: string): string {
 	return address.replace(/\/+$/u, '').replace(/\$\{/gu, '{');
 }
 
-type ModelsDevProviderEntry = { api?: string; npm?: string; models?: Record<string, CatalogRow | null> };
+/** 只对同一连接的具体字段背书。等价域名、跨协议和仅补充固有规格的条目不参与选档。 */
+function confirmPublicEfforts(details: ModelCatalogDetails | undefined, source: 'provider' | 'pi' | 'models.dev',
+	route: string, checkedAt?: string) {
+	if (!details) return;
+	for (const field of ['supportedEfforts', 'defaultEffort', 'reportedThinkingLevels'] as const) {
+		if (details[field] === undefined) continue;
+		(details.evidence ??= {})[field] = { source, effortRoute: route, ...(checkedAt && { checkedAt }) };
+	}
+}
+
+type ModelsDevProviderEntry = { id?: string; doc?: string; api?: string; npm?: string; models?: Record<string, CatalogRow | null> };
 
 function resolveModelsDevProvider(
 	providerId: string,
@@ -818,6 +898,18 @@ function resolveModelsDevProvider(
 		if (providers[id]) return { mapping, entry: providers[id] };
 	}
 	return { mapping };
+}
+
+/** 只把新鲜目录当作官网线索。通用接入包必须有完全一致的 API 地址，专属包可由目录身份和官方域名共同核对。 */
+export function readEffortSite(providerId: string, data: unknown, baseUrl: string, protocol: string) {
+	const { mapping, entry } = resolveModelsDevProvider(providerId, data as Record<string, ModelsDevProviderEntry> | undefined);
+	if (!entry || mapping?.enrichmentOnly || entry.id !== (mapping?.catalogId ?? providerId) || typeof entry.doc !== 'string') return;
+	const declared = entry.npm && publicCatalogProtocols.get(entry.npm);
+	if (declared && protocol !== declared) return;
+	if (entry.api === undefined) {
+		if (entry.npm !== '@ai-sdk/' + entry.id) return;
+	} else if (typeof entry.api !== 'string' || normalizeCatalogAddress(entry.api) !== normalizeCatalogAddress(baseUrl)) return;
+	return officialEffortSite(providerId, baseUrl, protocol, entry.doc);
 }
 
 function isEquivalentCatalogAddress(
@@ -838,7 +930,7 @@ function isEquivalentCatalogAddress(
 	return Boolean(mapping?.matchAddress?.(address, publicAddress));
 }
 
-export function readModelsDevCatalog(providerId: string, data: unknown, connection: CatalogConnection, checkedAt?: string) {
+export function readModelsDevCatalog(providerId: string, data: unknown, connection: CatalogConnection, checkedAt?: string, stale = false) {
 	const providers = data as Record<string, ModelsDevProviderEntry> | undefined;
 	const { mapping, entry: provider } = resolveModelsDevProvider(providerId, providers);
 	const details = new Map<string, ModelCatalogDetails>();
@@ -875,6 +967,10 @@ export function readModelsDevCatalog(providerId: string, data: unknown, connecti
 		if (!sharedRouterCatalog && typeof provider?.api === 'string' && !connection.protocol && route?.api !== 'openai-completions'
 			&& !(providerId === 'openrouter' && !route)) continue;
 		addCatalogRow(details, id, row, providerId);
+		if (!stale && address === publicAddress && protocol && publicProtocol === protocol
+			&& (!row.id || row.id === id) && row.status !== 'deprecated' && row.archived !== true && row.enabled !== false) {
+			confirmPublicEfforts(details.get(id), 'models.dev', effortRoute(providerId, baseUrl, protocol, id), checkedAt);
+		}
 		if (exactAddress && publicProtocol === protocol && row.status !== 'deprecated' && row.archived !== true && row.enabled !== false) {
 			const type = catalogModelType(row, providerId);
 			if (type && type !== 'text') specializedModels.push(id);
@@ -979,6 +1075,7 @@ export function readPiModelCatalog(catalog: unknown, providerId = '', connection
 		if (!type) continue;
 		const id = catalogId(row);
 		if (!id) continue;
+		let routeKey: string | undefined;
 		if (connection) {
 			const route = routes.get(id);
 			const protocol = route?.api || connection.protocol;
@@ -987,11 +1084,17 @@ export function readPiModelCatalog(catalog: unknown, providerId = '', connection
 			const matches = Boolean(protocol && baseUrl && row.api === protocol
 				&& normalizeCatalogAddress(row.baseUrl) === normalizeCatalogAddress(baseUrl));
 			if (!matches && !openCodeCatalogProtocol(providerId, row.api, row.recommended_api, row.baseUrl)) continue;
+			if (matches && row.id === id) routeKey = effortRoute(providerId, baseUrl, protocol, id);
 		}
 		if (type === 'text') models.add(id);
 		addCatalogRow(details, id, row, providerId);
 		const entry = details.get(id);
 		if (entry) {
+			if (routeKey && type === 'text') {
+				const levels = bundledEfforts(row.thinkingLevelMap);
+				if (levels.length && !entry.supportedEfforts) entry.supportedEfforts = levels;
+				confirmPublicEfforts(entry, 'pi', routeKey);
+			}
 			// Pi's input modalities describe the model, not the video format accepted by Scribe's route.
 			if (entry.inputModalities?.includes('video')) {
 				const confirmed = entry.inputModalities.filter((value) => value !== 'video');

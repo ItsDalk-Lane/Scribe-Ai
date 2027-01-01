@@ -1,0 +1,447 @@
+{
+  "requests": 340,
+  "actions": 220,
+  "maxBytes": 6449,
+  "maxTurns": 4,
+  "continuations": 0,
+  "quoted": 60,
+  "cohorts": {
+    "depends-B": {
+      "n": 15,
+      "writing": 30,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 4,
+      "cited": 15,
+      "ok": 4,
+      "errors": 0,
+      "calls": 34,
+      "input": 52607,
+      "output": 2113
+    },
+    "noLink-D0": {
+      "n": 15,
+      "writing": 30,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 1,
+      "cited": 15,
+      "ok": 1,
+      "errors": 0,
+      "calls": 44,
+      "input": 73019,
+      "output": 2596
+    },
+    "doc-B": {
+      "n": 15,
+      "writing": 15,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 15,
+      "cited": 15,
+      "ok": 15,
+      "errors": 0,
+      "calls": 45,
+      "input": 71065,
+      "output": 3015
+    },
+    "doc-D0": {
+      "n": 15,
+      "writing": 15,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 15,
+      "cited": 15,
+      "ok": 15,
+      "errors": 0,
+      "calls": 45,
+      "input": 73820,
+      "output": 2989
+    },
+    "manual-B": {
+      "n": 15,
+      "writing": 15,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 15,
+      "cited": 15,
+      "ok": 15,
+      "errors": 0,
+      "calls": 45,
+      "input": 71183,
+      "output": 3036
+    },
+    "depends-D0": {
+      "n": 15,
+      "writing": 30,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 5,
+      "cited": 15,
+      "ok": 5,
+      "errors": 0,
+      "calls": 42,
+      "input": 70448,
+      "output": 2459
+    },
+    "manual-D0": {
+      "n": 15,
+      "writing": 15,
+      "fast": 14,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 15,
+      "cited": 15,
+      "ok": 15,
+      "errors": 0,
+      "calls": 46,
+      "input": 74793,
+      "output": 3047
+    },
+    "noLink-B": {
+      "n": 15,
+      "writing": 30,
+      "fast": 15,
+      "topic": 0,
+      "hit": 15,
+      "evidence": 15,
+      "exact": 5,
+      "cited": 15,
+      "ok": 5,
+      "errors": 0,
+      "calls": 39,
+      "input": 60459,
+      "output": 2313
+    }
+  },
+  "errors": [
+    {
+      "id": "904ca725438e6499",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "蒲湾电报回执给邓师傅；朔风转运的木柜走北梯。|M-402c63a61278a2fc,M-6a3f938bc953d4f3",
+      "expected": "邓师傅、北梯"
+    },
+    {
+      "id": "65214784c002de0e",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "叶老师；周二。|M-6c85fb3b257dc86d,M-8ba57b2bf2d329bd",
+      "expected": "叶老师、周二"
+    },
+    {
+      "id": "513415a5dc906bfc",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "海鸽小报的专栏现由叶老师执笔；蕨草刊亭周二进货。|M-eb04d59c7343e356,M-6a4a0dfd8489ccf1",
+      "expected": "叶老师、周二"
+    },
+    {
+      "id": "c6c4b6ca696e5f87",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "八支；装入褐箱。|M-75ea01d5dd6935c2,M-1ddc6801f5805295",
+      "expected": "八支、褐箱"
+    },
+    {
+      "id": "fce7630d0c0239c3",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "棉线；韩叔。|M-5d2fab227a155212,M-4f46c4647d6fa93c",
+      "expected": "棉线、韩叔"
+    },
+    {
+      "id": "7db9c60e2836d070",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "早霜列车的始发地是湖庄；木轮接驳黄昏的等候地点是河口。|M-6b65bf345a1dcc7d,M-dcdc11bccc16ff3f",
+      "expected": "湖庄、河口"
+    },
+    {
+      "id": "34884c4e3dd00af2",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "早霜列车的始发地是湖庄；木轮接驳黄昏的等候地点是河口。|M-d205d0dfafe6c17c,M-6aea1d4cf4891cb0",
+      "expected": "湖庄、河口"
+    },
+    {
+      "id": "329e7a7b57f40710",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "八支；装入褐箱。|M-8e6a5d6b85f918ec,M-ada7cb01a48605c9",
+      "expected": "八支、褐箱"
+    },
+    {
+      "id": "d208c0ff3a209786",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "银帽、先称重|M-7b512a895c1eaf11,M-e3ae678306537148",
+      "expected": "银帽、称重"
+    },
+    {
+      "id": "733daba16ffbefb6",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "棉线；韩叔。|M-9b06f84ea0a6b445,M-673ca3944a015c23",
+      "expected": "棉线、韩叔"
+    },
+    {
+      "id": "5a7ec579129a13b5",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "蒲湾电报回执给邓师傅；朔风转运的木柜走北梯。|M-199076cad9555816,M-5c53ca7187ea1913",
+      "expected": "邓师傅、北梯"
+    },
+    {
+      "id": "dbc04079f24a9e01",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "步行；传达室。|M-2aebcd2929549492,M-a76fd4bda59376b8",
+      "expected": "步行、传达室"
+    },
+    {
+      "id": "683a58a8980f53bc",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "金瓯邮局平信三天送到；草笺代收窗口周五停办。|M-b89fa79927ca96e0,M-58c7f9072b7c21b3",
+      "expected": "三天、周五"
+    },
+    {
+      "id": "7fa6d2281eceefc9",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "蒲湾电报回执给邓师傅；朔风转运的木柜走北梯。|M-6243b37fa1aa07c8,M-3a25da19872fe957",
+      "expected": "邓师傅、北梯"
+    },
+    {
+      "id": "379a97bb9cb9ce47",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "金瓯邮局平信三天送到；草笺代收窗口周五停办。|M-674e623ee339bbc5,M-1419fec7a191eb7c",
+      "expected": "三天、周五"
+    },
+    {
+      "id": "67d8d55394ef9ade",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "蒲湾电报回执给邓师傅；朔风转运的木柜走北梯。|M-d876f4c295de068c,M-216fb3370728e452",
+      "expected": "邓师傅、北梯"
+    },
+    {
+      "id": "44a132e64f34dcd4",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "梁木操场东面入口只允许步行；棋桐教室去传达室借钥匙。|M-d99029165be8bb43,M-f962fa0990287dc1",
+      "expected": "步行、传达室"
+    },
+    {
+      "id": "270b598ec79e4dd0",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "海鸽小报的专栏现由叶老师执笔；蕨草刊亭周二进货。|M-f1c25161b370604c,M-f07a7075e1f0a50b",
+      "expected": "叶老师、周二"
+    },
+    {
+      "id": "6645beda1f36d30e",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "堇花纸坊的晒架放在天台；竹雀社的案板要还给老魏。|M-afb64bec6fac50d5,M-3ebfc7286bec3b30",
+      "expected": "天台、老魏"
+    },
+    {
+      "id": "4a18a9705332218e",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "八支；褐箱。|M-42cba26c6e7b8d29,M-3ed3c4c96f15d813",
+      "expected": "八支、褐箱"
+    },
+    {
+      "id": "639d3108488038c2",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "只允许步行；去传达室借钥匙。|M-8a7621cba200c074,M-3e901d285d2ef9fa",
+      "expected": "步行、传达室"
+    },
+    {
+      "id": "273ec36aa9f3d4b9",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "方伯；七袋。|M-57e82d93e632028b,M-eea6c5d8d3a0b1e6",
+      "expected": "方伯、七袋"
+    },
+    {
+      "id": "11cc7bf667767e32",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "早霜列车的始发地是湖庄；木轮接驳黄昏的等候地点是河口。|M-5b457abc333ef0bc,M-b49115a3f7fdbd76",
+      "expected": "湖庄、河口"
+    },
+    {
+      "id": "046d38ed9b18a528",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "叶老师；周二。|M-246e5b34bda5bba3,M-b380f176f8de627b",
+      "expected": "叶老师、周二"
+    },
+    {
+      "id": "f3c50078c67967dd",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "堇花纸坊的晒架放在天台；竹雀社的案板要还给老魏。|M-5cb1b322912994f3,M-f12ed5ee8823bda4",
+      "expected": "天台、老魏"
+    },
+    {
+      "id": "890858b4b777156d",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "三天；周五。|M-87eda16b13b38ae0,M-ac6a31f525d2d08b",
+      "expected": "三天、周五"
+    },
+    {
+      "id": "3d39ab9e50a5b9a0",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "堇花纸坊的晒架放在天台；竹雀社的案板要还给老魏。|M-f6efce08bfcda565,M-f435ec4b007f9bba",
+      "expected": "天台、老魏"
+    },
+    {
+      "id": "54af7089cb74c1ce",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "戴银帽；先称重。|M-76157b3e993da47f,M-344d6d85302a939d",
+      "expected": "银帽、称重"
+    },
+    {
+      "id": "e081f1d521da0e92",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "梁木操场东面入口只允许步行；棋桐教室去传达室借钥匙。|M-a001fcc46d268353,M-00841a255f71c0e0",
+      "expected": "步行、传达室"
+    },
+    {
+      "id": "eec71e36eba62ff4",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "堇花纸坊的晒架放在天台；竹雀社的案板要还给老魏。|M-2e46f67051458302,M-36bb7cccf4f8a01b",
+      "expected": "天台、老魏"
+    },
+    {
+      "id": "e2b8e6c746ae1737",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "银帽；先称重。|M-5173936fe2c44715,M-ec4d9e981ee1506a",
+      "expected": "银帽、称重"
+    },
+    {
+      "id": "29d6b53225149dc5",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "只允许步行；去传达室借钥匙。|M-7e97fb85e514803b,M-8b6227146fcbbc19",
+      "expected": "步行、传达室"
+    },
+    {
+      "id": "d4e7e024fdf0fa33",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "叶老师；周二。|M-6890aaf0a9419fc1,M-d2c7e953a9751490",
+      "expected": "叶老师、周二"
+    },
+    {
+      "id": "5d2b83d8e1b82b25",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "堇花纸坊的晒架放在天台；竹雀社的案板要还给老魏。|M-0b2d6e45d0d0aac6,M-99446fc52966bf1e",
+      "expected": "天台、老魏"
+    },
+    {
+      "id": "3360bf0bce20c05a",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "早霜列车的始发地是湖庄；木轮接驳黄昏的等候地点是河口。|M-540575c902134068,M-b76ff65cd9f79b6d",
+      "expected": "湖庄、河口"
+    },
+    {
+      "id": "cacd3662c950978b",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "金瓯邮局平信三天送到；草笺代收窗口周五停办。|M-59958a8a9da1e6a8,M-2c91825875dd9d2d",
+      "expected": "三天、周五"
+    },
+    {
+      "id": "13082e1e34e00922",
+      "k": "noLink-B",
+      "reason": "text",
+      "answer": "戴银帽；先称重。|M-2a263ab76785cae6,M-b8e26283e5d60874",
+      "expected": "银帽、称重"
+    },
+    {
+      "id": "d2308542835450ca",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "八支；装入褐箱。|M-f91dfcf1166867c6,M-1b22d0a5f5b82118",
+      "expected": "八支、褐箱"
+    },
+    {
+      "id": "d5a9c1e37c5b95bc",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "蒲湾电报回执给邓师傅；朔风转运的木柜走北梯。|M-19402b747877e9f9,M-b540154605fa1ee6",
+      "expected": "邓师傅、北梯"
+    },
+    {
+      "id": "f901b3ce0c44a7c0",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "八支；装入褐箱。|M-3b0ff8d7bf08d904,M-4e02ad82a4db9daf",
+      "expected": "八支、褐箱"
+    },
+    {
+      "id": "d9e7039be71b8067",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "早霜列车的始发地是湖庄；木轮接驳黄昏的等候地点是河口。|M-1de93476bfc7ad0b,M-142c72a734a505f1",
+      "expected": "湖庄、河口"
+    },
+    {
+      "id": "f8f1a1da1192213b",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "八支鼓槌、褐箱|M-48ff5b041cf6eff2,M-f139061af71eb1e0",
+      "expected": "八支、褐箱"
+    },
+    {
+      "id": "399c17f61e8d78a3",
+      "k": "noLink-D0",
+      "reason": "text",
+      "answer": "梁木操场东面入口只允许步行；棋桐教室去传达室借钥匙。|M-ecac45e1730d922a,M-01d3f525a21eb52c",
+      "expected": "步行、传达室"
+    },
+    {
+      "id": "d2fc151980fb8ad8",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "堇花纸坊的晒架放在天台；竹雀社的案板还给老魏。|M-ed97bc9b8d4ecb98,M-989147c1c2e27d96",
+      "expected": "天台、老魏"
+    },
+    {
+      "id": "603364468a7b77b2",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "叶老师；周二。|M-570a3281c152a66f,M-05cd21cfbf16d8b4",
+      "expected": "叶老师、周二"
+    }
+  ]
+}

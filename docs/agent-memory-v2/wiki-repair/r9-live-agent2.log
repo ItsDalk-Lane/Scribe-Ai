@@ -1,0 +1,46 @@
+Bundling test files 1–1 of 1
+wiki-probe-failure 2 3 Error [
+  '    at verifyAccess (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:200440:21)',
+  '    at async Object.beforeSend (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:200610:11)'
+]
+wiki-probe-failure 3 4 Error [
+  '    at verifyAccess (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:200440:21)',
+  '    at async Object.beforeSend (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:200610:11)'
+]
+wiki-probe-failure 4 5 Error [
+  '    at verifyAccess (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:200440:21)',
+  '    at async Object.beforeSend (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:200610:11)'
+]
+wiki-probe-failure 5 5 AssertionError [
+  '    at Object.localProbe (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:215905:30)',
+  '    at <tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:215155:25'
+]
+wiki-agent {"purpose":"general","writer":"general","claims":2,"serial":1,"turns":5,"tools":[{"mode":"detail","id":"T25f280a629c74749"}],"status":"failed","evidence":true,"answer":"","correct":false,"metrics":[{"stage":"wiki","input":780,"output":194,"ms":41425},{"stage":"agent","input":845,"output":75,"ms":13931}]}
+✖ Wiki W29 W30 七个阅读用途的本机模型编写和自主工具循环 (55866.365708ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 56017.244166
+
+✖ failing tests:
+
+test at <tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:215862:76
+✖ Wiki W29 W30 七个阅读用途的本机模型编写和自主工具循环 (55866.365708ms)
+  AssertionError [ERR_ASSERTION]: 模型服务请求失败（request-failed）。
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-tests-LCyXAi/orchestration/memoryV2/tests/wikiLive.cjs:215983:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

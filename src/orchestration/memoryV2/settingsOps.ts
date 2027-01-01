@@ -1,3 +1,4 @@
+import { expireWikiJobs } from './wikiStore';
 import { clearHistoryIndex } from './history';
 import { recordConsent } from './recipientConsent';
 import { inTransaction } from './db';
@@ -54,6 +55,7 @@ export async function updateLibrarySettings(rt: MemoryV2Internal, ctx: MemoryV2C
 		recordConsent(rt,db,validated);
 		saveLibrary(db, next, now);
 		if ((next.masterEnabled === false && current.masterEnabled === true) || validated.masterEnabled === false) {
+			expireWikiJobs(db,null,now);
 			db.exec("UPDATE executor SET cancelled=1; DELETE FROM maintenance_requests; DELETE FROM background_events WHERE consumed_at IS NULL; UPDATE background_jobs SET status='cancelled',claim_token=NULL,error='master-off' WHERE status IN ('queued','running','waiting-model')");
 			revokeAllGrantsInDb(db, 'master-off', now);
 			invalidatePendingDeliveriesInDb(db, 'master-off', now);

@@ -87,6 +87,7 @@ function confirmedFacts(details?: ModelCatalogDetails): ModelCatalogDetails | un
 				cleanedEvidence[field as ModelCatalogField] = {
 					source: mark.source,
 					...(mark.checkedAt && { checkedAt: mark.checkedAt }),
+					...(mark.effortRoute && { effortRoute: mark.effortRoute }),
 					...(mark.conflict && REASONING_CATALOG_FIELDS.has(field) && { conflict: true }),
 				};
 			}
@@ -99,9 +100,11 @@ function confirmedFacts(details?: ModelCatalogDetails): ModelCatalogDetails | un
 }
 
 /** 一次成功的在线刷新整体替换档位声明，不能把旧默认值与新选项拼成从未存在的配置。 */
-function withoutEffortFacts(previous: ModelCatalogDetails): ModelCatalogDetails {
+function withoutEffortFacts(previous: ModelCatalogDetails, source: Catalog['source']): ModelCatalogDetails {
 	const current = { ...previous, evidence: { ...previous.evidence } };
 	for (const key of ['supportedEfforts', 'defaultEffort', 'reportedThinkingLevels', 'lmStudioReasoningOff'] as const) {
+		// 仅刷新到公共目录时，清除旧的公共补充资料，保留本连接自身上次确认的声明。
+		if (source !== 'provider' && (!current.evidence[key]?.effortRoute || current.evidence[key]?.source === 'provider')) continue;
 		delete current[key];
 		delete current.evidence[key];
 	}
@@ -117,7 +120,7 @@ export function rememberModelDetails(settings: CatalogSettings, provider: ModelP
 	const previousMap = previous ? new Map(Object.entries(previous.models)) : undefined;
 	const saved = Object.fromEntries(models.flatMap((model) => {
 		const original = previousMap?.get(model);
-		const prev = original && source === 'provider' && details ? withoutEffortFacts(original) : original;
+		const prev = original && details && source && source !== 'bundled' ? withoutEffortFacts(original, source) : original;
 		const incoming = details ? confirmedFacts(details.get(model)) : undefined;
 		if (incoming && prev) {
 			const combined = mergeModelCatalogDetails(
@@ -136,11 +139,11 @@ export function rememberModelDetails(settings: CatalogSettings, provider: ModelP
 }
 
 export async function queryCatalog(provider: ModelProviderInfo, options: CatalogConnection, models: CatalogReader,
-	signal: AbortSignal): Promise<Catalog | undefined> {
+	signal: AbortSignal, refresh?: 'manual'): Promise<Catalog | undefined> {
 	if (options.baseUrl === '') return;
 	if (options.baseUrl) return { ...await models.listCustomModels(provider.id, options.baseUrl, signal), source: 'provider' };
 	if (options.protocol && isVolcengineSubscriptionProvider(provider.id)) return;
-	return models.listProviderModels(provider.id, signal);
+	return models.listProviderModels(provider.id, signal, refresh);
 }
 
 function bundledCatalog(provider: ModelProviderInfo): Catalog {
@@ -230,7 +233,7 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 			const signal = AbortSignal.any([epoch.signal, requestSignal]);
 			signal.throwIfAborted();
 			const order = ++sequence;
-			const incoming = await queryCatalog(provider, options, reader, signal).catch(() => undefined);
+			const incoming = await queryCatalog(provider, options, reader, signal, 'manual').catch(() => undefined);
 			signal.throwIfAborted();
 			const known = find(provider.id, options)?.result;
 			if (!incoming && !known) return;
@@ -241,8 +244,8 @@ export function createModelCatalogStore(settings: CatalogSettings, models: Pick<
 			const saved = savedDetails(settings, provider.id, options);
 			const notices = incoming?.notices ?? base.notices;
 			const previous = mergeModelCatalogDetails(saved && new Map(Object.entries(saved.models)), known?.details);
-			if (incoming?.source === 'provider') {
-				for (const [model, facts] of previous) previous.set(model, withoutEffortFacts(facts));
+			if (incoming?.details && incoming.source !== 'bundled') {
+				for (const [model, facts] of previous) previous.set(model, withoutEffortFacts(facts, incoming.source));
 			}
 			const result = {
 				...base, updatedAt: keepPrevious ? base.updatedAt : checkedAt,

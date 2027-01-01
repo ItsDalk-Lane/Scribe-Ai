@@ -110,9 +110,16 @@ void test('S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限
 	}
 	await h.service.backgroundFlush();
 	await h.service.backgroundDrain();
+	// 两项获准事实的对象不同但同名。用户先合并，再按稳定编号核对过期输入过滤。
+	const views=async()=> (await h.service.libraryView(h.ctx)).topics.filter(t=>t.title==='归档');
+	const [left,right]=await views();
+	assert.ok(left&&right);
+	const op={id:left.id,version:left.version,edit:{kind:'merge' as const,target:right.id}};
+	const {confirm}=await h.service.editWiki(h.ctx,op);
+	await h.service.editWiki(h.ctx,{...op,confirm});
 	// 过期条目。
-	await h.service.createRecord(h.ctx, { summary: '过期规则。', subject: '归档', kind: 'cognition', scopeType: 'workspace', validity: { from: 1, until: 2 } });
-	await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace', topic: '归档' });
+	await h.service.createRecord(h.ctx, { summary: '过期规则。', subject: left.members[0]!.subject,topic:'归档', kind: 'cognition', scopeType: 'workspace', validity: { from: 1, until: 2 } });
+	await h.service.backgroundEnqueueConsolidation(h.ctx, { scopeType: 'workspace', topic: '归档',topicId:(await views())[0]!.id });
 	await h.service.backgroundDrain();
 	const dream = h.calls.find(request => request.system === DREAM_SYSTEM_PROMPT);
 	assert.ok(dream, '未发出整理请求');

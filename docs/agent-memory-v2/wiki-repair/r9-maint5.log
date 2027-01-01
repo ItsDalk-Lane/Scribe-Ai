@@ -1,0 +1,56 @@
+Bundling test files 1–1 of 1
+✔ Wiki W04 限定词、说话人、顺序、日期与数量均不能改变 (4.043666ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 true (87.919041ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 false (38.660917ms)
+✔ Wiki W11 41 条分三包，末包例外使没有保留例外的概括失效 (177.073125ms)
+✔ Wiki W22 W23 新材料只唤醒同名对象，缺口有解后不再重发，撤回后重开 (93.9355ms)
+✔ Wiki W24 唯一别名修复多页入链，未知名称不建页，手工解除后不复活 (106.689292ms)
+✔ Wiki W29 六种结构按用途排列，不增加断言和证据 (0.394125ms)
+✔ Wiki W30 固定题库摘要、独立对照，无接收方调用 (8.263708ms)
+✔ Wiki W04 W12 同字段跨页反证使旧结论即时失效，其他独立条目保留 (67.034125ms)
+✔ Wiki W04 条件不同的额度可并存，正文末尾另有限制时不发布简写 (33.7935ms)
+✔ Wiki W23 问题依据和答案独立，更正撤回、冲突与空页均重核 (140.033541ms)
+✔ Wiki W24 仅明确同分类的两张活页形成索引建议，驳回后不再重复出现 (101.309375ms)
+✖ Wiki W26 问题关联到用户选择的历史任务，不能换主题版本或扩大批次 (52.788ms)
+✔ Wiki W07 W29 七种用途的明示重建与相同请求合并 (311.870167ms)
+✔ Wiki W29 未决、提案、预计、复验和条件不混用 (0.165416ms)
+✔ Wiki W22 共享三页仍只计独立任务 4 (315.941583ms)
+ℹ {"tasks":4,"start":3,"daily":0,"periodic":3}
+✔ Wiki W22 共享三页仍只计独立任务 5 (341.699458ms)
+ℹ {"tasks":5,"start":3,"daily":3,"periodic":3}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 success (260.913375ms)
+ℹ {"mode":"success","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"success","stale":{"status":"stale","error":"version-changed"},"sends":5}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 empty (267.692208ms)
+ℹ {"mode":"empty","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"empty","stale":{"status":"stale","error":"version-changed"},"sends":5}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 failure (239.798416ms)
+ℹ {"mode":"failure","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"failure","stale":{"status":"stale","error":"version-changed"},"sends":5}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 cancel (153.027666ms)
+ℹ {"mode":"cancel","stale":{"status":"cancelled","error":"cancelled"},"sends":2,"drafts":[]}
+ℹ {"mode":"cancel","stale":{"status":"cancelled","error":"cancelled"},"sends":2}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 revoke (220.980791ms)
+ℹ {"mode":"revoke","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"revoke","stale":{"status":"stale","error":"version-changed"},"sends":4}
+ℹ tests 22
+ℹ suites 0
+ℹ pass 21
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3114.457709
+
+✖ failing tests:
+
+test at <tmp>/scribe-tests-wzBc8b/orchestration/memoryV2/tests/wikiMaintenance.test.cjs:54724:32
+✖ Wiki W26 问题关联到用户选择的历史任务，不能换主题版本或扩大批次 (52.788ms)
+  Error [MemoryV2Error]: 仅能在记忆中心选择问题。
+      at previewHistoryExtraction (<tmp>/scribe-tests-wzBc8b/orchestration/memoryV2/tests/wikiMaintenance.test.cjs:8413:79)
+      at async TestContext.<anonymous> (<tmp>/scribe-tests-wzBc8b/orchestration/memoryV2/tests/wikiMaintenance.test.cjs:54735:13)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'denied',
+    details: undefined
+  }

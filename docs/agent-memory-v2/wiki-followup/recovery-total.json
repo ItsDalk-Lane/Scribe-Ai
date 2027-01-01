@@ -1,0 +1,447 @@
+{
+  "rows": {
+    "extract": 8,
+    "review": 9,
+    "supplement": 9,
+    "index": 6
+  },
+  "after": {
+    "success": 19,
+    "failed": 9,
+    "cancelled": 4
+  },
+  "unknown": 12,
+  "released": 3,
+  "totals": {
+    "scribe-wiki-eval": {
+      "requests": 53,
+      "input": 44790,
+      "output": 9337,
+      "total": 54127,
+      "ms": 285242,
+      "stop": {
+        "stop": 53
+      },
+      "model": {
+        "scribe-wiki-eval": 53
+      }
+    },
+    "scribe-wiki-embed": {
+      "requests": 7,
+      "input": 0,
+      "output": null,
+      "total": 0,
+      "ms": 161,
+      "stop": {
+        "embedding": 7
+      },
+      "model": {
+        "scribe-wiki-embed": 7
+      }
+    }
+  },
+  "preparation": {
+    "write": {
+      "requests": 18,
+      "input": 15061,
+      "output": 3118,
+      "total": 18179,
+      "ms": 94448,
+      "stop": {
+        "stop": 18
+      },
+      "model": {
+        "scribe-wiki-eval": 18
+      }
+    }
+  },
+  "task": {
+    "extract": {
+      "requests": 8,
+      "input": 6296,
+      "output": 1064,
+      "total": 7360,
+      "ms": 30150,
+      "stop": {
+        "stop": 8
+      },
+      "model": {
+        "scribe-wiki-eval": 8
+      }
+    },
+    "write": {
+      "requests": 9,
+      "input": 7380,
+      "output": 1559,
+      "total": 8939,
+      "ms": 50387,
+      "stop": {
+        "stop": 9
+      },
+      "model": {
+        "scribe-wiki-eval": 9
+      }
+    },
+    "review": {
+      "requests": 9,
+      "input": 7526,
+      "output": 1433,
+      "total": 8959,
+      "ms": 41285,
+      "stop": {
+        "stop": 9
+      },
+      "model": {
+        "scribe-wiki-eval": 9
+      }
+    },
+    "supplement": {
+      "requests": 9,
+      "input": 8527,
+      "output": 2163,
+      "total": 10690,
+      "ms": 68972,
+      "stop": {
+        "stop": 9
+      },
+      "model": {
+        "scribe-wiki-eval": 9
+      }
+    },
+    "index": {
+      "requests": 7,
+      "input": 0,
+      "output": null,
+      "total": 0,
+      "ms": 161,
+      "stop": {
+        "embedding": 7
+      },
+      "model": {
+        "scribe-wiki-embed": 7
+      }
+    }
+  },
+  "taskRoles": {
+    "restart": {
+      "requests": 9,
+      "input": 5948,
+      "output": null,
+      "total": 7175,
+      "ms": 37999,
+      "stop": {
+        "stop": 7,
+        "embedding": 2
+      },
+      "model": {
+        "scribe-wiki-eval": 7,
+        "scribe-wiki-embed": 2
+      }
+    },
+    "start": {
+      "requests": 33,
+      "input": 23781,
+      "output": null,
+      "total": 28773,
+      "ms": 152956,
+      "stop": {
+        "stop": 28,
+        "embedding": 5
+      },
+      "model": {
+        "scribe-wiki-eval": 28,
+        "scribe-wiki-embed": 5
+      }
+    }
+  },
+  "recovered": [
+    {
+      "kind": "extract",
+      "step": "claim",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "reserved",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "dispatch",
+      "attempts": 1,
+      "calls": 1,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "received",
+      "attempts": 1,
+      "calls": 1,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "checkpoint",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "timeout",
+      "attempts": 1,
+      "calls": 1,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "cancel",
+      "attempts": 1,
+      "calls": 1,
+      "status": "cancelled",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "extract",
+      "step": "contest",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "claim",
+      "attempts": 2,
+      "calls": 2,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "reserved",
+      "attempts": 2,
+      "calls": 2,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "dispatch",
+      "attempts": 2,
+      "calls": 2,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "received",
+      "attempts": 2,
+      "calls": 2,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "checkpoint",
+      "attempts": 2,
+      "calls": 2,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "commit",
+      "attempts": 2,
+      "calls": 2,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "timeout",
+      "attempts": 2,
+      "calls": 2,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "cancel",
+      "attempts": 2,
+      "calls": 2,
+      "status": "cancelled",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "review",
+      "step": "contest",
+      "attempts": 2,
+      "calls": 2,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "claim",
+      "attempts": 1,
+      "calls": 3,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "reserved",
+      "attempts": 1,
+      "calls": 3,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "dispatch",
+      "attempts": 1,
+      "calls": 3,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "received",
+      "attempts": 1,
+      "calls": 3,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "checkpoint",
+      "attempts": 1,
+      "calls": 3,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "commit",
+      "attempts": 1,
+      "calls": 3,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "timeout",
+      "attempts": 1,
+      "calls": 3,
+      "status": "failed",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "cancel",
+      "attempts": 1,
+      "calls": 3,
+      "status": "cancelled",
+      "result": "unknown",
+      "remaining": 0
+    },
+    {
+      "kind": "supplement",
+      "step": "contest",
+      "attempts": 1,
+      "calls": 3,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "index",
+      "step": "claim",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "index",
+      "step": "dispatch",
+      "attempts": 2,
+      "calls": 2,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "index",
+      "step": "checkpoint",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "index",
+      "step": "commit",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    },
+    {
+      "kind": "index",
+      "step": "cancel",
+      "attempts": 1,
+      "calls": 1,
+      "status": "cancelled",
+      "result": null,
+      "remaining": 0
+    },
+    {
+      "kind": "index",
+      "step": "contest",
+      "attempts": 1,
+      "calls": 1,
+      "status": "success",
+      "result": "committed",
+      "remaining": 0
+    }
+  ]
+}

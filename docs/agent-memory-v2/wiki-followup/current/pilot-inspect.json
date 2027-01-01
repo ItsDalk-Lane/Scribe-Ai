@@ -1,0 +1,86 @@
+{
+  "requests": 11,
+  "actions": 7,
+  "maxBytes": 6425,
+  "maxTurns": 3,
+  "continuations": 0,
+  "quoted": 2,
+  "cohorts": {
+    "depends-B": {
+      "n": 1,
+      "writing": 2,
+      "fast": 1,
+      "topic": 0,
+      "hit": 1,
+      "evidence": 1,
+      "exact": 0,
+      "cited": 1,
+      "ok": 0,
+      "errors": 0,
+      "calls": 2,
+      "input": 3035,
+      "output": 124
+    },
+    "depends-D0": {
+      "n": 1,
+      "writing": 2,
+      "fast": 1,
+      "topic": 0,
+      "hit": 1,
+      "evidence": 1,
+      "exact": 0,
+      "cited": 1,
+      "ok": 0,
+      "errors": 0,
+      "calls": 3,
+      "input": 5008,
+      "output": 169
+    },
+    "doc-D0": {
+      "n": 1,
+      "writing": 1,
+      "fast": 1,
+      "topic": 0,
+      "hit": 1,
+      "evidence": 1,
+      "exact": 1,
+      "cited": 1,
+      "ok": 1,
+      "errors": 0,
+      "calls": 3,
+      "input": 4918,
+      "output": 193
+    },
+    "doc-B": {
+      "n": 1,
+      "writing": 1,
+      "fast": 1,
+      "topic": 0,
+      "hit": 1,
+      "evidence": 1,
+      "exact": 1,
+      "cited": 1,
+      "ok": 1,
+      "errors": 0,
+      "calls": 3,
+      "input": 4732,
+      "output": 216
+    }
+  },
+  "errors": [
+    {
+      "id": "d2fc151980fb8ad8",
+      "k": "depends-B",
+      "reason": "text",
+      "answer": "东桃墙面用杏色灰浆；杏果屋顶雨后检修。|M-5ca6b08f12d51836,M-34f8f3e017f89cda",
+      "expected": "杏色灰浆、雨后"
+    },
+    {
+      "id": "3d39ab9e50a5b9a0",
+      "k": "depends-D0",
+      "reason": "text",
+      "answer": "东桃墙面用杏色灰浆；杏果屋顶雨后检修。|M-4cf929173fa82fe0,M-6dfc2f62308a3fc6",
+      "expected": "杏色灰浆、雨后"
+    }
+  ]
+}

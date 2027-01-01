@@ -63,7 +63,7 @@ void test('S3-DELIVERY 1：新格式交付只存编号、版本、来源指纹�
 	assert.equal(item.scope, 'workspace');
 	assert.equal(item.sourceFingerprints.length >= 1, true);
 	assert.equal(quick.selection.binding.recipient?.fingerprint, RECIPIENT.fingerprint);
-	assert.equal(quick.selection.templateVersion, '2.2.2');
+	assert.equal(quick.selection.templateVersion, '2.2.6');
 	assert.equal(quick.selection.budgetVersion, 'resident-lines-utf8-v1');
 	assert.equal(typeof quick.selection.configVersion, 'number');
 	assert.equal(typeof quick.selection.pinConfigVersion === 'number' || typeof (quick.selection as unknown as Record<string, unknown>).pinConfigVersion === 'number', true);

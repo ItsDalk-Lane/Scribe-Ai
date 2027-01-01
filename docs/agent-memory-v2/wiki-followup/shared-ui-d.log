@@ -1,0 +1,35 @@
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block (538.771917ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 disable (380.281041ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 correct (349.778666ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget (339.861542ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire (2974.745958ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history (2839.233ms)
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-paused (2789.198958ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-missed (2947.431583ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13319.724625
+
+✖ failing tests:
+
+test at <work>/round2/panel.cjs:226525:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-paused (2789.198958ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    ok(local2.textContent?.includes(name2 + "\u72EC\u6709\u5E95\u7A3F3"))
+  
+      at TestContext.<anonymous> (<work>/panel.cjs:226592:31)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

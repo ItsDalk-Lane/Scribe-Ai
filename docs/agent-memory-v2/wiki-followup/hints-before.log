@@ -1,0 +1,46 @@
+✖ Wiki W21 W27 W28 只读取当下获准的一行，撤权重授后搜索、原文、详情、动态旧凭据均不可恢复 (41.341959ms)
+✖ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (105.303667ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 0
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 235.295125
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55375:32
+✖ Wiki W21 W27 W28 只读取当下获准的一行，撤权重授后搜索、原文、详情、动态旧凭据均不可恢复 (41.341959ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /不重复读取/u. Input:
+  
+  ''
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55394:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '',
+    expected: /不重复读取/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55752:32
+✖ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (105.303667ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /不能用临时编号查 source/u. Input:
+  
+  '{"status":"ok","items":[{"id":"H_af20374477dfa1354969bb31a75e452b","origin":"用户原话","v":1,"scope":"workspace","text":"以后灯展日期为周五。","when":"聊天原话 · 用户 · 1970-01-01T00:00:00.001Z","at":"1970-01-01","refs":["Q_42b2e9e9f5208ca208f6a192aa2f2f0d"]}],"analysis":null,"excerpt":null,"job":null,"gaps":[],"truncated":false,"detail":null}'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55791:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '{"status":"ok","items":[{"id":"H_af20374477dfa1354969bb31a75e452b","origin":"用户原话","v":1,"scope":"workspace","text":"以后灯展日期为周五。","when":"聊天原话 · 用户 · 1970-01-01T00:00:00.001Z","at":"1970-01-01","refs":["Q_42b2e9e9f5208ca208f6a192aa2f2f0d"]}],"analysis":null,"excerpt":null,"job":null,"gaps":[],"truncated":false,"detail":null}',
+    expected: /不能用临时编号查 source/u,
+    operator: 'match',
+    diff: 'simple'
+  }

@@ -1,0 +1,34 @@
+import { build } from 'esbuild';
+import { mkdtempSync, rmSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+const dir=realpathSync(mkdtempSync(join(tmpdir(),'wiki-exec-')));
+try {
+ const outfile=join(dir,'api.cjs');
+ await build({stdin:{contents:"export * from './db';export * from './executor';",resolveDir:join(process.cwd(),'src/orchestration/memoryV2')},platform:'node',bundle:true,outfile,external:['obsidian','electron']});
+ const {takeExecutor,MemoryV2Database}=createRequire(import.meta.url)(outfile);
+ const opts={vaultRoot:dir,ownerContext:'fiction',deviceBinding:'only-test'};
+ const owner=new MemoryV2Database(opts), second=new MemoryV2Database(opts);
+ const first=await owner.writeDb(), db=await second.writeDb();
+ let now=10;
+ const lease=d=>takeExecutor(d,'wiki',()=>now,500,()=>{});
+ const proc=()=>spawnSync(process.execPath,['-e',"const {takeExecutor,MemoryV2Database}=require("+JSON.stringify(outfile)+");new MemoryV2Database("+JSON.stringify(opts)+").writeDb().then(db=>process.exit(takeExecutor(db,'wiki',()=>50000,500,()=>{})?71:72))"],{encoding:'utf8',timeout:8000}).status;
+ const seat=lease(first);
+ assert.ok(seat.valid());
+ now=2000;
+ assert.equal(lease(db),undefined);
+ assert.equal(proc(),72);
+ assert.equal(seat.valid(),false);
+ console.log('expired live process: old lease invalid, second connection and competing process both denied');
+ seat.release();
+ assert.equal(proc(),71);
+ const next=lease(db);
+ assert.ok(next.valid());
+ assert.equal(first.prepare('SELECT generation FROM executor').get().generation,3);
+ console.log('after release: child acquired, exited without cleanup, second took generation 3');
+ next.release();
+ await owner.close();await second.close();
+} finally {rmSync(dir,{recursive:true,force:true})}

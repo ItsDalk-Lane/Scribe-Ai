@@ -1,0 +1,48 @@
+design.cjs: OK
+fixture.cjs: OK
+new-cases.txt: OK
+run.cjs: OK
+score.cjs: OK
+scripts/wiki-repair/followup/current.cjs: OK
+scripts/wiki-repair/followup/current-cases.txt: OK
+scripts/wiki-repair/followup/current-score.cjs: OK
+scripts/wiki-repair/followup/state-note.cjs: OK
+scripts/wiki-repair/followup/quotes.txt: OK
+scripts/wiki-repair/followup/confirm-cases.txt: OK
+scripts/wiki-repair/followup/load.cjs: OK
+scripts/wiki-repair/followup/load-report.cjs: OK
+scripts/wiki-repair/followup/joint-audit.cjs: OK
+scripts/wiki-repair/followup/joint-cases.txt: OK
+scripts/wiki-repair/followup/joint-read.cjs: OK
+scripts/wiki-repair/followup/joint-score.cjs: OK
+scripts/wiki-repair/followup/joint.cjs: OK
+docs/agent-memory-v2/wiki-followup/joint/plan.json: OK
+{
+  received: 4320,
+  scored: 4320,
+  missing: 0,
+  attempts: 6814,
+  archived: true,
+  replayed: true
+}
+{
+  received: 600,
+  scored: 600,
+  missing: 0,
+  attempts: 1735,
+  archived: true,
+  replayed: true
+}
+proof/live.json 一致
+current/live.json 一致
+current/live-inspect.json 一致
+current/first-pass.log 一致
+first-choice/report.json 一致
+load-verify.json 一致
+load-coverage.json 一致
+load-tail.json 一致
+performance.json 一致
+joint/live.json 一致
+joint/live-audit.json 一致
+joint/first-pass.log 一致
+复算完成。只核对已记录的判据和读本，未代替独立第二人。

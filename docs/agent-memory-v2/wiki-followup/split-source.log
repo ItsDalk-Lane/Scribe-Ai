@@ -1,0 +1,10 @@
+✔ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (651.524458ms)
+ℹ {"after":[{"topic":"T9e5b6aa785994477","state":"split-ready","proposal":null},{"topic":"T9e5b6aa785994477","state":"split-ready","proposal":null},{"topic":"T9e5b6aa785994477","state":"split-ready","proposal":null},{"topic":"T9e5b6aa785994477","state":"pending","proposal":"{\"kind\":\"split\",\"title\":\"车队\",\"records\":[\"M-3f1c24c15f5a3700\",\"M-5109880049cf5f11\",\"M-cc8fbb84051b2382\"]}"},{"topic":"T9e5b6aa785994477","state":"split-watch","proposal":null}],"pages":[["运输总览",["M-fff7a2ab54e9e83b","M-5109880049cf5f11","M-cc8fbb84051b2382","M-3f1c24c15f5a3700"],["借调","车队","车队","车队","海运"]],["借调",["M-13c80b9c80868547"],["借调"]]],"titles":[{"title":"运输总览","aliases":"[\"海运\",\"车队\"]"},{"title":"借调","aliases":"[\"外部\",\"借调\"]"}]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 740.538042

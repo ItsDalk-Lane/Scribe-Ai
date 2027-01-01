@@ -1,0 +1,252 @@
+{
+  "seed": 729694,
+  "all": {
+    "guide": {
+      "n": 60,
+      "both": 59,
+      "values": 42,
+      "citations": 51,
+      "ok": 42,
+      "calls": 141,
+      "queries": 81,
+      "in": 174821,
+      "out": 7940,
+      "ms": 1451668,
+      "first": {
+        "fast": 53,
+        "first-page": 7
+      },
+      "actions": {
+        "fast": 46,
+        "first-page→other-page→fast": 6,
+        "fast→fast": 6,
+        "fast→fast→fast": 1,
+        "first-page→second-page": 1
+      },
+      "failure": {
+        "答案值": 17,
+        "ok": 42,
+        "缺材料": 1
+      }
+    },
+    "plain": {
+      "n": 60,
+      "both": 58,
+      "values": 50,
+      "citations": 58,
+      "ok": 50,
+      "calls": 182,
+      "queries": 122,
+      "in": 216223,
+      "out": 10139,
+      "ms": 1688967,
+      "first": {
+        "fast": 34,
+        "first-page": 25,
+        "second-page": 1
+      },
+      "actions": {
+        "fast→fast→fast": 2,
+        "fast→fast": 7,
+        "fast": 25,
+        "first-page→other-page→fast": 14,
+        "first-page→second-page": 1,
+        "first-page→other-page→second-page": 10,
+        "second-page→other-page→fast": 1
+      },
+      "failure": {
+        "缺材料": 2,
+        "ok": 50,
+        "答案值": 8
+      }
+    },
+    "ok": {
+      "n": 20,
+      "mean": -0.1333333333333333,
+      "lower": -0.2833333333333334,
+      "upper": 1.1102230246251566e-17
+    },
+    "both": {
+      "n": 20,
+      "mean": 0.01666666666666667,
+      "lower": -0.03333333333333334,
+      "upper": 0.06666666666666668
+    },
+    "values": {
+      "n": 20,
+      "mean": -0.1333333333333333,
+      "lower": -0.2833333333333334,
+      "upper": 5.551115123125783e-18
+    },
+    "citations": {
+      "n": 20,
+      "mean": -0.11666666666666667,
+      "lower": -0.26666666666666666,
+      "upper": 5.551115123125783e-18
+    }
+  },
+  "depends": {
+    "guide": {
+      "n": 30,
+      "both": 29,
+      "values": 21,
+      "citations": 24,
+      "ok": 21,
+      "calls": 75,
+      "queries": 45,
+      "in": 92775,
+      "out": 4077,
+      "ms": 766473,
+      "first": {
+        "first-page": 6,
+        "fast": 24
+      },
+      "actions": {
+        "first-page→other-page→fast": 5,
+        "fast": 21,
+        "fast→fast": 2,
+        "fast→fast→fast": 1,
+        "first-page→second-page": 1
+      },
+      "failure": {
+        "ok": 21,
+        "答案值": 8,
+        "缺材料": 1
+      }
+    },
+    "plain": {
+      "n": 30,
+      "both": 29,
+      "values": 25,
+      "citations": 29,
+      "ok": 25,
+      "calls": 88,
+      "queries": 58,
+      "in": 105477,
+      "out": 4939,
+      "ms": 808543,
+      "first": {
+        "fast": 20,
+        "first-page": 10
+      },
+      "actions": {
+        "fast→fast→fast": 1,
+        "fast→fast": 6,
+        "fast": 13,
+        "first-page→other-page→second-page": 5,
+        "first-page→other-page→fast": 5
+      },
+      "failure": {
+        "缺材料": 1,
+        "ok": 25,
+        "答案值": 4
+      }
+    },
+    "ok": {
+      "n": 10,
+      "mean": -0.13333333333333336,
+      "lower": -0.3333333333333333,
+      "upper": 0.03333333333333334
+    },
+    "both": {
+      "n": 10,
+      "mean": 0,
+      "lower": -0.1,
+      "upper": 0.1
+    },
+    "values": {
+      "n": 10,
+      "mean": -0.13333333333333336,
+      "lower": -0.33333333333333337,
+      "upper": 0.03333333333333334
+    },
+    "citations": {
+      "n": 10,
+      "mean": -0.16666666666666669,
+      "lower": -0.33333333333333337,
+      "upper": 0
+    }
+  },
+  "independent": {
+    "guide": {
+      "n": 30,
+      "both": 30,
+      "values": 21,
+      "citations": 27,
+      "ok": 21,
+      "calls": 66,
+      "queries": 36,
+      "in": 82046,
+      "out": 3863,
+      "ms": 685195,
+      "first": {
+        "fast": 29,
+        "first-page": 1
+      },
+      "actions": {
+        "fast": 25,
+        "fast→fast": 4,
+        "first-page→other-page→fast": 1
+      },
+      "failure": {
+        "答案值": 9,
+        "ok": 21
+      }
+    },
+    "plain": {
+      "n": 30,
+      "both": 29,
+      "values": 25,
+      "citations": 29,
+      "ok": 25,
+      "calls": 94,
+      "queries": 64,
+      "in": 110746,
+      "out": 5200,
+      "ms": 880424,
+      "first": {
+        "fast": 14,
+        "first-page": 15,
+        "second-page": 1
+      },
+      "actions": {
+        "fast": 12,
+        "first-page→other-page→fast": 9,
+        "first-page→second-page": 1,
+        "first-page→other-page→second-page": 5,
+        "fast→fast→fast": 1,
+        "second-page→other-page→fast": 1,
+        "fast→fast": 1
+      },
+      "failure": {
+        "ok": 25,
+        "答案值": 4,
+        "缺材料": 1
+      }
+    },
+    "ok": {
+      "n": 10,
+      "mean": -0.1333333333333333,
+      "lower": -0.39999999999999997,
+      "upper": 0.06666666666666668
+    },
+    "both": {
+      "n": 10,
+      "mean": 0.03333333333333334,
+      "lower": 0,
+      "upper": 0.1
+    },
+    "values": {
+      "n": 10,
+      "mean": -0.1333333333333333,
+      "lower": -0.39999999999999997,
+      "upper": 0.06666666666666668
+    },
+    "citations": {
+      "n": 10,
+      "mean": -0.06666666666666667,
+      "lower": -0.3,
+      "upper": 0.1
+    }
+  }
+}

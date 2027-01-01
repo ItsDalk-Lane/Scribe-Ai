@@ -1,0 +1,16 @@
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 repeated (355.893208ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["assistant ","tool SearchMemory","assistant ","tool SearchMemory","user "],1,["stale","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","stale","ok"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 empty (214.885666ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["empty"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["empty","empty"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 recovered (202.205375ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 mixed (229.728334ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty","stale"]]]
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1176.922791

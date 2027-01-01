@@ -250,6 +250,20 @@ function Removal({data,record}:{data:CenterData;record:MemoryV2Record}) {
 	</section>;
 }
 
+function RelatedQuestions({data,record}:{data:CenterData;record:MemoryV2Record}) {
+	const [open,setOpen]=useState(false);
+	const {service,context}=data;
+	const load=useMemo(()=>open?async()=>(await service.libraryView(context)).topics.flatMap(topic=>
+		topic.history.filter(h=>h.linked.includes(record.id)||h.conflicts.includes(record.id)||h.solution===record.id).map(h=>({...h,title:topic.title}))):undefined,
+		[open,record.id,record.version,service,context,data.revision]);
+	const result=useRead(load);
+	return <details className="mvc-section" open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+		<summary>{t('Related questions and batches','关联问题与历史批次','相關問題與歷程批次')}</summary>
+		{open && (result?.value ? result.value.length?result.value.map(h=><p key={h.job}>{h.title} · {h.question} · {h.batch}</p>):
+			<small>{t('No current matches','暂无有效关联','暫無有效關聯')}</small>:<small>{result?.error??tr('memory-v2-loading')}</small>)}
+	</details>;
+}
+
 function Versions({data,record}:{data:CenterData;record:MemoryV2Record}) {
 	const [open,setOpen]=useState(false);
 	const {context,service}=data;
@@ -272,7 +286,7 @@ function Versions({data,record}:{data:CenterData;record:MemoryV2Record}) {
 export function CenterDetail({data,record}:{data:CenterData;record:MemoryV2Record}) {
 	const hidden=record.status==='forgotten' || record.status==='purged';
 	const review=record.status==='pending' || record.status==='conflict';
-	const editable=!data.readOnly && data.enabled && !review && (record.status==='active' || record.status==='disabled') &&
+	const editable=!record.documentBound && !data.readOnly && data.enabled && !review && (record.status==='active' || record.status==='disabled') &&
 		record.kind!=='task' && record.kind!=='topic';
 	return <article className="mvc-stack mvc-detail">
 		<div className="mvc-between">
@@ -289,7 +303,9 @@ export function CenterDetail({data,record}:{data:CenterData;record:MemoryV2Recor
 				{record.manualLocked && ' · '+t('Manual lock','手工锁定','手動鎖定')}
 				{record.subject && ' · '+record.subject}{record.topic && ' · '+record.topic}</div>
 			{record.invalidationReason && <p className="mvc-callout">{reasonText(record.invalidationReason)}</p>}
-			{review && <Review data={data} record={record}/>}
+			 {record.documentBound && <p className="mvc-caption">{t('This line is bound to its approved source. To change it, review the updated document from its topic.',
+				'这行内容与获准的原文绑定。如需更正，请在主题页重新核对更新后的资料。','這行內容與獲准的原文綁定。如需更正，請在主題頁重新核對更新後的資料。')}</p>}
+			{review && !record.documentBound && <Review data={data} record={record}/>}
 			<section className="mvc-preview">
 				<div className="mvc-between"><strong>{tr('memory-v2-short-label')}</strong>
 					<small>≈ {estimateTextTokens(record.summary)} Token</small></div>
@@ -306,6 +322,7 @@ export function CenterDetail({data,record}:{data:CenterData;record:MemoryV2Recor
 			</details>}
 			<Sources data={data} record={record}/>
 			<Relations data={data} record={record}/>
+			{record.scope.type==='workspace'&&(record.status==='active'||record.status==='conflict')&&data.enabled&&<RelatedQuestions data={data} record={record}/>}
 			<Versions data={data} record={record}/>
 		</>}
 		{record.status!=='purged' && <Removal data={data} record={record}/>}

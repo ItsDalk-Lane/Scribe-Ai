@@ -1,6 +1,52 @@
+import { MEMORY_DETAIL_RETRY_HINT, MEMORY_QUERY_STOP_HINT, MEMORY_SOURCE_STOP_HINT } from '../memoryV2/prompt';
 import { isMemoryToolCall, sanitizeMessageMemoryArgs } from '../memoryV2/sanitize';
 import type { Message, TaskRequest } from '../../types';
 import type { PromptSection } from './promptXml';
+
+// 只看当前任务最后几个独立批次的实际投影。校验调用配对，不读取用户资料或把历史参数放回请求。
+export function memoryRetryHint(current: readonly Message[], sent: readonly Message[], unverified: string): string | undefined {
+	function attempt(index: number) {
+		const reply = sent.at(index);
+		const previous = sent.at(index - 1);
+		const call = previous?.toolCalls?.[0];
+		if (reply?.role !== 'tool' || reply.toolName !== 'SearchMemory' || previous?.role !== 'assistant'
+			|| previous.toolCalls?.length !== 1 || call?.name !== 'SearchMemory' || reply.toolCallId !== call.id
+			|| current.at(index)?.role !== 'tool' || current.at(index)?.toolCallId !== call.id
+			|| current.at(index - 1)?.role !== 'assistant' || current.at(index - 1)?.toolCalls?.[0]?.id !== call.id) return;
+		return {
+			missing: reply.isError && reply.content === unverified,
+			mode: (call.input as { mode?: unknown } | undefined)?.mode ?? 'fast',
+			reply,
+		};
+	}
+	const last = attempt(-1);
+	if (!last?.missing) return;
+	const prior = attempt(-3);
+	if (prior?.missing) return MEMORY_QUERY_STOP_HINT;
+	if (!prior || last.mode !== prior.mode) return;
+	// 只有上一份有效详情明确提供下一段时才提醒一次。不提取、补写或重送任何编号。
+	if (last.mode === 'detail' && !prior.reply.isError) {
+		try {
+			const page = JSON.parse(prior.reply.content) as { status?: unknown; truncated?: unknown; detail?: unknown };
+			if (page.status === 'ok' && page.truncated === true && typeof page.detail === 'string'
+				&& /\n下一段参数 \{"mode":"detail","id":"W_[a-f0-9]{24}"(?:,"limit":\d+)?\}$/u.test(page.detail)) {
+				return MEMORY_DETAIL_RETRY_HINT;
+			}
+		} catch { /* 不能确认仍有下一段。 */ }
+		return;
+	}
+	// 同一种查询夹着一次成功也可能陷入重复。换方式查证或快搜没有匹配时继续允许补查。
+	const earlier = attempt(-5);
+	if (!earlier?.missing || earlier.mode !== last.mode) return;
+	if (last.mode === 'source') return MEMORY_SOURCE_STOP_HINT;
+	if (last.mode === 'fast') {
+		try {
+			const result = JSON.parse(prior.reply.content) as { status?: unknown };
+			if (result.status === 'ok') return MEMORY_QUERY_STOP_HINT;
+		} catch { /* 不根据破损或裁剪后的回执推断检索成功。 */ }
+	}
+	return undefined;
+}
 
 /** 只读识别两代自动投递。旧召回还可能嵌在 system-reminder 内，不能只按顶层标签过滤。 */
 export function automaticMemorySection(section: PromptSection): boolean {

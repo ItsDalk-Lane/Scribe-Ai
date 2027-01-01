@@ -1,0 +1,21 @@
+✖ Wiki W26 问题关联到用户选择的历史任务，不能换主题版本或扩大批次 (130.775417ms)
+ℹ {"history":[["success",0]],"suggested":1}
+✔ Wiki W26 仅追溯当前有权读取的历史写入，预览和重放不重复计费 (99.778292ms)
+ℹ {"suggested":2,"approved":1,"status":"success","linked":1}
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 317.949792
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55168:32
+✖ Wiki W26 问题关联到用户选择的历史任务，不能换主题版本或扩大批次 (130.775417ms)
+  TypeError: Cannot read properties of undefined (reading 'length')
+      at TestContext.<anonymous> (<work>/suite.cjs:55196:50)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)

@@ -1,0 +1,4 @@
+{"number":"34884c4e3dd00af2","hit":true,"evidence":true,"exact":true,"cited":true,"ok":true,"error":null,"arm":"D0","project":1,"kind":"quote","rep":0,"document":true,"depends":false,"modes":["fast","source"],"calls":3,"input":4903,"output":188}
+{"number":"3d39ab9e50a5b9a0","hit":true,"evidence":true,"exact":true,"cited":true,"ok":true,"error":null,"arm":"D0","project":0,"kind":"pair","rep":0,"document":false,"depends":true,"modes":["fast","fast"],"calls":3,"input":5031,"output":160}
+{"number":"75c56215977740fb","hit":true,"evidence":true,"exact":true,"cited":true,"ok":true,"error":null,"arm":"B","project":1,"kind":"quote","rep":0,"document":true,"depends":false,"modes":["fast","source"],"calls":3,"input":4743,"output":216}
+{"number":"d2fc151980fb8ad8","hit":true,"evidence":true,"exact":false,"cited":true,"ok":false,"error":null,"arm":"B","project":0,"kind":"pair","rep":0,"document":false,"depends":true,"modes":["fast"],"calls":2,"input":3033,"output":117}

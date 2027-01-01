@@ -1,0 +1,4 @@
+{"arm":"before","missing":1,"reasons":{"仍缺材料":18},"acceptable":0}
+{"arm":"before","missing":2,"reasons":{"分隔或空格":9,"保留材料中的完整短语":9},"acceptable":18}
+{"arm":"after","missing":1,"reasons":{"仍缺材料":8,"分隔或空格":9,"保留材料中的完整短语":1},"acceptable":10}
+{"arm":"after","missing":2,"reasons":{"分隔或空格":9,"保留材料中的完整短语":9},"acceptable":18}

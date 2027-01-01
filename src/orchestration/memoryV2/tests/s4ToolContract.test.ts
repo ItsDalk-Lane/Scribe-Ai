@@ -18,9 +18,11 @@ function promptBody(name: string): string {
 	return match[1]!;
 }
 
-void test('S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐规范 2.3.0', () => {
-	assert.equal(MEMORY_V2_TOOL_PROMPT_VERSION, '2.3.0');
+void test('S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐规范 2.9.0', () => {
+	assert.equal(MEMORY_V2_TOOL_PROMPT_VERSION, '2.9.0');
 	assert.equal(SEARCH_TOOL_DESCRIPTION, promptBody('SEARCH.description'));
+	assert.match(SEARCH_TOOL_DESCRIPTION, /每段条数.+limit/u);
+	assert.match(SEARCH_TOOL_DESCRIPTION,/逐字引用.+先快速搜索.+同一条记录的 id 和 ref.+保留句首、句末标点和空格/u);
 	assert.equal(WRITE_TOOL_DESCRIPTION, promptBody('WRITE.description'));
 	assert.equal(DEEP_SYSTEM_PROMPT, promptBody('DEEP.system'));
 	assert.equal(DEEP_USER_TEMPLATE, promptBody('DEEP.user'));

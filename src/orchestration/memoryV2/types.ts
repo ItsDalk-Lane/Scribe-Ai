@@ -127,6 +127,7 @@ export interface MemoryV2Record {
 	pinGroup: 'manual' | 'confirmed' | 'topic' | null;
 	pinOrder: number | null;
 	sourceIds: string[];
+	documentBound?: true;
 	independentSourceCount: number;
 	verification: MemoryV2Verification;
 	invalidationReason?: string;
@@ -433,9 +434,9 @@ export interface MemoryV2TaskGrant {
 	deepOriginal?: boolean;
 	revokedAt?: number;
 	revocation?: { purposes: MemoryV2Purpose[] | 'all'; reason: string; at: number };
-	batch?: { taskIds: string[]; conversationIds?: string[]; workspaceKey?: string; maxInputBytes?: number;
+	batch?: { wiki?:WikiQuestionTarget; taskIds: string[]; conversationIds?: string[]; workspaceKey?: string; maxInputBytes?: number;
 		/** 单次授权确认时的来源版本集合；入队与执行不得替换或扩大。 */
-		items?: { conversationId: string; taskId: string; versionFingerprint: string }[] };
+		items?: { conversationId: string; taskId: string; versionFingerprint: string; origin?:string }[] };
 }
 
 export interface MemoryV2CaptureGrantInput {
@@ -513,7 +514,10 @@ export interface MemoryV2GrantEvaluation {
 	entry: MemoryV2EntryKind;
 }
 
+export interface WikiQuestionTarget {topic:string; version:number; question:string}
+
 export interface MemoryV2HistoryPreviewInput {
+	wiki?:WikiQuestionTarget;
 	conversationIds?: string[];
 	taskIds?: string[];
 	recipient?: MemoryV2RecipientInput;
@@ -531,6 +535,8 @@ export interface MemoryV2HistoryPreviewItem {
 }
 
 export interface MemoryV2HistoryPreview {
+	/** 仅限本次用户选定的可用范围。收窄到建议项后必须重新预览。 */
+	suggestions?: {conversationId:string;taskId:string;day?:string}[];
 	token: string;
 	available: MemoryV2HistoryPreviewItem[];
 	skipped: { conversationId: string; taskId?: string; reason: string }[];

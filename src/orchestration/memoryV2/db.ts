@@ -1,13 +1,15 @@
+import { statfsSync, statSync } from 'node:fs';
+import { wikiSchema9 } from './wikiSchema';
 import { mkdir, lstat } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { loadNodeSqlite, type SqliteDatabase, type SqliteModule } from '../knowledge/sqlite';
 import { pairSchema, publishChanges, publish } from './pair';
-import { wikiSchema, wikiReady } from './wikiStore';
+import { wikiSchema, wikiReady, bindWikiClock } from './wikiStore';
 import { libraryIdForVault } from './scope';
 import { MemoryV2Error, type MemoryV2DatabaseStatus } from './types';
 
-export const MEMORY_V2_SCHEMA_VERSION = 8;
+export const MEMORY_V2_SCHEMA_VERSION = 9;
 export const MEMORY_V2_DIRECTORY = join('.scribe-ai', 'memory-v2');
 export const MEMORY_V2_FILENAME = 'archive.sqlite';
 export const RESIDENT_PATH = '.scribe-ai/memory-v2/resident.sqlite';
@@ -196,6 +198,32 @@ CREATE TABLE IF NOT EXISTS background_requests(
 CREATE INDEX IF NOT EXISTS background_requests_job ON background_requests(job_id, dispatched);
 `;
 
+const baseSchema=schemaV1+schemaV3+schemaV5+schemaV6+schemaFix2+pairSchema;
+const schemaFor=(v:number)=>baseSchema+(v>=8?wikiSchema:'')+(v>=9?wikiSchema9:'');
+const sides=['main','resident'] as const;
+const catalog=(db:SqliteDatabase)=>new Map(sides.flatMap(side=>db.prepare(
+	'SELECT type,name,sql FROM '+side+".sqlite_master WHERE name NOT LIKE 'sqlite_%'").all()
+	.map(row=>[side+'.'+String(row.type)+'.'+String(row.name),String(row.sql).replace(/\s+/gu,' ').trim()] as const)));
+const templates=new Map<number,ReturnType<typeof catalog>>();
+function checkStructure(db:SqliteDatabase,sqlite:SqliteModule,version:number) {
+	const invalid=()=>new MemoryV2Error('unavailable','记忆库结构或完整性检查未通过，已停止写入。',{reason:'corrupt'});
+	if(!templates.has(version)) {
+		const reference=new sqlite.DatabaseSync(':memory:');
+		try {
+			reference.exec("ATTACH DATABASE ':memory:' AS resident");
+			reference.exec(schemaFor(version));
+			templates.set(version,catalog(reference));
+		} finally {reference.close();}
+	}
+	const actual=catalog(db),expected=templates.get(version)!;
+	for(const [name,sql] of expected) if(actual.get(name)!==sql) throw invalid();
+	for(const name of actual.keys()) if(name.includes('.wiki_')&&!expected.has(name)) throw invalid();
+	for(const side of sides) {
+		if(db.prepare('PRAGMA '+side+'.quick_check').get()?.quick_check!=='ok' ||
+			db.prepare('PRAGMA '+side+'.foreign_key_check').get()) throw invalid();
+	}
+}
+
 const transactions = new WeakMap<SqliteDatabase, { check: () => void; publish: () => void }>();
 
 export function inTransaction<T>(db: SqliteDatabase, fn: () => T): T {
@@ -318,6 +346,7 @@ export class MemoryV2Database {
 		const library = await this.libraryIdOf();
 		this.ensureOpen();
 		const db = new sqlite.DatabaseSync(this.path);
+		bindWikiClock(db,this.clock);
 		try {
 			db.exec('PRAGMA busy_timeout=4000; PRAGMA foreign_keys=ON');
 			db.prepare('ATTACH DATABASE ? AS resident').run(this.residentPath);
@@ -328,7 +357,7 @@ export class MemoryV2Database {
 			if (create) inTransaction(db, () => {
 				if (db.prepare("SELECT name FROM sqlite_master WHERE type='table'").get()) return;
 				this.options.migrationFault?.('before-schema');
-				db.exec(schemaV1 + schemaV3 + schemaV5 + schemaV6 + schemaFix2 + pairSchema + wikiSchema);
+				db.exec(schemaFor(MEMORY_V2_SCHEMA_VERSION));
 				this.options.migrationFault?.('after-schema');
 				const now = this.clock();
 				const pair = randomUUID();
@@ -347,10 +376,17 @@ export class MemoryV2Database {
 				db.prepare("INSERT INTO settings VALUES('library','{}',?,1)").run(now);
 			});
 			const startVersion = databaseVersion(db);
-			if (startVersion!==7 && startVersion!==MEMORY_V2_SCHEMA_VERSION) throw new MemoryV2Error('unavailable','记忆结构不兼容。',{reason:'corrupt'});
+			if (![7,8,MEMORY_V2_SCHEMA_VERSION].includes(startVersion)) throw new MemoryV2Error('unavailable','记忆结构不兼容。',{reason:'corrupt'});
+			let stamp='';
+			const state={exists:true,db,schemaVersion:startVersion,readOnly:false,rebindRequired:false};
 			const validate = (expected = databaseVersion(db)) => {
-				if ((expected!==7 && expected!==MEMORY_V2_SCHEMA_VERSION) || (expected===8)!==wikiReady(db))
+				if (![7,8,MEMORY_V2_SCHEMA_VERSION].includes(expected) || (expected>=8)!==wikiReady(db) || expected<state.schemaVersion)
 					throw new MemoryV2Error('unavailable','记忆结构不完整。',{reason:'corrupt'});
+				const next=JSON.stringify([expected,...sides.map(s=>db.prepare('PRAGMA '+s+'.schema_version').get()?.schema_version)]);
+				if(next!==stamp) {
+					checkStructure(db,sqlite,expected);
+					stamp=next;
+				}
 				const rows = db.prepare(`SELECT a.key,a.value AS a,r.value AS r FROM main.meta a JOIN resident.meta r USING(key)
 					WHERE a.key IN ('owner_context','library_id','pair_id','published','role','schema_version')`).all();
 				if (rows.length !== 6 || rows.some(row => row.key==='role' ? row.a!=='archive'||row.r!=='resident' :
@@ -362,6 +398,7 @@ export class MemoryV2Database {
 					if (version!==expected || db.prepare('PRAGMA '+side+'.journal_mode').get()?.journal_mode!=='delete'
 						|| db.prepare('PRAGMA '+side+'.synchronous').get()?.synchronous!==2) throw new MemoryV2Error('unavailable','记忆库版本或日志模式不兼容。',{reason:'corrupt'});
 				}
+				state.schemaVersion=expected;
 			};
 			db.exec('BEGIN');
 			validate(startVersion);
@@ -376,7 +413,8 @@ export class MemoryV2Database {
 				},
 				publish: () => publishChanges(db,this.clock()),
 			});
-			return { exists:true,db,schemaVersion:startVersion,readOnly:rebindRequired,rebindRequired };
+			state.readOnly=state.rebindRequired=rebindRequired;
+			return state;
 		} catch (error) {
 			db.close();
 			if (error instanceof MemoryV2Error) throw error;
@@ -396,6 +434,7 @@ export class MemoryV2Database {
 
 	/** 每次访问都核对数据库归属；重新绑定后旧实例必须立刻失效。 */
 	private async assertBinding(db: SqliteDatabase): Promise<void> {
+		transactions.get(db)?.check();
 		const meta = this.readMeta(db);
 		const libraryId = await this.libraryIdOf().catch(() => '');
 		this.ensureOpen(db);
@@ -439,7 +478,9 @@ export class MemoryV2Database {
 	/** 仅用于同步取消回调：返回当前已打开且可写的数据库连接，不触发建库或异步加载。 */
 	tryOpenDbSync(): SqliteDatabase | undefined {
 		if (this.closed || !this.loadedState || this.loadedState.rebindRequired || this.loadedState.readOnly) return undefined;
-		return this.loadedState.db ?? undefined;
+		const db=this.loadedState.db;
+		if(!db || this.loadedState.schemaVersion!==MEMORY_V2_SCHEMA_VERSION) return;
+		try {transactions.get(db)?.check();return db;} catch {return;}
 	}
 
 	/** 只读访问：没有文件时返回 null（空库语义），不提前创建目录或文件。 */
@@ -463,14 +504,29 @@ export class MemoryV2Database {
 	/** 写入访问：首次写入才创建私有目录和主库；串行执行并在事务内重新检查。 */
 	async writeDb(enabling = false): Promise<SqliteDatabase> {
 		const db = await this.writableConnection();
-		if (this.loadedState?.schemaVersion !== 7 || this.options.existingOnly) return db;
+		if (this.loadedState?.schemaVersion === MEMORY_V2_SCHEMA_VERSION || this.options.existingOnly) return db;
 		if (!enabling && !db.prepare("SELECT 1 FROM settings WHERE scope_key='library' AND json_extract(values_json,'$.masterEnabled')=1").get()) return db;
 		// 同一连接独占两库，锁内再次核对身份。旧实例每次写事务都核对结构版本。
 		const check = transactions.get(db)!.check;
+		const sqlite=await this.module();
+		if(!sqlite) throw new MemoryV2Error('unavailable','记忆库暂不可用。');
+		const stats=statfsSync(this.directory);
+		if(stats.bavail*stats.bsize<2*(statSync(this.path).size+statSync(this.residentPath).size)+4*1024*1024)
+			throw new MemoryV2Error('migration-failed','空间不足，已延后记忆库升级。');
+		this.options.migrationFault?.('space-checked');
+		let committed=false;
+		const inventory=(handle:SqliteDatabase)=>JSON.stringify([
+			handle.prepare('SELECT id,current_version,verification,status FROM records ORDER BY id').all(),
+			handle.prepare('SELECT id,version,deleted,locked FROM resident.rules ORDER BY id').all(),
+			handle.prepare("SELECT value FROM meta WHERE key='pair_id'").get(),
+		]);
+		let before='';
 		db.exec('BEGIN EXCLUSIVE');
 		try {
 			check();
-			if (databaseVersion(db) === 7) {
+			const origin=databaseVersion(db);
+			before=inventory(db);
+			if (origin === 7 || origin === 8) {
 				const worker = db.prepare('SELECT owner,pid FROM executor WHERE id=1').get();
 				if (worker?.owner) {
 					let live=true;
@@ -482,7 +538,22 @@ export class MemoryV2Database {
 					if (db.prepare('PRAGMA '+side+'.quick_check').get()?.quick_check!=='ok' ||
 						db.prepare('PRAGMA '+side+'.foreign_key_check').get()) throw new Error('integrity');
 				}
-				db.exec(wikiSchema);
+				if(origin===7) db.exec(wikiSchema);
+				db.exec(wikiSchema9);
+				db.exec(`DELETE FROM wiki_actions;
+					DELETE FROM wiki_outline;
+					DELETE FROM wiki_gaps;
+					DELETE FROM wiki_review WHERE state='pending';
+					DELETE FROM wiki_links WHERE manual=0 OR kind='depends';
+					DELETE FROM task_views;
+					DELETE FROM read_pages;
+					INSERT INTO wiki_sources SELECT record,lower(hex(randomblob(16))),'legacy','migration',permission,fingerprint,0 FROM wiki_documents;
+					UPDATE background_jobs SET status='failed',error='dispatch-unknown',progress_json=NULL
+						WHERE kind='wiki' AND dispatched<>0 AND status IN ('queued','waiting-model','running');
+					DELETE FROM wiki_revision; DELETE FROM wiki_proofs;`);
+				db.prepare(`INSERT INTO wiki_wake SELECT r.id,CASE WHEN valid_from>? THEN valid_from ELSE valid_until END
+					FROM records r JOIN record_versions v ON v.record_id=r.id AND r.current_version=v.version
+					WHERE r.status='active' AND (valid_from>? OR valid_until>?)`).run(this.clock(),this.clock(),this.clock());
 				db.exec(`UPDATE topics SET body=NULL,states=NULL,version=version+1;
 					UPDATE resident.directory SET provisional=1,version=(SELECT version FROM topics WHERE id=directory.id)
 						WHERE EXISTS(SELECT 1 FROM topics WHERE id=directory.id);
@@ -490,18 +561,33 @@ export class MemoryV2Database {
 					UPDATE background_jobs SET progress_json=NULL,status='stale',error='obsolete-progress'
 						WHERE kind='wiki' AND status IN ('queued','waiting-model','running') AND dispatched=0;`);
 				for (const side of ['main','resident']) {
-					db.exec("UPDATE "+side+".meta SET value='8' WHERE key='schema_version'; PRAGMA "+side+".user_version=8");
+					db.exec("UPDATE "+side+".meta SET value='9' WHERE key='schema_version'; PRAGMA "+side+".user_version=9");
 					this.options.migrationFault?.('wiki-'+side);
 				}
 				publish(db);
 				check();
 			}
-			if (databaseVersion(db)!==8 || !wikiReady(db)) throw new Error('version');
+			if (databaseVersion(db)!==MEMORY_V2_SCHEMA_VERSION || before!==inventory(db)) throw new Error('version');
+			this.options.migrationFault?.('before-commit');
 			db.exec('COMMIT');
-			if(this.loadedState) this.loadedState.schemaVersion=8;
+			committed=true;
+			this.options.migrationFault?.('after-commit');
+			// 用全新连接复核持久化结果，避免使同一服务仍在读取的句柄失效。
+			if(!await this.fileInfo()) throw new Error('post-migration-missing');
+			const reopened=await this.connect(sqlite,false);
+			try {
+				if(reopened.rebindRequired || reopened.schemaVersion!==MEMORY_V2_SCHEMA_VERSION || before!==inventory(reopened.db!))
+					throw new Error('post-migration');
+			} finally {reopened.db?.close();}
 			return db;
 		} catch (error) {
-			db.exec('ROLLBACK');
+			if(!committed) {
+				try {db.exec('ROLLBACK');} catch { /* 提交结果未知，下一连接先验库 */ }
+			}
+			if(this.loadedState) this.loadedState.schemaVersion=databaseVersion(db);
+			if(committed || databaseVersion(db)===MEMORY_V2_SCHEMA_VERSION) {
+				this.setFailure(new MemoryV2Error('migration-failed','升级结果需重开核实，已停止本次写入。'));
+			}
 			if(error instanceof MemoryV2Error) throw error;
 			throw new MemoryV2Error('migration-failed','记忆升级已回滚。');
 		}

@@ -1,0 +1,40 @@
+✖ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (394.474417ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 482.274834
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55104:32
+✖ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (394.474417ms)
+  AssertionError [ERR_ASSERTION]: 只见一批不拆
+  + actual - expected
+  
+  + {
+  +   edit: {
+  +     kind: 'split',
+  +     records: [
+  +       'M-4f22599f0dadd6ba',
+  +       'M-fb0da02e3d15f612'
+  +     ],
+  +     title: '车队'
+  +   },
+  +   key: '1dcab54c15a61d7519afde533de83885c57ca7e7a6c724fce115e376b9027bcd'
+  + }
+  - undefined
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55116:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: { key: '1dcab54c15a61d7519afde533de83885c57ca7e7a6c724fce115e376b9027bcd', edit: { kind: 'split', title: '车队', records: [Array] } },
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

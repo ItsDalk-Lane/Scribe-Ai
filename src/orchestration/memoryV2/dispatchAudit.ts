@@ -13,7 +13,7 @@ export interface DispatchAudit {
 	resident: Omissions;
 	recall: Omissions;
 	available: boolean;
-	tools: { digest: string; tokens: number }[];
+	tools: { digest: string; tokens: number; wiki?:{ members:number; gaps:number; links:number; continuation:boolean; claims?:number; states?:number; locations?:number } }[];
 	unresolved: number;
 	parallel: number[];
 }
@@ -46,7 +46,7 @@ function omitted(block: MemoryV2QuickSelection['resident']): Omissions {
 export function receiptDigest(receipt: SavedMemoryV2Receipt): string {
 	const identity = [receipt.token,receipt.tool,receipt.callId,receipt.status,receipt.binding?.taskId,receipt.binding?.targetVersion];
 	const facts = receipt.tool === 'SearchMemory'
-		? [receipt.mode, receipt.items.map(item => [item.alias,item.recordId,item.version,item.scope,item.sourceFingerprints]), receipt.truncated, receipt.detailTruncated]
+		? [receipt.mode, receipt.items.map(item => [item.alias,item.recordId,item.version,item.scope,item.sourceFingerprints]), receipt.truncated, receipt.detailTruncated, ...(receipt.wiki?[receipt.wiki.stamp,receipt.wiki.digest,receipt.wiki.next]:[])]
 		: [receipt.id,receipt.v,receipt.pendingId];
 	return createHash('sha256').update(JSON.stringify([identity,facts])).digest('hex');
 }
@@ -71,7 +71,18 @@ export function describeDispatch(selection: MemoryV2QuickSelection, available: b
 		const receipt = receiptFor(key);
 		// 证据缺失和受限截断均不得用其他请求的回执补齐。
 		if (!receipt || receipt.token !== key || receipt.tool !== message.toolName || audit.tools.length >= 128) { audit.unresolved++; continue; }
-		audit.tools.push({ digest: receiptDigest(receipt), tokens: estimateTokens(message.content) });
+		const item:DispatchAudit['tools'][number]={digest:receiptDigest(receipt),tokens:estimateTokens(message.content)};
+		if(receipt.tool==='SearchMemory'&&receipt.wiki) {
+			if(receipt.callId!==message.toolCallId || createHash('sha256').update(message.content).digest('hex')!==receipt.wiki.digest) {
+				audit.unresolved++;continue;
+			}
+			const page=JSON.parse(message.content) as {detail:string;items:unknown[];gaps:unknown[]};
+			const counts=receipt.wiki.counts;
+			item.wiki={members:page.items.length,gaps:page.gaps.length,links:counts?.[0]??(page.detail.match(/^.+ T[a-f0-9]{16}$/gmu)??[]).length,
+				...(counts?{claims:counts[1],states:counts[2],locations:counts[3]}:{}),
+				continuation:!!(receipt.wiki.l||receipt.wiki.m||receipt.wiki.g)};
+		}
+		audit.tools.push(item);
 	}
 	return audit;
 }
@@ -95,5 +106,9 @@ export function isDispatchAudit(value: unknown): value is DispatchAudit {
 		&& omissions(value.resident) && omissions(value.recall)
 		&& Array.isArray(value.parallel) && value.parallel.length <= 10 && value.parallel.every((n:unknown) => count(n) && n < 10)
 		&& Array.isArray(value.tools) && value.tools.length <= 128 && value.tools.every((tool:unknown) =>
-			fields(tool,['digest','tokens']) && typeof tool.digest === 'string' && /^[a-f0-9]{64}$/u.test(tool.digest) && count(tool.tokens));
+			(fields(tool,['digest','tokens']) || (fields(tool,['digest','tokens','wiki']) &&
+				(fields(tool.wiki,['members','gaps','links','continuation'])||
+					(fields(tool.wiki,['members','gaps','links','continuation','claims','states','locations']) &&
+					count(tool.wiki.claims)&&count(tool.wiki.states)&&count(tool.wiki.locations)))&&count(tool.wiki.members)&&count(tool.wiki.gaps)
+				&&count(tool.wiki.links)&&typeof tool.wiki.continuation==='boolean')) && typeof tool.digest === 'string' && /^[a-f0-9]{64}$/u.test(tool.digest) && count(tool.tokens));
 }

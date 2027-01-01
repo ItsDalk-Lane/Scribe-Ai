@@ -1,0 +1,26 @@
+ M README.md
+ M README.zh-CN.md
+ M docs/agent-memory-v2/README.md
+ M docs/agent-memory-v2/implementation-log.md
+ M docs/agent-memory-v2/refactor-acceptance.csv
+ M docs/agent-memory-v2/记忆系统提示词设计与实现规范.md
+ M docs/guide/en/workflows/memory-v2.md
+ M docs/guide/workflows/memory-v2.md
+ M package.json
+ M src/communication/modelCatalog.ts
+ M src/communication/modelCatalogProviders.ts
+ M src/communication/providerCapabilityEvidence.ts
+ M src/communication/providers.ts
+ M src/communication/tests/communication.test.ts
+ M src/orchestration/memoryV2/backgroundEvidence.ts
+ M src/orchestration/memoryV2/tests/preferenceComparison.test.ts
+ M src/orchestration/settings/defaults.ts
+ M src/orchestration/storage/modelCatalogStore.ts
+ M src/types.ts
+?? docs/agent-memory-v2/wiki-repair-acceptance.md
+?? docs/agent-memory-v2/wiki-repair-plan.md
+?? docs/agent-memory-v2/wiki-repair/
+?? docs/agent-memory-v2/wiki-review-evidence.json
+?? scripts/update-model-efforts.mjs
+?? scripts/update-model-efforts.test.mjs
+?? src/communication/modelEfforts.json

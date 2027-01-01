@@ -181,6 +181,28 @@ export interface CandidateAdmission {
 	reason: string;
 }
 
+/** 只允许改述肯定语。场景和做法必须按原顺序逐字覆盖评价前的整句。 */
+function describedPreference(c: BackgroundCandidate, statement: string): boolean {
+	if (!c.preference) return false;
+	const { context, action } = c.preference;
+	if (c.when !== context || statement !== context+action) return false;
+	const subject = context.replace(/时$/u,'');
+	const summary = c.summary.replace(/。$/u,'');
+	const reported = /^用户(?:很|非常|更|比较)?(?:喜欢|偏好)(.+)$/u.exec(summary)?.[1];
+	if (c.subject === subject && c.topic === action) {
+		// 评价可以在场景前，也可以在场景与做法之间。去掉评价后不得多出或缺少任何限定。
+		if (reported === statement) return true;
+		if (!summary.startsWith(context) || !summary.endsWith(action)) return false;
+		return /^[，,](?:用户)?(?:很|非常|更|比较)?(?:喜欢|偏好)$/u.test(summary.slice(context.length,-action.length));
+	}
+	if (c.subject !== '用户' || (c.topic !== context && c.topic !== subject)) return false;
+	if (!reported?.startsWith(action)) return false;
+	const suffix = reported.slice(action.length);
+	if (!suffix) return true;
+	const activity = /^的([\p{L}]+)方式$/u.exec(suffix)?.[1];
+	return Boolean(activity && context.includes(activity));
+}
+
 /**
  * 短小的个人声明只有一个完全可定位的用户原句时，丢弃模型补出的用途、标签和日期。
  * 无引文、跨包引用、多句、相反方向、缩短例外都不能走这条路径。返回值仍需通过完整上下文准入。
@@ -203,15 +225,22 @@ export function originalStatement(c: BackgroundCandidate, packet: readonly Backg
 		&& /^(?:这(?:个|种)?(?:方式|做法))?[。！!]?$/.test(c.summary.slice(reported.length));
 	const omittedApproval=c.quote===text && approval && c.summary.replace(/[。！!]$/u,'')===text.slice(0,approval.index)
 		&& personalChannel(text,text)==='observed';
-	if((sameFeedback || omittedApproval) && c.preference && preferenceShapeOf(text,c.preference)) {
-		const original={...c,summary:text};
+	const described=c.quote===text && approval && describedPreference(c,text.slice(0,approval.index));
+	if((sameFeedback || omittedApproval || described) && c.preference && preferenceShapeOf(text,c.preference)) {
+		// 还原本人肯定时，模型也可能另拟主题。仅以逐字核实且与条件一致的场景替换检索标签。
+		const topic=!text.includes(c.topic) && c.when===c.preference.context ? c.when : c.topic;
+		const original={...c,summary:text,topic,subject:described ? c.preference.context : c.subject};
 		if(userProof(original,text)==='direct') return original;
 	}
 	// 只从原句开头取完整项目场景，不拼接模型字段或从后文借用限定。
 	if(c.preference===null && c.quote===text && (c.summary===text || sameFeedback) && c.when.length>1) {
 		const [scene,project,activity]=text.match(/^([\p{L}\d]{1,12}?(?:项目|团队|专案))([\p{L}\d]{1,60}?时)/u) ?? [];
+		// 条件可能只写受众。主题须逐字覆盖项目名与本人肯定之间的全部原文，且活动结束位置唯一。
+		const fullActivity=project && activity && approval && c.summary===text && c.subject===project
+			&& activity.startsWith(c.when) && c.topic===text.slice(project.length,approval.index)
+			&& !c.topic.slice(activity.length).includes('时');
 		if(scene && project && c.subject.startsWith(project) && scene.endsWith(c.subject.slice(project.length)+'时')
-			&& (activity===c.when || (activity===c.topic+'时' && c.topic.startsWith(c.when)))) {
+			&& (activity===c.when || (activity===c.topic+'时' && c.topic.startsWith(c.when)) || fullActivity)) {
 			// 对象标签可能省略了受众。只使用原文里从项目名到活动末尾的连续片段。
 			const subject=scene.slice(0,-1);
 			const scoped={...c,summary:text,subject,topic:c.topic===c.subject?subject:c.topic,when:scene};

@@ -1,0 +1,45 @@
+✔ Wiki W24 同一问题共用同一版本才归组，移除多余导航保留唯一事实和人工选择 (846.385709ms)
+ℹ {"questions":3,"groups":2,"removed":[{"id":"T4d57d03580b24189","protectedTitle":false,"assignments":0,"tasksBefore":0,"tasksAfter":0,"before":2,"after":2,"withdrawn":false,"removed":[{"id":"T6eb1139dc1d4420f","kind":"related","title":"日历","version":6,"incoming":false}],"added":[]},{"id":"T6eb1139dc1d4420f","protectedTitle":false,"assignments":1,"tasksBefore":0,"tasksAfter":0,"before":3,"after":3,"withdrawn":false,"removed":[{"id":"T4d57d03580b24189","kind":"related","title":"游艇","version":6,"incoming":false}],"added":[]}],"manualRestored":true}
+✔ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (463.832125ms)
+ℹ {"after":[{"topic":"T121ce5ddb8d04b73","state":"split-ready","proposal":null},{"topic":"T121ce5ddb8d04b73","state":"split-ready","proposal":null},{"topic":"T121ce5ddb8d04b73","state":"split-ready","proposal":null},{"topic":"T121ce5ddb8d04b73","state":"pending","proposal":"{\"kind\":\"split\",\"title\":\"车队\",\"records\":[\"M-323f15a2933fe96f\",\"M-798e614c4ceaee16\",\"M-fcffcbfd38b01926\"]}"},{"topic":"T121ce5ddb8d04b73","state":"split-watch","proposal":null}],"pages":[["运输总览",["M-434e1abbedaa24fc","M-323f15a2933fe96f","M-fcffcbfd38b01926","M-798e614c4ceaee16"],["车队","海运","车队","借调","车队"]],["借调",["M-fb70a7a41cb0c7ef"],["借调"]]],"titles":[{"title":"运输总览","aliases":"[\"海运\",\"车队\"]"},{"title":"借调","aliases":"[\"外部\",\"借调\"]"}]}
+✖ Wiki W24 跨批独立来源、同名页与拆分驳回 suppress (488.492083ms)
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 occupied (279.2835ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2164.707833
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55170:34
+✖ Wiki W24 跨批独立来源、同名页与拆分驳回 suppress (488.492083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + {
+  +   edit: {
+  +     kind: 'split',
+  +     records: [
+  +       'M-6234f621d66cd9b6',
+  +       'M-c7a99dc81a871540'
+  +     ],
+  +     title: '灯会'
+  +   },
+  +   key: '536978d3ffa41e8aed7af16569ee57feecc9b1e84c445e9822383b3fefbdf2b2'
+  + }
+  - undefined
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55191:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { key: '536978d3ffa41e8aed7af16569ee57feecc9b1e84c445e9822383b3fefbdf2b2', edit: { kind: 'split', title: '灯会', records: [Array] } },
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

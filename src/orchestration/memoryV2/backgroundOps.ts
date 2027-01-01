@@ -1,14 +1,18 @@
 import { PreferenceVectorIndex } from './preferenceVectors';
 import { comparePreference, type Comparison } from './preferenceComparison';
+import { assignedStrategy, writingVersionFor } from './wikiPresentation';
+import { routeDigest } from './recipientConsent';
 import { wikiContext, maintainWiki } from './wikiMaintenance';
-import { memberVersions } from './wikiStore';
-import { inputDigest, logRevision, pageKey, recordRevision, rejectedKey, retire } from './wikiStore';
-import { checkedPage, checkConflicts, support, verifiedExcerpt, wikiRule } from './wikiEvidence';
+import { effectiveMembers } from './wikiStore';
+import { inputDigest, logRevision, pageKey, recordRevision, reviewState, recordSupport, rejectedKey, retire } from './wikiStore';
+import { checkedPage, checkConflicts, counterKeys, support, verifiedExcerpt, wikiRule } from './wikiEvidence';
+import { requireOpenQuestion } from './wikiQuestions';
 import { completeMaintenance, maintenancePlan } from './maintenance';
 import { refreshDirectory, repairTopics, topicByLabel } from './topics';
 import { publish } from './pair';
 import { branchGroup, demoteRules, noteHabit, personalChannel, reconcileObservations, scopedFeedback } from './habits';
 import { organizerKey } from './recipientConsent';
+import { cancelDocumentChecks } from './wikiBatchReview';
 import { takeExecutor } from './executor';
 import { randomUUID } from 'node:crypto';
 import { clearTimeout, setTimeout, clearInterval, setInterval } from 'node:timers';
@@ -35,7 +39,7 @@ import { actorOf, assertContextWritable, libraryIdOf, readLibrarySettings, works
 import { sha256 } from './scope';
 import { loadRecord, rowNumber, rowString } from './rows';
 import { discardLegacyProgress, cursorFor, resolveCursor, mergeWiki, packetCursor, type ExtractCursor, type PacketCursor } from './backgroundProgress';
-import { maintainLocalIndex } from './backgroundIndex';
+import { maintainLocalIndex, pruneDocumentVectors } from './backgroundIndex';
 import { MemoryV2Error, type MemoryV2Context, type MemoryV2RecipientBinding, type MemoryV2ScopeType, type MemoryV2TaskGrant } from './types';
 
 type Db = SqliteDatabase;
@@ -88,7 +92,7 @@ export interface BackgroundJobInfo {
 }
 
 interface JobPayload {
-	topicId?:string;through?:number;periodic?:boolean;
+	topicId?:string;through?:number;periodic?:boolean;rule?:string;writing?:string;purpose?:string;
 	rebuildIndex?: boolean;
 	conversationId?: string;
 	taskId?: string;
@@ -96,6 +100,7 @@ interface JobPayload {
 	scopeType: MemoryV2ScopeType;
 	scopeKey?: string;
 	sourceVersion?: string;
+	origin?:string;
 	grantId?: string;
 	topic?: string;
 	recordIds?: { recordId: string; version: number }[];
@@ -123,6 +128,7 @@ export interface BackgroundEngine {
 	flush(): Promise<void>;
 	enqueueHistory(ctx: MemoryV2Context | undefined, grant: MemoryV2TaskGrant): Promise<number>;
 	rebuildIndex(ctx: MemoryV2Context): Promise<number>;
+	pruneDocuments(): Promise<void>;
 	enqueueConsolidation(ctx: MemoryV2Context | undefined, input: { scopeType?: MemoryV2ScopeType; topic?: string; topicId?:string }): Promise<number>;
 	drain(): Promise<{ processed: number; succeeded: number; failed: number }>;
 	recover(): Promise<{ recovered: number }>;
@@ -358,7 +364,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		(scheduled as { unref?: () => void }).unref?.();
 	}
 
-	function reserveRequestTx(db:Db,jobId:string,stage:BackgroundStage,requestId:string,now:number) {
+	function reserveRequestTx(db:Db,jobId:string,stage:BackgroundStage|'wiki-review'|'wiki-supplement',requestId:string,now:number) {
 		db.prepare('INSERT INTO background_requests(id,job_id,stage,request_id,created_at) VALUES(?,?,?,?,?)').run(requestId,jobId,stage,requestId,now);
 		return {ok:true as const};
 	}
@@ -411,6 +417,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			// 空主题及自动单卡无须发送。显式重建单卡时应核对实际主题页。
 			if (target === versionFingerprint([]) || (payload.autoWiki && !rowNumber(job,'dispatched'))) return false;
 			const id = pageKey(payload.topicId ?? '');
+			const last=db.prepare('SELECT strategy,rule FROM wiki_policy WHERE topic=?').get(payload.topicId??'');
+			if(last&&(last.strategy!==payload.purpose||last.rule!==wikiRule)) return true;
 			// 收到合规空结论也算完成。它与自动单卡未派发、曾有内容但后来失效的页面不同。
 			if (result.summary === 0 && !result.covered && rowNumber(job,'dispatched')) return false;
 			if (!outputs(id)) return true;
@@ -428,7 +436,12 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 	}
 
 	function insertJob(db: Db, kind: BackgroundJobKind, payload: JobPayload, dedupeKey: string, receiver: MemoryV2RecipientBinding | undefined, grantId: string | undefined, now: number, binding: { libraryId: string; workspaceKey: string | null; targetVersion: string | null }): string | undefined {
-		const existing = db.prepare('SELECT rowid AS sequence,* FROM background_jobs WHERE dedupe_key = ?').get(dedupeKey);
+		// 同一任务被分叉后会话编号不同。以已核对的原始谱系、任务版本及工作区合并跨批次请求。
+		const sameSource=kind==='extract'&&payload.origin&&payload.sourceVersion?db.prepare(`SELECT rowid AS sequence,* FROM background_jobs
+			WHERE kind='extract' AND actor=? AND library_id=? AND workspace_key=? AND source_version=? AND task_id=?
+			AND json_extract(payload_json,'$.origin')=? LIMIT 1`)
+			.get(rt.ownerContext,binding.libraryId,binding.workspaceKey,payload.sourceVersion,payload.taskId!,payload.origin):undefined;
+		const existing = sameSource??db.prepare('SELECT rowid AS sequence,* FROM background_jobs WHERE dedupe_key = ?').get(dedupeKey);
 		if (existing && (kind === 'wiki' || kind === 'dream') && rowString(existing,'kind') === kind
 			&& rowString(existing,'actor') === rt.ownerContext && rowString(existing,'library_id') === binding.libraryId
 			&& needsMaintenance(db,existing,payload)) {
@@ -448,11 +461,11 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			// 新预览已重新逐项核实。仅重新绑定同一身份、未发送的暂时读取失败，保留原任务和尝试记录。
 			if (kind !== 'extract' || !payload.historyBatch || !receiver || !grantId) return undefined;
 			const resumed = db.prepare(`UPDATE background_jobs SET status='queued', error=NULL, claim_token=NULL,
-				target_version=?, grant_id=?, receiver_json=?, payload_json=?, retry_count=retry_count+1, updated_at=?
+				conversation_id=?, target_version=?, grant_id=?, receiver_json=?, payload_json=?, retry_count=retry_count+1, updated_at=?
 				WHERE id=? AND actor=? AND library_id=? AND workspace_key=? AND source_version=? AND kind='extract'
 				AND status IN ('failed','stale') AND error='source-unreadable' AND dispatched=0 AND progress_json IS NULL
 				AND NOT EXISTS(SELECT 1 FROM background_requests WHERE job_id=background_jobs.id AND dispatched=1) RETURNING id`)
-				.get(binding.targetVersion, grantId, JSON.stringify(receiver), JSON.stringify(payload), now, rowString(existing,'id'),
+				.get(payload.conversationId!, binding.targetVersion, grantId, JSON.stringify(receiver), JSON.stringify(payload), now, rowString(existing,'id'),
 					rt.ownerContext, binding.libraryId, binding.workspaceKey, payload.sourceVersion ?? null);
 			return resumed ? rowString(resumed, 'id') : undefined;
 		}
@@ -503,11 +516,16 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		})).map(r => ({ id:rowString(r,'id'), version:rowNumber(r,'current_version') })));
 	}
 
+	function writingPurpose(db:Db,id:string,title:string) {
+		return assignedStrategy(db.prepare('SELECT category FROM wiki_labels WHERE topic=?').get(id)?.category,title);
+	}
+
 	function maintenanceCurrent(db: Db, job: Row): boolean {
 		const kind = rowString(job,'kind');
 		if (kind !== 'dream' && kind !== 'wiki') return true;
 		const payload = JSON.parse(rowString(job,'payload_json')) as JobPayload;
-		if (!payload.scopeKey || (kind === 'wiki' && !payload.topic)) return false;
+		if (!payload.scopeKey || (kind === 'wiki' && (!payload.topic || !payload.topicId || payload.rule!==wikiRule ||
+			payload.writing!==writingVersionFor(payload.purpose) || payload.purpose!==writingPurpose(db,payload.topicId,payload.topic)))) return false;
 		return rowString(job,'target_version') === maintenanceVersion(db,payload.scopeType,payload.scopeKey,payload.topic,payload.topicId);
 	}
 
@@ -630,18 +648,26 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const db = await rt.db.writeDb();
 			const updated = inTransaction(db, () => {
 				if (!claimHolds(db, jobId, claim)) return { changes: 0 };
-				if (status === 'success') {
-					const job = db.prepare('SELECT kind,payload_json,target_version FROM background_jobs WHERE id=?').get(jobId);
-					if (!job || !maintenanceCurrent(db,job)) { status = 'stale'; error = 'version-changed'; result = undefined; }
+				const job=db.prepare('SELECT kind,payload_json,target_version,dispatch_outcome FROM background_jobs WHERE id=?').get(jobId);
+				const wiki=job?.kind==='wiki';
+				// 旧请求即便以失败告终也要清除已过期的草稿。已原子提交的补查可以合法改变成员。
+				if ((status==='success' || (wiki && status==='failed')) && !(wiki && job.dispatch_outcome==='committed') &&
+					(!job || !maintenanceCurrent(db,job) || (wiki && error==='conflict'))) {
+					status='stale';error='version-changed';result=undefined;
 				}
+				if (status==='failed' && job?.dispatch_outcome==='unknown' && error==='network') error='unknown-dispatch';
 				if (status==='success') completeMaintenance(db,jobId,rt.now());
 				const clearProgress = ['success','cancelled','stale'].includes(status)
-					|| error === 'restricted-batch' || error === 'candidate-unrecoverable';
+					|| (wiki && job.dispatch_outcome==='unknown' && status==='failed')
+					|| ['restricted-batch','candidate-unrecoverable','wiki-packet-missing','wiki-packet-invalid','wiki-draft-invalid','wiki-rejected'].includes(error??'');
 				if (clearProgress) {
 					db.prepare('UPDATE background_jobs SET progress_json=NULL WHERE id=?').run(jobId);
 					removeWikiBuild(db,jobId);
 				}
 				const outcome = status === 'success' ? 'committed' : status;
+				if (wiki && status==='stale') {
+					db.prepare("UPDATE background_requests SET outcome='stale' WHERE job_id=? AND outcome='received'").run(jobId);
+				}
 				if (status === 'success' || status === 'failed') {
 					db.prepare("UPDATE background_jobs SET dispatch_outcome=? WHERE id=? AND dispatch_outcome IS NOT 'unknown'").run(outcome, jobId);
 					db.prepare("UPDATE background_requests SET outcome=? WHERE job_id=? AND outcome='received'").run(outcome, jobId);
@@ -660,12 +686,13 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 
 	/** 两段消息，不附工具。每次派发使用独立标识并校验执行代次。 */
 	async function sendStage(jobId: string, stage: BackgroundStage, payload: unknown, receiver: MemoryV2RecipientBinding, signal: AbortSignal,
-		maxInputBytes: number|undefined, claim: Claim, { checkPreferences, partial }: { checkPreferences?:()=>Promise<boolean>; partial?:boolean } = {}
+		maxInputBytes: number|undefined, claim: Claim, { checkPreferences, partial, current, supplement }: { supplement?:boolean; current?:()=>boolean; checkPreferences?:()=>Promise<boolean>; partial?:boolean } = {}
 	): Promise<{ ok: true; content: string; stopReason: string } | { ok: false; reason: string; dispatched: boolean }> {
 		if (!options.send) return { ok: false, reason: 'no-send-channel', dispatched: false };
 		if (!transferableBatch(payload)) return { ok: false, reason: 'restricted-batch', dispatched: false };
 		const inputCheck = validateBackgroundInput(stage, payload);
 		if (!inputCheck.ok) return { ok: false, reason: inputCheck.reason, dispatched: false };
+		const category=stage!=='wiki'?stage:(payload as {verify?:unknown}).verify?'wiki-review':supplement?'wiki-supplement':'wiki';
 		const system = backgroundSystemPrompt(stage);
 		const user = renderBackgroundUserMessage(payload);
 		const finalBytes=Buffer.byteLength(system)+Buffer.byteLength(user);
@@ -674,7 +701,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const writeDb = await rt.db.writeDb();
 		const reserved = inTransaction(writeDb, () => {
 			if (!claimHolds(writeDb, jobId, claim)) return { ok: false as const, reason: 'claim-lost' };
-			return reserveRequestTx(writeDb, jobId, stage, requestId, rt.now());
+			return reserveRequestTx(writeDb, jobId, category, requestId, rt.now());
 		});
 		if (!reserved.ok) return { ok: false, reason: reserved.reason, dispatched: false };
 		let dispatched = false;
@@ -703,7 +730,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const cache = createLiveSourceCheckCache();
 			if(stage==='wiki') for(const other of batch.candidates??[]) {
 				if(!writeDb.prepare('SELECT 1 FROM topics WHERE id=? AND version=? AND cold=0 AND merged_into IS NULL').get(other.id,other.version)) throw new MemoryV2Error('denied','主题已更新。');
-				for(const m of memberVersions(writeDb,other.id)) {
+				for(const m of effectiveMembers(writeDb,other.id,rt.now())) {
 					const r=loadRecord(writeDb,String(m.record_id));
 					if(!r||r.version!==m.version||!canTransferRecord(r)||!await recordAndDependenciesLiveReady(rt,writeDb,r,rt.now(),cache)) throw new MemoryV2Error('denied','关联主题已失效。');
 				}
@@ -730,10 +757,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				const now = rt.now();
 				if (stage === 'wiki' || stage === 'dream') {
 					const live = writeDb.prepare('SELECT kind,payload_json,target_version FROM background_jobs WHERE id=?').get(jobId);
-					if (!live || !maintenanceCurrent(writeDb,live)) return 'version-changed';
+					if (!live || !maintenanceCurrent(writeDb,live) || (current&&!current())) return 'version-changed';
 				}
 				if (dispatched) {
-					reserveRequestTx(writeDb,jobId,stage,id,now);
+					reserveRequestTx(writeDb,jobId,category,id,now);
 					writeDb.prepare("UPDATE background_requests SET outcome='attempted' WHERE id=? AND job_id=? AND outcome='dispatched'")
 						.run(currentId, jobId);
 				}
@@ -775,7 +802,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			inTransaction(writeDb, () => {
 				if (!dispatched) { releaseRequestTx(writeDb, jobId, requestId); return; }
 				if (!claimHolds(writeDb, jobId, claim)) return;
-				const unknown = signal.aborted || Boolean(rejection);
+				const unknown = signal.aborted || Boolean(rejection) || (error instanceof Error &&
+					/timeout|timed out|abort|超时|ECONNRESET|socket hang up|premature close/iu.test(error.name+' '+error.message+' '+((error as NodeJS.ErrnoException).code??'')));
 				writeDb.prepare('UPDATE background_requests SET outcome=? WHERE id=?').run(unknown ? 'unknown' : 'failed', currentId);
 				writeDb.prepare('UPDATE background_jobs SET dispatch_outcome=? WHERE id=?').run(unknown ? 'unknown' : 'failed', jobId);
 			});
@@ -1110,7 +1138,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		let descriptor: ReturnType<typeof describeSource>;
 		try { descriptor = describeSource(snapshot, { kind: 'task', conversationId: payload.conversationId, taskId: payload.taskId }); }
 		catch { await guardedStatus(jobId, claim, 'stale', 'source-changed'); return; }
-		if (payload.sourceVersion && descriptor.fingerprint !== payload.sourceVersion) {
+		if ((payload.sourceVersion && descriptor.fingerprint !== payload.sourceVersion)||(payload.origin && descriptor.independenceKey!==payload.origin)) {
 			await guardedStatus(jobId, claim, 'stale', 'source-changed'); return;
 		}
 		const db = await rt.db.readDb();
@@ -1460,9 +1488,12 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				&& (record.validity.from === undefined || record.validity.from <= now)
 			&& (record.validity.until === undefined || record.validity.until > now)
 			&& canTransferRecord(record);
-		const available=(await listRecords(rt, ctx, { status: 'active', scopeType: payload.scopeType })).filter(r=>
+		const candidates=(await listRecords(rt, ctx, { status: 'active', scopeType: payload.scopeType })).filter(r=>
 			r.scope.key===scopeKey && r.kind!=='topic' && r.kind!=='task' && r.verification==='ok' && canTransferRecord(r)
 			&& (r.validity.from??0)<=now && (r.validity.until??Infinity)>now);
+		const available:typeof candidates=[];
+		const sourceCache=createLiveSourceCheckCache();
+		for(const r of candidates) if(await recordAndDependenciesLiveReady(rt,db,r,now,sourceCache)) available.push(r);
 		const records = available.filter(topicFilter);
 		if (versionFingerprint(records) !== rowString(job,'target_version')) {
 			await guardedStatus(jobId,claim,'stale','version-changed'); return;
@@ -1472,16 +1503,33 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			await guardedStatus(jobId,claim,'stale','version-changed'); return;
 		}
 		const derivedId = pageKey(tid);
+		const fields=new Set(records.flatMap(r=>counterKeys(r.summary,r.conditions)));
+		const counters=available.filter(r=>!topicFilter(r)&&counterKeys(r.summary,r.conditions).some(k=>fields.has(k)));
+		const keysForBody=new Set(records.filter(r=>r.body!==r.summary && !r.summary.includes(r.body) &&
+			/(?:仅限|除外|不适用|不得|禁止|例外|除非|except|unless)/iu.test(r.body)).map(r=>r.id));
 		const context=wikiContext(db,tid,available);
 		const extra=!!db.prepare("SELECT 1 FROM wiki_review WHERE topic=? AND key='supplement'").get(tid);
 		const originalVersion = Number(db.prepare('SELECT version FROM topics WHERE id=?').get(tid)?.version);
-		const current = () => db.prepare('SELECT 1 FROM topics WHERE id=? AND version=?').get(tid,originalVersion);
+		// 资料版本不变时，另一窗口也可能已完成复核、撤页或重授了相同的文档。
+		// 提交和派发都比对本批开始时的状态。分包恢复也使用同一个基准。
+		const publication=()=>db.prepare('SELECT * FROM wiki_policy WHERE topic=?').get(tid);
+		const generation=db.prepare('SELECT generation FROM wiki_sources WHERE record=?');
+		// 候选只带标题和版本。登记过的旧成员不参与发送；准备后若成员生效或到期，原请求也不能继续。
+		const revision=()=>sha256(JSON.stringify([publication(),[...records,...counters].map(r=>[r.id,generation.get(r.id)?.generation??null]).sort(),
+			...context.candidates.map(c=>[c.id,inputDigest(db,c.id)])]));
+		const base=revision();
+		const current = () => !!db.prepare('SELECT 1 FROM topics WHERE id=? AND version=? AND merged_into IS NULL').get(tid,originalVersion)&&revision()===base;
+		const assertCurrent=()=>{
+			if(!current()||!claimHolds(db,jobId,claim)||!maintenanceCurrent(db,job))
+				throw new MemoryV2Error('conflict','主题或执行资格已变化。',{reason:'version-changed'});
+		};
 		const withdraw = (reason:string) => {
 			if (!claimHolds(db, jobId, claim) || !maintenanceCurrent(db, job)) return;
 			if (!current()) return;
 			retire(db,tid,rt.now(),reason);
 			db.prepare('DELETE FROM wiki_outline WHERE topic=?').run(tid);
 			logRevision(db,tid,reason,rt.now());
+			reviewState(db,tid,context.purpose,payload.through??0,rt.now(),reason);
 			removeWikiBuild(db,jobId);
 			if (!payload.topicId) return;
 			db.prepare('UPDATE topics SET body=NULL, states=NULL, version=version+1 WHERE id=?').run(payload.topicId);
@@ -1516,67 +1564,141 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const controller = new AbortController();
 		activeControllers.set(jobId, controller);
 		try {
-			const cursor = packetCursor('wiki', groups.map(group=>group.map(r => [r.id, r.version])), rowString(job,'progress_json'));
-			if (!cursor) { await guardedStatus(jobId,claim,'stale','version-changed'); return; }
+			const packetInputs=groups.map(group=>group.map(r=>[r.id,r.version]));
+			const recipe=[tid,originalVersion,wikiRule,writingVersionFor(context.purpose),context,extra,routeDigest(receiver),packetInputs,
+				counters.map(r=>[r.id,r.version]).sort(),base];
+			const cursor = packetCursor('wiki',recipe,rowString(job,'progress_json'));
+			if (!cursor || cursor.next>groups.length) { await guardedStatus(jobId,claim,'stale','version-changed'); return; }
+			const packetHash=(i:number)=>sha256(JSON.stringify([cursor.input,i,packetInputs[i]]));
+			const validCoverage=()=>{
+				const done=db.prepare('SELECT packet,identity,outcome FROM wiki_attempt WHERE job=? AND position=-1 ORDER BY packet').all(jobId);
+				return done.length===cursor.next && done.every((p,i)=>p.packet===i && p.identity===packetHash(i)
+					&& (cursor.invalid || p.outcome==='covered'));
+			};
+			const draftHash=(packet:number,raw:string)=>sha256(JSON.stringify([packetHash(packet),raw]));
+			const matchesDraft=(raw:string)=>db.prepare('SELECT identity FROM wiki_attempt WHERE job=? AND packet=? AND position=-2')
+				.get(jobId,cursor.next-1)?.identity===draftHash(cursor.next-1,raw);
+			if(!validCoverage()) {
+				await guardedStatus(jobId,claim,'failed','wiki-packet-missing');return;
+			}
 			const inputs = sorted.map(record => ({ recordId: record.id, version: record.version }));
 			const buildId = 'wiki-build-' + jobId;
 			const reviewed=new Set<string>();
 			let page: WikiOutput = { summary: [], timeline: [], links: [], gaps: [] };
 			if (cursor.next && !cursor.invalid) {
 				const staged = db.prepare("SELECT content FROM derived_items WHERE id=? AND kind='wiki-build' AND status='building'").get(buildId);
-				if (!staged) { await guardedStatus(jobId,claim,'stale','version-changed'); return; }
+				if (!staged || !matchesDraft(rowString(staged,'content'))) {
+					await guardedStatus(jobId,claim,'failed','wiki-draft-invalid'); return;
+				}
 				page = JSON.parse(rowString(staged,'content')) as WikiOutput;
 				if (!transferableBatch(page)) { await guardedStatus(jobId,claim,'failed','restricted-batch'); return; }
+				if(groups.length===1) {
+					const cards=groups[0]!.map(cardOf).filter((c):c is BackgroundCard=>!!c);
+					for(const c of page.summary) if(support(c,cards)==='review') reviewed.add(c.text);
+				}
 			}
 			for (const group of groups.slice(cursor.next)) {
 				if (controller.signal.aborted) break;
 				const items = group.map(cardOf).filter((card): card is BackgroundCard => Boolean(card));
 				if (items.length !== group.length) { await guardedStatus(jobId,claim,'failed','uncovered-card',{ uncovered: group.length - items.length }); return; }
 				const previous=context.previous.filter(ids=>ids.length<=6 && ids.every(id=>items.some(i=>i.id===id)));
-				const sent = await sendStage(jobId, 'wiki', { topic: payload.topic, items, ...context, previous }, receiver, controller.signal, windowSize?windowSize*2:undefined, claim);
-				if (!sent.ok) {
-					await guardedStatus(jobId, claim, 'failed', sent.reason);
-					return;
+				const documents=items.flatMap(item=>{
+					const doc=db.prepare('SELECT location FROM wiki_documents WHERE record=?').get(item.id);
+					return doc?[{id:item.id,location:String(doc.location)}]:[];
+				});
+				let raw:string;
+				const pending=cursor.review;
+				if(pending) {
+					const staged=db.prepare("SELECT content FROM derived_items WHERE id=? AND kind='wiki-build' AND status='building'").get(buildId);
+					raw=rowString(staged,'content');
+					const marker=db.prepare('SELECT identity FROM wiki_attempt WHERE job=? AND packet=0 AND position=-3').get(jobId);
+					if(groups.length!==1 || cursor.next || !raw || pending.digest!==draftHash(0,raw) ||
+						!Array.isArray(pending.checked)||pending.checked.some(c=>typeof c!=='boolean')||
+						marker?.identity!==sha256(JSON.stringify(pending))) {
+						await guardedStatus(jobId,claim,'failed','wiki-draft-invalid');return;
+					}
+				} else {
+					const sent = await sendStage(jobId, 'wiki', { topic: payload.topic, items, ...context, previous,...(documents.length?{documents}:{}) }, receiver, controller.signal, windowSize?windowSize*2:undefined, claim,{current,supplement:extra});
+					if (!sent.ok) {
+						await guardedStatus(jobId, claim, 'failed', sent.reason);
+						return;
+					}
+					if (controller.signal.aborted) { await guardedStatus(jobId, claim, 'cancelled', 'cancelled'); return; }
+					if (sent.stopReason === 'limit') { await guardedStatus(jobId, claim, 'failed', 'output-truncated'); return; }
+					if (sent.stopReason !== 'end') { await guardedStatus(jobId, claim, 'failed', 'abnormal-stop'); return; }
+					if(!current()) { await guardedStatus(jobId,claim,'stale','version-changed');return; }
+					raw=sent.content;
 				}
-				if (controller.signal.aborted) { await guardedStatus(jobId, claim, 'cancelled', 'cancelled'); return; }
-				if (sent.stopReason === 'limit') { await guardedStatus(jobId, claim, 'failed', 'output-truncated'); return; }
-				if (sent.stopReason !== 'end') { await guardedStatus(jobId, claim, 'failed', 'abnormal-stop'); return; }
-				const parsed = parseBackgroundOutput('wiki', sent.content);
+				const parsed = parseBackgroundOutput('wiki',raw);
 				if (!parsed.ok) { await guardedStatus(jobId, claim, 'failed', 'invalid-output'); return; }
 				if (!transferableBatch(parsed.value)) { await guardedStatus(jobId, claim, 'failed', 'restricted-batch'); return; }
 				const wiki = parsed.value as WikiOutput;
 				// 任一分包引用越界或日期不被支持：整页最终按失效处理；其余分包仍完整发送以覆盖全部基础记录。
-				cursor.next++;
+				const packet=cursor.next;
+				const approved: WikiOutput['summary']=[];
+				const savePacket=(tx:Db)=>{
+					assertCurrent();
+					const note=tx.prepare('INSERT INTO wiki_attempt VALUES(?,?,?,?,?,?,?)');
+					note.run(tid,jobId,packet,-1,packetHash(packet),cursor.invalid?'invalid':'covered',null);
+					if (!cursor.invalid) note.run(tid,jobId,packet,-2,draftHash(packet,JSON.stringify(page)),'draft',null);
+					[...wiki.summary,...wiki.timeline].forEach((c,i)=>{
+						const local=checkedPage({summary:[c],timeline:[],links:[],gaps:[]},items,'at' in c?[]:approved);
+						const accepted=!cursor.invalid&&local.summary.length>0;
+						const reason=cursor.invalid?'packet-invalid':support(c,items)==='review'?
+							(groups.length>1?'needs-joint-evidence':'unverified-rewrite'):'unsupported';
+						note.run(tid,jobId,packet,i,sha256(JSON.stringify(c)),accepted?'verified':'rejected',accepted?null:reason);
+					});
+				};
 				if (!wikiOutputSupported(wiki, items) || wiki.topics?.some(id=>!context.candidates.some(c=>c.id===id))) cursor.invalid = true;
 				if (cursor.invalid) {
-					inTransaction(db, () => checkpoint(db,jobId,claim,cursor));
+					cursor.next++;
+					inTransaction(db, () => {savePacket(db);checkpoint(db,jobId,claim,cursor);});
 					continue;
 				}
-				const approved: WikiOutput['summary']=[];
 				// 只有能同包核对全部材料的改写才进入复核。多包时仅接纳保留限定词的原句。
-				if(groups.length===1) for(const verify of wiki.summary) {
-					if (support(verify,items)!=='review' || verify.ids.length>4) continue;
-					const review=await sendStage(jobId,'wiki',{topic:payload.topic,items,verify},receiver,controller.signal,windowSize?windowSize*2:undefined,claim);
-					if (!review.ok || review.stopReason!=='end') {
-						await guardedStatus(jobId,claim,'failed',review.ok?'incomplete-review':review.reason); return;
+				const checks=groups.length===1?wiki.summary.filter(c=>support(c,items)==='review'&&c.ids.length<=4):[];
+				if(checks.length) {
+					const checked=pending?.checked??[];
+					if(checked.length>checks.length){await guardedStatus(jobId,claim,'failed','wiki-draft-invalid');return;}
+					const saveReview=async()=>{
+						const content=JSON.stringify(wiki);
+						cursor.review={digest:draftHash(0,content),checked};
+						await createDerivedItem(rt,ctx,{id:buildId,kind:'wiki-build',scopeType:payload.scopeType,inputs,content},tx=>{
+							assertCurrent();
+							tx.prepare("UPDATE derived_items SET status='building' WHERE id=?").run(buildId);
+							tx.prepare("INSERT OR REPLACE INTO wiki_attempt VALUES(?,?,0,-3,?,'review',NULL)")
+								.run(tid,jobId,sha256(JSON.stringify(cursor.review)));
+							checkpoint(tx,jobId,claim,cursor);
+						});
+					};
+					// 编写与每条独立核对分别确认。恢复时只发送尚未完成的核对，不重发原始编写。
+					if(!pending) await saveReview();
+					for(const [index,verify] of checks.entries()) {
+						if(index>=checked.length) {
+							const review=await sendStage(jobId,'wiki',{topic:payload.topic,items,verify},receiver,controller.signal,windowSize?windowSize*2:undefined,claim,{current});
+							if (!review.ok || review.stopReason!=='end') {
+								await guardedStatus(jobId,claim,'failed',review.ok?'incomplete-review':review.reason);return;
+							}
+							checked.push(verifiedExcerpt(verify,review.content,items));
+							if(checked.length<checks.length) await saveReview();
+						}
+						if(checked[index]){approved.push(verify);reviewed.add(verify.text);}
 					}
-					const reply=parseBackgroundOutput('wiki',review.content);
-					if(reply.ok && verifiedExcerpt(verify,reply.value as WikiOutput,items)) {
-						approved.push(verify);reviewed.add(verify.text);
-					}
+					delete cursor.review;
 				}
+				cursor.next++;
+				cursor.proposals+=wiki.summary.length+wiki.timeline.length;
 				page = mergeWiki([page, checkedPage(wiki, items, approved)]);
-				if (groups.length > 1) {
-					// 按本主题的真实依赖建立一份不可展示的在建视图。进度只含版本集合指纹和包号。
-					await createDerivedItem(rt, ctx, { id: buildId, kind:'wiki-build', scopeType: payload.scopeType,
-						inputs: inputs.slice(0,groups.slice(0,cursor.next).reduce((n,g)=>n+g.length,0)), content: JSON.stringify(page) }, tx => {
-						tx.prepare("UPDATE derived_items SET status='building' WHERE id=?").run(buildId);
-						checkpoint(tx,jobId,claim,cursor);
-					});
-				}
+				// 单包和补缺同样先保存不可展示的待提交结果，以便提交前退出后续办。
+				await createDerivedItem(rt, ctx, { id: buildId, kind:'wiki-build', scopeType: payload.scopeType,
+					inputs: inputs.slice(0,groups.slice(0,cursor.next).reduce((n,g)=>n+g.length,0)), content: JSON.stringify(page) }, tx => {
+					savePacket(tx);
+					tx.prepare("UPDATE derived_items SET status='building' WHERE id=?").run(buildId);
+					checkpoint(tx,jobId,claim,cursor);
+				});
 			}
 			if (controller.signal.aborted) { await guardedStatus(jobId, claim, 'cancelled', 'cancelled'); return; }
-			if (cursor.invalid) {
+			if (cursor.invalid || cursor.next!==groups.length || !validCoverage() || !matchesDraft(JSON.stringify(page))) {
 				inTransaction(db, () => {
 					assertMaintenanceCurrent(db,jobId);
 					withdraw('packet-invalid');
@@ -1586,20 +1708,42 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			}
 			const stillValid = await verifyClaim(job, claim, 'wiki', receiver);
 			if (!stillValid.ok) { await guardedStatus(jobId, claim, 'stale', stillValid.reason); return; }
-			checkConflicts(db,page,sorted.map(cardOf).filter((c):c is BackgroundCard=>!!c));
+			const stageContent=JSON.stringify(page);
 			const versions=new Map(inputs.map(i=>[i.recordId,i.version]));
-			const denied = (c: { text:string;ids:string[] }) => db.prepare('SELECT 1 FROM wiki_rejected WHERE topic=? AND digest=?')
-				.get(tid,rejectedKey(c.text,c.ids,versions));
-			page.summary=page.summary.filter(c=>!denied(c));
-			page.timeline=page.timeline.filter(c=>!denied(c));
+			// 分包核验与整页交付分两步登记。只留摘要指纹，不在日志保存已拒绝的正文。
+			const candidates=[...page.summary,...page.timeline];
+			const withheld=new Map<string,string>();
+			const permitted=(c:{text:string;ids:string[]})=>{
+				const reason=c.ids.some(id=>keysForBody.has(id))?'body-exception':
+					db.prepare('SELECT 1 FROM wiki_rejected WHERE topic=? AND digest=?').get(tid,rejectedKey(c.text,c.ids,versions))?'user-rejected':undefined;
+				if(reason) withheld.set(sha256(JSON.stringify(c)),reason);
+				return !reason;
+			};
+			page.summary=page.summary.filter(permitted);
+			page.timeline=page.timeline.filter(permitted);
+			const blocked=checkConflicts(db,page,[...sorted,...counters].map(cardOf).filter((c):c is BackgroundCard=>!!c));
+			const recordFinal=(tx:Db)=>{
+				const note=tx.prepare('INSERT OR REPLACE INTO wiki_attempt VALUES(?,?,?,?,?,?,?)');
+				const kept=new Set([...page.summary,...page.timeline]);
+				candidates.forEach((c,n)=>{
+					const digest=sha256(JSON.stringify(c));
+					note.run(tid,jobId,-1,n,digest,kept.has(c)?'kept':'withheld',kept.has(c)?null:withheld.get(digest)??'conflict-or-missing-exception');
+				});
+			};
 			if (!page.summary.length && !page.timeline.length) {
-				// 当前集合没有可展示的结论，不能再显示上一组记录的旧页。
+				const rejected=cursor.proposals>0;
+				const reason=rejected?'wiki-rejected':'empty-topic';
 				inTransaction(db, () => {
 					checkpoint(db,jobId,claim,cursor);
-					if(current()) maintainWiki(db,tid,page,available,context,rt.now(),extra);
-					withdraw('empty-topic');
+					assertCurrent();
+					removeWikiBuild(db,jobId);
+					recordFinal(db);
+					maintainWiki(db,tid,page,available,context,rt.now(),extra,blocked);
+					withdraw(reason);
+					db.prepare("UPDATE background_jobs SET dispatch_outcome=? WHERE id=?").run(rejected?'failed':'committed',jobId);
+					if(!rejected) completeMaintenance(db,jobId,rt.now());
 				});
-				await guardedStatus(jobId, claim, 'success', undefined, { summary: 0 });
+				await guardedStatus(jobId, claim, rejected?'failed':'success', rejected?reason:undefined, { summary: 0,rejected:cursor.proposals });
 				return;
 			}
 			// 提交同时检查集合新增、删除与版本变化：请求期间集合改变则旧输入不得成为有效页。
@@ -1617,7 +1761,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			}
 			const content = JSON.stringify({ topic: payload.topic, wikiRule, ...page });
 			const cache = createLiveSourceCheckCache();
-			for (const record of freshRecords) {
+			for (const record of [...freshRecords,...counters]) {
 				if (!await recordAndDependenciesLiveReady(rt,db,record,rt.now(),cache)) {
 					await guardedStatus(jobId,claim,'stale','source-changed'); return;
 				}
@@ -1626,15 +1770,21 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				await createDerivedItem(rt, ctx, { id: derivedId, kind: 'wiki', scopeType: payload.scopeType, inputs, content }, tx => {
 					checkpoint(tx,jobId,claim,cursor);
 					removeWikiBuild(tx,jobId);
-					if(!current() || inputDigest(tx,tid)!==sha256(JSON.stringify(inputs.map(i=>[i.recordId,i.version]).sort()))) {
+					if(!validCoverage() || !matchesDraft(stageContent) || !current() || inputDigest(tx,tid)!==sha256(JSON.stringify(inputs.map(i=>[i.recordId,i.version]).sort()))) {
 						throw new MemoryV2Error('conflict','主题依据已变化。');
 					}
 					recordRevision(tx,tid,content,page,versions,rt.now(),context.purpose,reviewed);
-					if (maintainWiki(tx,tid,page,available,context,rt.now(),extra)) retire(tx,tid,rt.now(),'supplement');
+					for(const r of counters) recordSupport(tx,tid,-1,r.id,r.version,'counter');
+					recordFinal(tx);
+					const partial=tx.prepare("SELECT 1 FROM wiki_attempt WHERE job=? AND outcome IN ('rejected','withheld') LIMIT 1").get(jobId);
+					reviewState(tx,tid,context.purpose,payload.through??0,rt.now(),partial?'partial':'published');
+					completeMaintenance(tx,jobId,rt.now());
+					if (maintainWiki(tx,tid,page,available,context,rt.now(),extra,blocked)) retire(tx,tid,rt.now(),'supplement');
 					tx.prepare('UPDATE topics SET body=NULL, states=NULL, version=version+1,updated=? WHERE id=?').run(rt.now(),tid);
 					refreshDirectory(tx,tid,rt.now());
 					publish(tx);
-					tx.prepare("UPDATE background_jobs SET dispatch_outcome='committed' WHERE id=?").run(jobId);
+					tx.prepare("UPDATE background_jobs SET dispatch_outcome='committed',result_json=? WHERE id=?")
+						.run(JSON.stringify({summary:page.summary.length,covered:inputs.length}),jobId);
 				});
 			} catch {
 				inTransaction(db, () => {
@@ -1658,13 +1808,23 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		activeControllers.set(jobId,controller);
 		try {
 			const db = await rt.db.writeDb();
+			// 仅记本机计算次数及行数。进程退出后保留投入，不混入生成请求或服务端账单。
+			const usage=()=>db.prepare(`SELECT coalesce(json_extract(result_json,'$.localRuns'),0) AS localRuns,
+				coalesce(json_extract(result_json,'$.localInputs'),0) AS localInputs FROM background_jobs WHERE id=?`).get(jobId);
 			const result = await maintainLocalIndex(rt, ctx, {
+				publication: jobId,
+				computing: size=>inTransaction(db,()=>{
+					if(!claimHolds(db,jobId,claim))throw new MemoryV2Error('denied','索引执行权已变化。');
+					const last=usage();
+					db.prepare('UPDATE background_jobs SET result_json=? WHERE id=?')
+						.run(JSON.stringify({localRuns:Number(last?.localRuns)+1,localInputs:Number(last?.localInputs)+size}),jobId);
+				}),
 				scopeType: payload.scopeType, scopeKey: payload.scopeKey, rebuild: payload.rebuildIndex, embedder: options.embedder, vectorCachePath: options.vectorCachePath,
 				signal: controller.signal,
 				claimValid: () => !disposed && !paused && !options.paused?.() && claimHolds(db,jobId,claim),
 			});
 			controller.signal.throwIfAborted();
-			await guardedStatus(jobId, claim, 'success', undefined, result);
+			await guardedStatus(jobId, claim, 'success', undefined, {...result,...usage()});
 		} catch (error) {
 			// 索引异常只降级，不阻断其他后台任务与文本检索。
 			if (controller.signal.aborted) await guardedStatus(jobId,claim,paused ? 'queued' : 'cancelled',paused ? 'paused' : 'cancelled');
@@ -1772,7 +1932,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			inTransaction(db, () => {
 				insertJob(db, 'extract', {
 					conversationId, taskId, workspace, scopeType: 'workspace', scopeKey: binding?.key,
-					sourceVersion: descriptor.fingerprint, grantId,
+					sourceVersion: descriptor.fingerprint, origin:descriptor.independenceKey, grantId,
 				}, dedupeKey, receiver, grantId, rt.now(), { libraryId, workspaceKey: binding?.key ?? null, targetVersion: grant?.targetVersion ?? null });
 			});
 			await consume();
@@ -1841,11 +2001,17 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		const scopeKey = scopeType === 'personal' ? 'personal' : binding!.key;
 		// 基础版本集合决定是否需要重建；内容无变化时不产生新待办。
 		// 自动主题任务之前已按整个范围安排一次整理与索引。每个主题只取得其自身版本的授权。
-		const topicId=input.topicId ?? (input.topic ? inTransaction(db,()=>topicByLabel(db,scopeType,scopeKey,input.topic!,now)) : undefined);
+		const topicId=input.topicId ?? (input.topic ? inTransaction(db,()=>topicByLabel(db,scopeType,scopeKey,input.topic!)) : undefined);
+		if(input.topic && !topicId) {
+			// 此范围没有这种页时，无需创建一张空白页。重名必须由用户指定目标。
+			if(!db.prepare("SELECT 1 FROM topics WHERE scope_type=? AND scope_key=? AND title=? AND merged_into IS NULL").get(scopeType,scopeKey,input.topic)) return 0;
+			throw new MemoryV2Error('conflict','请从目录选择唯一的主题后重试。');
+		}
 		if(topicId && !db.prepare('SELECT 1 FROM topics WHERE id=? AND scope_type=? AND scope_key=? AND title=? AND merged_into IS NULL')
 			.get(topicId,scopeType,scopeKey,input.topic??'')) throw new MemoryV2Error('conflict','主题已更改。');
 		const through=input.through??Number(db.prepare('SELECT max(seq) AS n FROM maintenance_changes WHERE topic_id=?').get(topicId??null)?.n);
-		const batch={topic:input.topic,topicId,through,periodic:input.periodic};
+		const purpose=topicId&&input.topic?writingPurpose(db,topicId,input.topic):undefined;
+		const batch={topic:input.topic,topicId,through,periodic:input.periodic,rule:wikiRule};
 		const baseKey = maintenanceVersion(db,scopeType,scopeKey,input.topic,topicId);
 		let grantId: string | undefined;
 		if (receiver) {
@@ -1884,8 +2050,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 					const wikiGrant = await captureBackgroundGrant(rt, ctx, { purpose: 'consolidate', recipient: receiver, workspaceKey: scopeKey, targetVersion: topicBase });
 					wikiGrantId = wikiGrant.id;
 				}
-				const wikiKey = sha256('scribe-memory-v2-bg-wiki\0' + JSON.stringify([wikiRule,scopeType, scopeKey, topicId, input.topic,topicBase,through,!!input.periodic]));
-				if (inTransaction(db, () => insertJob(db, 'wiki', { workspace, scopeType, scopeKey, ...batch, autoWiki: input.autoWiki }, wikiKey, receiver, wikiGrantId, now, { libraryId, workspaceKey: binding?.key ?? null, targetVersion: topicBase }))) count++;
+				const wikiKey = sha256('scribe-memory-v2-bg-wiki\0' + JSON.stringify([libraryId,wikiRule,writingVersionFor(purpose),purpose,routeDigest(receiver),scopeType, scopeKey, topicId, input.topic,topicBase,through,!!input.periodic]));
+				if (inTransaction(db, () => insertJob(db, 'wiki', { workspace, scopeType, scopeKey, ...batch, purpose,writing:writingVersionFor(purpose),autoWiki: input.autoWiki }, wikiKey, receiver, wikiGrantId, now, { libraryId, workspaceKey: binding?.key ?? null, targetVersion: topicBase }))) count++;
 			}
 		}
 		// 索引待办按基础版本、模型身份、维度、开关与当前索引文件状态去重；损坏或禁用后仍可安排重建/清理。
@@ -1914,11 +2080,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		if (input.indexOnly && !input.rebuildIndex && indexState === 'missing' &&
 			(!settings.masterEnabled || !settings.localSemantic)) return count;
 		// 自动维护不能覆盖已确认的重建。未结束的同范围重建已经会读取执行时的最新版本。
-		if (input.rebuildIndex) {
-			const existing = db.prepare("SELECT payload_json FROM background_jobs WHERE actor=? AND library_id=? AND kind='index' AND scope_type=? AND workspace_key IS ? AND status IN ('queued','running')")
-				.all(rt.ownerContext,libraryId,scopeType,binding?.key ?? null) as Row[];
-			if (existing.some(row => (JSON.parse(rowString(row,'payload_json')) as JobPayload).rebuildIndex)) return 0;
-		}
+		const rebuilding = db.prepare("SELECT payload_json,status FROM background_jobs WHERE actor=? AND library_id=? AND kind='index' AND scope_type=? AND workspace_key IS ? AND status IN ('queued','running')")
+			.all(rt.ownerContext,libraryId,scopeType,binding?.key ?? null);
+		if (rebuilding.some(row => (row.status==='queued'||input.rebuildIndex) &&
+			(JSON.parse(rowString(row,'payload_json')) as JobPayload).rebuildIndex)) return count;
 		supersedeQueued('index');
 		const allVersions = db.prepare("SELECT id,current_version,verification,status FROM records ORDER BY id").all();
 		const indexKey = input.rebuildIndex ? 'index-rebuild:' + randomUUID() : sha256('scribe-memory-v2-bg-index\0' + JSON.stringify([scopeType, scopeKey, baseKey, options.embedder?.identity() ?? 'none', options.embedder?.dimensions?.() ?? 0, settings.localSemantic, settings.masterEnabled, indexState, allVersions]));
@@ -1953,6 +2118,8 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		return next;
 	}
 
+	const prune=()=>pruneDocumentVectors(rt,options.vectorCachePath,()=>!disposed&&!!executor?.valid());
+
 	async function doDrain(automatic: boolean): Promise<{ processed: number; succeeded: number; failed: number }> {
 		if (disposed) return { processed: 0, succeeded: 0, failed: 0 };
 		let processed = 0; let succeeded = 0; let failed = 0;
@@ -1961,6 +2128,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 		if (disposed) return { processed, succeeded, failed };
 		const queue = await rt.db.readDb();
 		if (!queue || !executor?.valid()) return {processed,succeeded,failed};
+		await prune();
 		for (const request of queue.prepare('SELECT * FROM maintenance_requests ORDER BY rowid').all()) {
 			if (!executor?.valid()) break;
 			const {ctx,input}=JSON.parse(String(request.payload)) as ParametersForMaintenance;
@@ -2098,19 +2266,28 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			const workspace = ctx?.workspace ?? { mode:binding.kind==='vault-root'?'vault':'directory',
 				path:binding.canonicalPath,...(binding.kind==='directory'?{device:rt.deviceBinding}:{}) };
 			inTransaction(db,()=>{
-				for(const {conversationId,taskId,versionFingerprint} of items) {
+				const target=stored.batch!.wiki;
+				requireOpenQuestion(db,binding.key,target);
+				for(const {conversationId,taskId,versionFingerprint,origin} of items) {
 					const dedupeKey=sha256('scribe-memory-v2-bg-extract\0'+JSON.stringify([conversationId,taskId,versionFingerprint]));
 					if(insertJob(db,'extract',{
 						conversationId,taskId,workspace,scopeType:'workspace',scopeKey:binding.key,
-						sourceVersion:versionFingerprint,grantId:stored.id,maxInputBytes:stored.batch!.maxInputBytes,historyBatch:true,
+						sourceVersion:versionFingerprint,origin,grantId:stored.id,maxInputBytes:stored.batch!.maxInputBytes,historyBatch:true,
 					},dedupeKey,stored.recipient,stored.id,rt.now(),{libraryId,workspaceKey:binding.key,targetVersion:stored.targetVersion})) count++;
 				}
+				if(count&&target) db.prepare('INSERT OR IGNORE INTO wiki_history VALUES(?,?,?,?,?)')
+					.run(stored.id,target.topic,target.question,stored.id,stored.targetVersion);
 			});
 			notify();
 			schedule();
 			return count;
 		},
 		enqueueConsolidation:queueManual,
+		async pruneDocuments() {
+			const db=await rt.db.readDb();
+			if(!disposed&&db?.prepare("SELECT 1 FROM meta WHERE key='prune_document_vectors'").get())
+				await exclusive('document-cleanup',undefined,prune);
+		},
 		async rebuildIndex(ctx) {
 			if (disposed) throw new MemoryV2Error('denied','记忆服务已关闭。');
 			const key = await assertContextWritable(rt,ctx);
@@ -2123,6 +2300,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			try { read = await rt.db.readDb(); } catch { return { recovered: 0 }; }
 			if (!read) return { recovered: 0 };
 			return exclusive('recover',{recovered:0},async()=>{
+			await prune();
 			const db = await rt.db.writeDb();
 			let recovered = 0;
 			const resumeIds: string[] = [];
@@ -2138,13 +2316,21 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 					const outcome = rowString(job, 'dispatch_outcome');
 					const progress = rowString(job,'progress_json');
 					releaseJobUndispatchedTx(db,id);
-					const state = progress ? JSON.parse(progress) as ExtractCursor | PacketCursor : undefined;
+					let state:ExtractCursor|PacketCursor|undefined;
+					let broken=false;
+					if (progress) {
+						try {
+							state=JSON.parse(progress) as ExtractCursor|PacketCursor;
+							broken=!state || state.stage!==job.kind || (state.stage==='extract' && (!Array.isArray(state.done)||!Array.isArray(state.locators)));
+						} catch { broken=true; }
+					}
 					// 已发出且未核实结果时，优先停止；不能根据上次提取的进度重发本次裁决。
 					if (outcome === 'unknown' || outcome === 'received' || (rowNumber(job,'dispatched') && !outcome)) {
 						removeWikiBuild(db, id);
 						db.prepare("UPDATE background_requests SET outcome='unknown' WHERE job_id=? AND outcome='dispatched'").run(id);
 						db.prepare("UPDATE background_jobs SET status='failed', error='unknown-dispatch', dispatch_outcome='unknown', progress_json=NULL, claim_token=NULL, updated_at=? WHERE id=?").run(rt.now(),id);
-					} else if (rowString(job, 'error') === 'obsolete-progress' || (state && !['extract','wiki','dream'].includes(state.stage))) {
+					} else if (outcome!=='committed' && (broken || rowString(job,'error')==='obsolete-progress' || (state && !['extract','wiki','dream'].includes(state.stage)))) {
+						removeWikiBuild(db,id);
 						db.prepare("UPDATE background_jobs SET status='stale',error='obsolete-progress',progress_json=NULL,claim_token=NULL WHERE id=?").run(id);
 					} else if (outcome === 'failed') {
 						db.prepare("UPDATE background_jobs SET status='failed',error='request-failed',claim_token=NULL WHERE id=?").run(id);
@@ -2175,7 +2361,7 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			});
 		},
 		isPaused: () => paused || Boolean(options.paused?.()),
-		pause() { paused = true; for (const controller of activeControllers.values()) controller.abort(); notify(); },
+		pause() { cancelDocumentChecks(rt);paused = true; for (const controller of activeControllers.values()) controller.abort(); notify(); },
 		resume() { paused = false; schedule(); notify(); },
 		async cancel(jobId, ctx) {
 			const { db, row } = await writableJob(ctx, jobId);
@@ -2186,7 +2372,10 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 				const updated = db.prepare("UPDATE background_jobs SET status = 'cancelled', error = 'cancelled', progress_json=NULL, claim_token = NULL, updated_at = ? WHERE id = ? AND status NOT IN ('success', 'failed', 'cancelled', 'stale')")
 					.run(rt.now(), jobId);
 				// 只归还确实存在且尚未派发的预留；不影响其他请求的占用。
-				if (Number(updated.changes) === 1) { releaseJobUndispatchedTx(db, jobId); removeWikiBuild(db,jobId); }
+				if (Number(updated.changes) === 1) {
+					releaseJobUndispatchedTx(db, jobId);removeWikiBuild(db,jobId);
+					db.prepare("UPDATE background_requests SET outcome='unknown' WHERE job_id=? AND outcome='dispatched'").run(jobId);
+				}
 			});
 			notify();
 			return true;
@@ -2208,8 +2397,17 @@ export function createBackgroundEngine(rt: MemoryV2Internal, options: MemoryV2Ba
 			if (status !== 'failed' || rowString(row, 'error') === 'candidate-unrecoverable') return false;
 			// 已派发且结果未知不盲目重试；已知派发失败提供人工重试路径。
 			if (rowNumber(row, 'dispatched') && rowString(row, 'dispatch_outcome') !== 'failed') return false;
-			db.prepare("UPDATE background_jobs SET status = 'queued', error = NULL, claim_token = NULL, retry_count = ?, updated_at = ? WHERE id = ?")
-				.run(rowNumber(row, 'retry_count') + 1, rt.now(), jobId);
+			const attempt=rowNumber(row,'retry_count');
+			const queued=inTransaction(db,()=>{
+				const takeover=db.prepare("UPDATE background_jobs SET status='queued',error=NULL,claim_token=NULL,retry_count=?,updated_at=? WHERE id=? AND status='failed' AND retry_count=? AND (dispatched=0 OR dispatch_outcome='failed')")
+					.run(attempt+1,rt.now(),jobId,attempt);
+				if (!takeover.changes) return false;
+				if (row.kind==='wiki' && !row.progress_json) {
+					db.prepare('UPDATE wiki_attempt SET job=? WHERE job=?').run(jobId+'/attempt-'+attempt,jobId);
+				}
+				return true;
+			});
+			if (!queued) return false;
 			notify();
 			schedule();
 			return true;

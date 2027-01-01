@@ -1,0 +1,4 @@
+{"number":"34884c4e3dd00af2","question":"请逐字抄录蓝塔递送的包装说明。","expected":"蓝塔递送每件捆两层薄纸。","detail":[{"id":"M-191a2d711a08ac13","hit":true,"source":true}],"answer":"蓝塔递送每件捆两层薄纸。|M-191a2d711a08ac13","error":null}
+{"number":"3d39ab9e50a5b9a0","question":"东桃墙面用什么灰浆，杏果屋顶何时检修？","expected":"杏色灰浆、雨后","detail":[{"id":"M-74908233bf00b71b","hit":true,"source":false},{"id":"M-aa63cf9d12fd8b2e","hit":true,"source":false}],"answer":"杏色灰浆、雨后|M-74908233bf00b71b,M-aa63cf9d12fd8b2e","error":null}
+{"number":"75c56215977740fb","question":"请逐字抄录蓝塔递送的包装说明。","expected":"蓝塔递送每件捆两层薄纸。","detail":[{"id":"M-4f913ff4fbb9ed44","hit":true,"source":true}],"answer":"蓝塔递送每件捆两层薄纸。|M-4f913ff4fbb9ed44","error":null}
+{"number":"d2fc151980fb8ad8","question":"东桃墙面用什么灰浆，杏果屋顶何时检修？","expected":"杏色灰浆、雨后","detail":[{"id":"M-e606b36f90b0d659","hit":true,"source":false},{"id":"M-a1565772af27f4f0","hit":true,"source":false}],"answer":"杏色灰浆、雨后|M-e606b36f90b0d659,M-a1565772af27f4f0","error":null}

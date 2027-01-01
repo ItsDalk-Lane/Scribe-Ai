@@ -16,6 +16,7 @@ import { rowString } from './rows';
 import { normalizeLibrarySettings, normalizeWorkspaceOverride, settingsView } from './settings';
 
 export interface MemoryV2ServiceOptions {
+	documentChat?:()=>import('./types').MemoryV2RecipientBinding|undefined;
 	wikiDocument?:import('./wikiDocuments').WikiDocumentReader;
 	lifetime?: MemoryServiceLifetime;
 	destinations?: () => Routes;

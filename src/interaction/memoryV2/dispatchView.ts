@@ -67,7 +67,7 @@ export function sendsForRecord(run: SavedRun, sends: MemoryDispatch[], recordId:
 export interface DeliveryDetail {
 	resident: MemoryV2QuickCard[];
 	recall: MemoryV2QuickCard[];
-	tools: { receipt?: SavedMemoryV2Receipt; tokens: number }[];
+	tools: { receipt?: SavedMemoryV2Receipt; tokens: number; wiki?:import('../../orchestration/memoryV2/dispatchAudit').DispatchAudit['tools'][number]['wiki'] }[];
 }
 export type DeliveryReason = 'invalid'|'revoked'|'scope'|'recipient'|'source'|'changed'|'unavailable';
 export type DeliveryResult = { reason: DeliveryReason } | { detail: DeliveryDetail };
@@ -110,7 +110,7 @@ export async function resolveDispatch(service: MemoryV2Service, context: MemoryV
 		const receipt = history.get(item.digest);
 		const valid = receipt?.binding?.taskId === dispatch.taskId && receipt.binding.conversationId === conversationId
 			&& receipt.binding.workspaceKey === binding.workspaceKey && await service.validateToolReceipt(ctx,receipt,grant).catch(()=>false);
-		tools.push({tokens:item.tokens,...(valid ? {receipt} : {})});
+		tools.push({tokens:item.tokens,...(valid ? {receipt,wiki:item.wiki} : {})});
 	}
 	const checked = await service.quickValidate(ctx,{selection,instruction:run.request.instruction,steeringTexts,grant});
 	if (!checked.valid) return {reason:checked.reason === 'selection-changed' ? 'changed' : 'source'};

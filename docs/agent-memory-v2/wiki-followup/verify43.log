@@ -1,0 +1,23 @@
+✔ zh-CN slash commands, aliases, arguments and chat types (1.290167ms)
+✔ zh-CN version, desktop minimum and install artifacts (0.322ms)
+✔ zh-CN screenshots use the matching interface language (12.398333ms)
+✔ en slash commands, aliases, arguments and chat types (0.191166ms)
+✔ en version, desktop minimum and install artifacts (0.176292ms)
+✔ en screenshots use the matching interface language (6.910834ms)
+✔ guide translations link to the same pages and screenshots (11.654208ms)
+✔ both installation guides and project READMEs identify the same published tag (0.273667ms)
+✔ shared tool budgets and PDF limits agree with the product in both languages (0.296708ms)
+✔ every catalog tool has exactly one row with its repeated operation strategy (0.585083ms)
+✔ third-party notice matches the bundled skills and the pinned visualization source (0.1305ms)
+✔ guide indexes have the same page order (0.519208ms)
+✔ local Markdown links have exact paths and valid source line ranges (78.607541ms)
+✔ usage includes estimates but only reported prompt and cache pairs affect the hit rate (1.242625ms)
+✔ mini app examples exercise both manifest formats (1.066917ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 222.154458

@@ -1,0 +1,207 @@
+{
+  "seed": 729694,
+  "all": {
+    "guide": {
+      "n": 2,
+      "both": 2,
+      "values": 2,
+      "citations": 2,
+      "ok": 2,
+      "calls": 6,
+      "queries": 4,
+      "in": 0,
+      "out": 0,
+      "ms": 2296,
+      "first": {
+        "first-page": 2
+      },
+      "actions": {
+        "first-page→second-page": 2
+      },
+      "failure": {
+        "ok": 2
+      }
+    },
+    "plain": {
+      "n": 2,
+      "both": 2,
+      "values": 2,
+      "citations": 2,
+      "ok": 2,
+      "calls": 6,
+      "queries": 4,
+      "in": 0,
+      "out": 0,
+      "ms": 2318,
+      "first": {
+        "first-page": 2
+      },
+      "actions": {
+        "first-page→second-page": 2
+      },
+      "failure": {
+        "ok": 2
+      }
+    },
+    "ok": {
+      "n": 2,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "both": {
+      "n": 2,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "values": {
+      "n": 2,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "citations": {
+      "n": 2,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    }
+  },
+  "depends": {
+    "guide": {
+      "n": 1,
+      "both": 1,
+      "values": 1,
+      "citations": 1,
+      "ok": 1,
+      "calls": 3,
+      "queries": 2,
+      "in": 0,
+      "out": 0,
+      "ms": 1159,
+      "first": {
+        "first-page": 1
+      },
+      "actions": {
+        "first-page→second-page": 1
+      },
+      "failure": {
+        "ok": 1
+      }
+    },
+    "plain": {
+      "n": 1,
+      "both": 1,
+      "values": 1,
+      "citations": 1,
+      "ok": 1,
+      "calls": 3,
+      "queries": 2,
+      "in": 0,
+      "out": 0,
+      "ms": 1155,
+      "first": {
+        "first-page": 1
+      },
+      "actions": {
+        "first-page→second-page": 1
+      },
+      "failure": {
+        "ok": 1
+      }
+    },
+    "ok": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "both": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "values": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "citations": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    }
+  },
+  "independent": {
+    "guide": {
+      "n": 1,
+      "both": 1,
+      "values": 1,
+      "citations": 1,
+      "ok": 1,
+      "calls": 3,
+      "queries": 2,
+      "in": 0,
+      "out": 0,
+      "ms": 1137,
+      "first": {
+        "first-page": 1
+      },
+      "actions": {
+        "first-page→second-page": 1
+      },
+      "failure": {
+        "ok": 1
+      }
+    },
+    "plain": {
+      "n": 1,
+      "both": 1,
+      "values": 1,
+      "citations": 1,
+      "ok": 1,
+      "calls": 3,
+      "queries": 2,
+      "in": 0,
+      "out": 0,
+      "ms": 1163,
+      "first": {
+        "first-page": 1
+      },
+      "actions": {
+        "first-page→second-page": 1
+      },
+      "failure": {
+        "ok": 1
+      }
+    },
+    "ok": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "both": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "values": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    },
+    "citations": {
+      "n": 1,
+      "mean": 0,
+      "lower": 0,
+      "upper": 0
+    }
+  }
+}

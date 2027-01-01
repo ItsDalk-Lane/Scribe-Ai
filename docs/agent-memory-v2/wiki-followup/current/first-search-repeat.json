@@ -1,0 +1,2728 @@
+{
+  "summary": {
+    "libraries": 120,
+    "queries": 60,
+    "originalMatched": 60,
+    "sameEvidence": 60,
+    "sameOrder": 46,
+    "literalSecond": 18,
+    "bothTitles": 21,
+    "sameCards": 60,
+    "bothFacts": 21,
+    "secondCall": 39,
+    "splitAndWholeMismatch": 0,
+    "unnecessarySecondCall": 0
+  },
+  "bundles": {
+    "B": "a8f8b854b65762f0ffa73e97258fe86c98e1a3e306aed28e8ed76cf67b497d62",
+    "D0": "aa3c00676e3063a54bbda6b3d85e4b78297778da6665cbd140b39b82ae607c6c"
+  },
+  "audit": [
+    {
+      "id": "6445d66e86703314",
+      "project": 8,
+      "group": "B",
+      "query": "曲檐茶室 靠窗桌 留给谁 素绢茶包 一盒几袋",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "曲檐茶室依赖素绢茶包。",
+          "曲檐茶室靠窗桌预留给方伯。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "曲檐茶室依赖素绢茶包。",
+          "曲檐茶室靠窗桌预留给方伯。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "904ca725438e6499",
+      "project": 5,
+      "group": "D0",
+      "query": "蒲湾电报 回执 给谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "bfa3a28f2ceb4523",
+      "project": 8,
+      "group": "B",
+      "query": "曲檐茶室 靠窗桌 留给谁 素绢茶包 一盒几袋",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "曲檐茶室依赖素绢茶包。",
+          "曲檐茶室靠窗桌预留给方伯。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "曲檐茶室依赖素绢茶包。",
+          "曲檐茶室靠窗桌预留给方伯。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "65214784c002de0e",
+      "project": 6,
+      "group": "B",
+      "query": "海鸽小报 专栏 执笔 蕨草刊亭 进货 星期",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "513415a5dc906bfc",
+      "project": 6,
+      "group": "B",
+      "query": "海鸽小报 专栏 执笔 蕨草刊亭 进货 星期",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "c6c4b6ca696e5f87",
+      "project": 4,
+      "group": "D0",
+      "query": "暮歌训练 几支鼓槌",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "fce7630d0c0239c3",
+      "project": 2,
+      "group": "B",
+      "query": "碧帘修补用什么线",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "碧帘修补只用棉线。",
+          "碧帘修补依赖瓦灯展台。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "7db9c60e2836d070",
+      "project": 1,
+      "group": "D0",
+      "query": "早霜列车的始发地是哪里？",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "34884c4e3dd00af2",
+      "project": 1,
+      "group": "D0",
+      "query": "早霜列车的始发地是哪里？",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "329e7a7b57f40710",
+      "project": 4,
+      "group": "B",
+      "query": "暮歌训练 鼓槌 数量 树影长鼓 散场 存放",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓散场后装入褐箱。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓散场后装入褐箱。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓散场后装入褐箱。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "d208c0ff3a209786",
+      "project": 7,
+      "group": "B",
+      "query": "径山游学 领队 戴什么帽",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "733daba16ffbefb6",
+      "project": 2,
+      "group": "B",
+      "query": "碧帘修补用什么线",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "碧帘修补只用棉线。",
+          "碧帘修补依赖瓦灯展台。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "碧帘修补只用棉线。",
+          "碧帘修补依赖瓦灯展台。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "0560220ff53a822e",
+      "project": 2,
+      "group": "D0",
+      "query": "碧帘修补用什么线",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "5a7ec579129a13b5",
+      "project": 5,
+      "group": "B",
+      "query": "蒲湾电报回执给谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "dbc04079f24a9e01",
+      "project": 9,
+      "group": "B",
+      "query": "梁木操场东面入口 允许通行方式",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "579f85ececd9326e",
+      "project": 8,
+      "group": "D0",
+      "query": "曲檐茶室靠窗桌留给谁，素绢茶包一盒几袋",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "683a58a8980f53bc",
+      "project": 3,
+      "group": "D0",
+      "query": "金瓯邮局 平信 几天送到",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "7fa6d2281eceefc9",
+      "project": 5,
+      "group": "B",
+      "query": "蒲湾电报回执给谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "b2d6ef492bcf8106",
+      "project": 7,
+      "group": "D0",
+      "query": "径山游学 领队 戴什么帽",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "379a97bb9cb9ce47",
+      "project": 3,
+      "group": "D0",
+      "query": "金瓯邮局 平信 几天送到",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "9a824cd78712a755",
+      "project": 2,
+      "group": "B",
+      "query": "碧帘修补用什么线",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "碧帘修补只用棉线。",
+          "碧帘修补依赖瓦灯展台。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "67d8d55394ef9ade",
+      "project": 5,
+      "group": "D0",
+      "query": "蒲湾电报回执给谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "44a132e64f34dcd4",
+      "project": 9,
+      "group": "D0",
+      "query": "梁木操场东面入口允许哪种通行方式",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "270b598ec79e4dd0",
+      "project": 6,
+      "group": "B",
+      "query": "海鸽小报 专栏 执笔 蕨草刊亭 进货 星期",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "海鸽小报依赖蕨草刊亭。",
+          "海鸽小报专栏改由叶老师执笔。",
+          "蕨草刊亭周二进货。",
+          "蕨草刊亭近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "6645beda1f36d30e",
+      "project": 0,
+      "group": "B",
+      "query": "堇花纸坊 晒架 放哪儿",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "4a18a9705332218e",
+      "project": 4,
+      "group": "B",
+      "query": "暮歌训练 鼓槌 数量 树影长鼓 散场 装在哪里",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "树影长鼓散场后装入褐箱。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "树影长鼓散场后装入褐箱。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "树影长鼓散场后装入褐箱。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "639d3108488038c2",
+      "project": 9,
+      "group": "B",
+      "query": "梁木操场东面入口 允许通行方式",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "75c56215977740fb",
+      "project": 1,
+      "group": "B",
+      "query": "早霜列车 始发地 木轮接驳 黄昏 等候地点",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车本月进行例行清点。",
+          "木轮接驳近期核对库存。",
+          "早霜列车从湖庄发车。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。",
+          "木轮接驳近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "木轮接驳近期核对库存。",
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "273ec36aa9f3d4b9",
+      "project": 8,
+      "group": "D0",
+      "query": "曲檐茶室靠窗桌留给谁，素绢茶包一盒几袋",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "11cc7bf667767e32",
+      "project": 1,
+      "group": "B",
+      "query": "早霜列车 始发地 木轮接驳 黄昏 等候地点",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。",
+          "木轮接驳近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。",
+          "木轮接驳近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "木轮接驳近期核对库存。",
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "046d38ed9b18a528",
+      "project": 6,
+      "group": "D0",
+      "query": "海鸽小报 专栏 执笔 谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "aa25a5445d8b51b9",
+      "project": 2,
+      "group": "D0",
+      "query": "碧帘修补用什么线",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "碧帘修补只用棉线。",
+          "碧帘修补依赖瓦灯展台。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "f3c50078c67967dd",
+      "project": 0,
+      "group": "D0",
+      "query": "堇花纸坊 晒架 放哪儿",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "890858b4b777156d",
+      "project": 3,
+      "group": "B",
+      "query": "金瓯邮局 平信 几天送到 草笺 代收窗口 停办",
+      "both": false,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "3d39ab9e50a5b9a0",
+      "project": 0,
+      "group": "D0",
+      "query": "堇花纸坊 晒架 放哪儿",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "811120a46920adc2",
+      "project": 2,
+      "group": "D0",
+      "query": "碧帘修补用什么线",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "碧帘修补依赖瓦灯展台。",
+          "碧帘修补只用棉线。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "碧帘修补只用棉线。",
+          "碧帘修补依赖瓦灯展台。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "54af7089cb74c1ce",
+      "project": 7,
+      "group": "D0",
+      "query": "径山游学 领队 戴什么帽",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "a76e9cbe1e0f902f",
+      "project": 8,
+      "group": "D0",
+      "query": "曲檐茶室靠窗桌留给谁，素绢茶包一盒几袋",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "e081f1d521da0e92",
+      "project": 9,
+      "group": "D0",
+      "query": "梁木操场东面入口允许哪种通行方式",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "eec71e36eba62ff4",
+      "project": 0,
+      "group": "B",
+      "query": "堇花纸坊 晒架 放哪儿 竹雀社 案板 还给谁",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "堇花纸坊依赖竹雀社。",
+          "竹雀社借走的案板要还给老魏。",
+          "堇花纸坊晒架放在天台。",
+          "竹雀社近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "堇花纸坊依赖竹雀社。",
+          "竹雀社借走的案板要还给老魏。",
+          "堇花纸坊晒架放在天台。",
+          "竹雀社近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "堇花纸坊依赖竹雀社。",
+          "堇花纸坊晒架放在天台。",
+          "竹雀社借走的案板要还给老魏。",
+          "竹雀社近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "bea3b0450aac11af",
+      "project": 3,
+      "group": "B",
+      "query": "金瓯邮局 平信 几天送到 草笺 代收窗口 停办",
+      "both": false,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "83f9bb418d05c49a",
+      "project": 8,
+      "group": "B",
+      "query": "曲檐茶室 靠窗桌 留给谁 素绢茶包 一盒几袋",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "曲檐茶室依赖素绢茶包。",
+          "曲檐茶室靠窗桌预留给方伯。",
+          "素绢茶包近期核对库存。",
+          "素绢茶包每盒装七袋。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "曲檐茶室依赖素绢茶包。",
+          "曲檐茶室靠窗桌预留给方伯。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "曲檐茶室靠窗桌预留给方伯。",
+          "曲檐茶室依赖素绢茶包。",
+          "素绢茶包每盒装七袋。",
+          "素绢茶包近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "e2b8e6c746ae1737",
+      "project": 7,
+      "group": "D0",
+      "query": "径山游学 领队 戴什么帽",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "29d6b53225149dc5",
+      "project": 9,
+      "group": "B",
+      "query": "梁木操场东面入口 允许通行方式",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "d4e7e024fdf0fa33",
+      "project": 6,
+      "group": "D0",
+      "query": "海鸽小报 专栏 执笔 谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "5d2b83d8e1b82b25",
+      "project": 0,
+      "group": "D0",
+      "query": "堇花纸坊 晒架 放哪儿",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "堇花纸坊晒架放在天台。",
+          "堇花纸坊依赖竹雀社。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "3360bf0bce20c05a",
+      "project": 1,
+      "group": "B",
+      "query": "早霜列车 始发地 木轮接驳 黄昏 等候地点",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车从湖庄发车。",
+          "木轮接驳近期核对库存。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "木轮接驳近期核对库存。",
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车本月进行例行清点。",
+          "木轮接驳近期核对库存。",
+          "早霜列车从湖庄发车。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "cacd3662c950978b",
+      "project": 3,
+      "group": "D0",
+      "query": "金瓯邮局 平信 几天送到",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "fb3ade9960f3176e",
+      "project": 3,
+      "group": "B",
+      "query": "金瓯邮局 平信 几天送到 草笺 代收窗口 停办",
+      "both": false,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "金瓯邮局平信三天送到。",
+          "金瓯邮局本月进行例行清点。",
+          "草笺代收窗口周五停办。",
+          "草笺代收近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "13082e1e34e00922",
+      "project": 7,
+      "group": "B",
+      "query": "径山游学 领队 戴什么帽",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "d2308542835450ca",
+      "project": 4,
+      "group": "D0",
+      "query": "暮歌训练 几支鼓槌",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "d5a9c1e37c5b95bc",
+      "project": 5,
+      "group": "D0",
+      "query": "蒲湾电报 回执 给谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "f901b3ce0c44a7c0",
+      "project": 4,
+      "group": "B",
+      "query": "暮歌训练 鼓槌 数量 树影长鼓 散场 存放",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓散场后装入褐箱。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "树影长鼓散场后装入褐箱。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "暮歌训练依赖树影长鼓。",
+          "暮歌训练共需八支鼓槌。",
+          "树影长鼓散场后装入褐箱。",
+          "树影长鼓近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "d9e7039be71b8067",
+      "project": 1,
+      "group": "D0",
+      "query": "早霜列车 始发地 木轮接驳 黄昏 等候地点",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "木轮接驳近期核对库存。",
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车从湖庄发车。",
+          "早霜列车本月进行例行清点。",
+          "木轮接驳近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "木轮接驳黄昏在河口等候。",
+          "早霜列车本月进行例行清点。",
+          "早霜列车从湖庄发车。",
+          "木轮接驳近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "bbd5081b9658b28c",
+      "project": 7,
+      "group": "B",
+      "query": "径山游学 领队 戴什么帽",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "径山游学领队戴银帽。",
+          "径山游学本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "f8f1a1da1192213b",
+      "project": 4,
+      "group": "D0",
+      "query": "暮歌训练 几支鼓槌",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "暮歌训练共需八支鼓槌。",
+          "暮歌训练依赖树影长鼓。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "399c17f61e8d78a3",
+      "project": 9,
+      "group": "D0",
+      "query": "梁木操场东面入口允许哪种通行方式",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "梁木操场东面入口只允许步行。",
+          "梁木操场本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "05518db2f50f7aa5",
+      "project": 5,
+      "group": "B",
+      "query": "蒲湾电报回执给谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "蒲湾电报回执交给邓师傅。",
+          "蒲湾电报本月进行例行清点。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    },
+    {
+      "id": "d2fc151980fb8ad8",
+      "project": 0,
+      "group": "B",
+      "query": "堇花纸坊 晒架 放哪儿 竹雀社 案板 还给谁",
+      "both": true,
+      "afterSpaceRemoval": true,
+      "sameCards": true,
+      "steps": 1,
+      "b": {
+        "cards": [
+          "堇花纸坊依赖竹雀社。",
+          "竹雀社借走的案板要还给老魏。",
+          "堇花纸坊晒架放在天台。",
+          "竹雀社近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "d": {
+        "cards": [
+          "堇花纸坊依赖竹雀社。",
+          "堇花纸坊晒架放在天台。",
+          "竹雀社借走的案板要还给老魏。",
+          "竹雀社近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "actual": {
+        "cards": [
+          "堇花纸坊依赖竹雀社。",
+          "竹雀社借走的案板要还给老魏。",
+          "堇花纸坊晒架放在天台。",
+          "竹雀社近期核对库存。"
+        ],
+        "hits": [
+          true,
+          true
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": false
+    },
+    {
+      "id": "603364468a7b77b2",
+      "project": 6,
+      "group": "D0",
+      "query": "海鸽小报 专栏 执笔 谁",
+      "both": false,
+      "afterSpaceRemoval": false,
+      "sameCards": true,
+      "steps": 2,
+      "b": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "d": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "actual": {
+        "cards": [
+          "海鸽小报专栏改由叶老师执笔。",
+          "海鸽小报依赖蕨草刊亭。"
+        ],
+        "hits": [
+          true,
+          false
+        ]
+      },
+      "consistent": true,
+      "match": true,
+      "order": true
+    }
+  ]
+}

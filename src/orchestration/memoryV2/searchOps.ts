@@ -1,5 +1,5 @@
 import { createWikiReader, type WikiProof } from './wikiReader';
-import { topicSignals } from './topics';
+import { topicFor, topicSignals } from './topics';
 
 import { estimateTextTokens } from './budget';
 import { findHistory, historyResults } from './history';
@@ -7,10 +7,11 @@ import { canTransferRecord, canTransferText } from './materialPolicy';
 import { Buffer } from 'node:buffer';
 import type { SqliteDatabase } from '../knowledge/sqlite';
 import type { MemoryV2Internal } from './internal';
+import { documentRecipient, documentExcerpt } from './wikiDocuments';
 import { actorOf, libraryIdOf, metaNumber, recordScopeAccess, settingsViewFor, workspaceBindingFor } from './internal';
 import { evaluateTaskGrant } from './grantsOps';
 import { entryPolicy, normalizeRecipientBinding } from './grants';
-import { getSourceRow, loadRecord, mapRelation, rowNullableNumber, rowNumber, rowString, sourceIdsForVersion } from './rows';
+import { getSourceRow, loadRecord, mapRelation, rowNullableNumber, rowNumber, rowString, sourceFingerprintsFor, sourceIdsForVersion } from './rows';
 import { isEffectiveRecord } from './rules';
 import { directSourcesReady, dependenciesReady, isSourceRowBlocked } from './dependencies';
 import { createLiveSourceCheckCache, recordAndDependenciesLiveReady } from './sourcesOps';
@@ -23,16 +24,32 @@ import {
 	type MemoryV2Source, type MemoryV2TaskGrant,
 } from './types';
 import type { MemoryV2SearchInput, MemoryV2SearchResult, MemoryV2ToolCard } from './toolTypes';
-import { sha256 } from './scope';
 
 type Db = SqliteDatabase;
 
+// 随可见回执说明核对范围。来源短摘录和聊天原话是两种不同的读取结果。
+export const SOURCE_NOTE='已核实该条原文。所需各条均有 excerpt 时直接回答，不重复读取。';
+export const HISTORY_NOTE='这是已核对的聊天原话。按发言人直接引用，不能用临时编号查 source。';
+// 只根据本次用户要求提示核对方式。标题、查询词和材料都不触发这段说明，也不改变读取许可。
+export const SUMMARY_NOTE = '本次只得到记忆摘要，尚未核实原文。如需逐字引用，下一步用 source 传同一项的 id 和 refs 中的一个 ref。只有 excerpt 可作为原文，拿不到就说明无法核实。';
+export function summaryNote(instruction?: string): string | null {
+	return instruction && /逐字|原句|原文|一字不差|\b(?:verbatim|exact (?:words|quote|wording)|word for word)\b/iu.test(instruction) ? SUMMARY_NOTE : null;
+}
 const EMPTY_RESULT: MemoryV2SearchResult = {
 	status: 'empty', items: [], analysis: null, excerpt: null, job: null, gaps: [], truncated: false, detail: null,
 };
 
 export function searchResult(status: MemoryV2SearchResult['status'], extra: Partial<MemoryV2SearchResult> = {}): MemoryV2SearchResult {
-	return { ...EMPTY_RESULT, status, ...extra };
+	const result = { ...EMPTY_RESULT, status, ...extra };
+	if (status === 'empty' && !result.truncated && !extra.gaps) {
+		result.gaps = ['无匹配记录。换词仍无依据请直接回答未知。'];
+	}
+	return result;
+}
+
+// 缺少记录、引用不匹配和读取权限不足三者对外相同。不泄露是否存在原件。
+export function unavailableSource(): MemoryV2SearchResult {
+	return searchResult('unavailable', { gaps: ['此处未取得原文，不可引用摘要。没有已核实的原句时，只答未知，不加说明和编号。'] });
 }
 
 export interface SearchContextInfo {
@@ -91,19 +108,18 @@ export function pinnedSourceIds(db: Db, recordId: string, version: number): stri
 	return sourceIdsForVersion(db, recordId, version).slice(0, 6);
 }
 
-export function sourceFingerprintsFor(db: Db, recordId: string, version: number): string[] {
-	return sourceIdsForVersion(db, recordId, version).map((sourceId) => {
-		const row = getSourceRow(db, sourceId);
-		const fingerprint = rowString(row, 'fingerprint');
-		return fingerprint || sha256('scribe-memory-v2-missing-source\0' + sourceId + '\0' + rowString(row, 'identity_key'));
-	});
-}
+export { sourceFingerprintsFor } from './rows';
 
+// 查询到签发之间可能发生撤权并重授，不能在签发时用新的代次补签旧结果。
+export const documentCardSources=new WeakMap<MemoryV2ToolCard,string[]>();
 function cardOf(db: Db, record: MemoryV2Record): MemoryV2ToolCard {
-	return {
+	const card:MemoryV2ToolCard = {
 		id: safeCardAlias(record.id), origin: '记忆', v: record.version, scope: record.scope.type, text: record.summary,
 		when: record.conditions, at: record.eventDate ?? null, refs: pinnedSourceIds(db, record.id, record.version),
 	};
+	if(record.documentBound)
+		documentCardSources.set(card,sourceFingerprintsFor(db,record.id,record.version));
+	return card;
 }
 
 function dateOf(record: MemoryV2Record): string | null {
@@ -129,9 +145,10 @@ function detailOf(record: MemoryV2Record): { detail: string; truncated: boolean 
 	if (chars.length <= 1200) return { detail: full, truncated: false };
 	// 超额时保持结论与适用条件完整，只截取详细正文并明确标记。
 	const headChars = Array.from(head);
-	const room = Math.max(0, 1200 - headChars.length - 1);
+	const hint='\n正文未读完。如需逐字引用，须在获准范围核对当前原文。';
+	const room = Math.max(0, 1200 - headChars.length - 1 - Array.from(hint).length);
 	const kept = headChars.length >= 1200 ? headChars.slice(0, 1200).join('') : head + '\n' + chars.slice(headChars.length + 1, headChars.length + 1 + room).join('');
-	return { detail: Array.from(kept).slice(0, 1200).join(''), truncated: true };
+	return { detail: Array.from(kept).slice(0, 1200-Array.from(hint).length).join('')+hint, truncated: true };
 }
 
 function sourceTextForRecord(db: Db, record: MemoryV2Record, sourceId: string): MemoryV2Source | undefined {
@@ -165,6 +182,10 @@ async function permittedExcerpt(rt: MemoryV2Internal, sourceId: string, record: 
 	if (kind === 'manual') {
 		const text = Array.from(record.summary).slice(0, 480).join('');
 		return text.trim() ? { ref: sourceId, text } : undefined;
+	}
+	if (kind === 'document') {
+		const text = documentExcerpt(rt, db, sourceId, record, context.recipient);
+		return text === undefined ? undefined : { ref: sourceId, text };
 	}
 	if (!rt.conversations || !rt.authorizeSource) return undefined;
 	const locatorRaw = rowString(row, 'locator_json');
@@ -313,8 +334,17 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 	}
 
 	async function collectEligible(info: SearchContextInfo, ctx: MemoryV2Context, queryText: string,
-		filters: { scope?: MemoryV2ScopeType; after?: string; before?: string; id?: string } = {}): Promise<MemoryV2Record[]> {
-		const rows = info.db.prepare("SELECT id FROM records WHERE status = 'active' AND verification = 'ok' ORDER BY id").all() as { id?: unknown }[];
+		filters: { scope?: MemoryV2ScopeType; after?: string; before?: string; id?: string; topic?:string } = {}): Promise<MemoryV2Record[]> {
+		// 详情只取当前主题、直接邻居、索引子路径及关联冲突。筛选仍在权限和冲突裁决之后。
+		const rows = filters.topic?info.db.prepare(`WITH RECURSIVE
+			near(t) AS (SELECT ? UNION SELECT dst FROM wiki_links WHERE src=? UNION SELECT src FROM wiki_links WHERE dst=?),
+			pages(t) AS (SELECT t FROM near UNION SELECT l.dst FROM pages p JOIN wiki_labels w ON w.topic=p.t AND w.is_index=1
+				JOIN wiki_links l ON l.src=p.t AND l.kind='contains'),
+			base(id) AS (SELECT record_id FROM members WHERE topic_id IN pages UNION SELECT record FROM wiki_refs WHERE topic IN pages),
+			eligible(id) AS (SELECT id FROM base UNION SELECT to_id FROM relations WHERE kind='conflict' AND from_id IN base
+				UNION SELECT from_id FROM relations WHERE kind='conflict' AND to_id IN base)
+			SELECT id FROM records WHERE id IN eligible AND status='active' AND verification='ok' ORDER BY id`)
+			.all(filters.topic,filters.topic,filters.topic):info.db.prepare("SELECT id FROM records WHERE status = 'active' AND verification = 'ok' ORDER BY id").all() as { id?: unknown }[];
 		const scopes = new Set(info.scopes);
 		const hasQuery = Boolean(queryText.trim());
 		const candidates: MemoryV2Record[] = [];
@@ -333,7 +363,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			} catch { /* 单条损坏只跳过自身 */ }
 		}
 		const cache = createLiveSourceCheckCache();
-		const allow = (item: MemoryV2Record) => recordScopeAccess(info.db, ctx, item, info.workspaceKey, 'read').allowed && scopes.has(item.scope.type);
+		const allow = (item: MemoryV2Record) => documentRecipient(rt,info.db,item.id,ctx)&&recordScopeAccess(info.db, ctx, item, info.workspaceKey, 'read').allowed && scopes.has(item.scope.type);
 		const passed = await Promise.all(candidates.map(async record => {
 			try { return await recordAndDependenciesLiveReady(rt, info.db, record, info.now, cache, allow); } catch { return false; }
 		}));
@@ -383,7 +413,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			return await deep.run(ctx, input, options);
 		}
 		const resolved = await resolveInfo(ctx, options);
-		if ('status' in resolved) return searchResult(resolved.status);
+		if ('status' in resolved) return mode === 'source' && resolved.status === 'unavailable' ? unavailableSource() : searchResult(resolved.status);
 		const info = resolved;
 		const liveCtx = ctx!;
 		const resolvedPage=wiki.resolve(info,liveCtx,input,proof);
@@ -399,7 +429,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			if (options.signal?.aborted) return searchResult('cancelled');
 			if (!hits) return searchResult(hits === null ? 'unavailable' : 'denied');
 			if (!hits.length) return searchResult('empty');
-			const result = searchResult('ok', { items: hits.map(hit => hit.card) });
+			const result = searchResult('ok', { items: hits.map(hit => hit.card), detail: HISTORY_NOTE });
 			// 只移除完整摘录，并同步缩小回执，避免缩短原话后仍声称它是完整证据。
 			const budget = options.resultBudgetTokens ?? 8_000;
 			while (result.items.length && estimateTextTokens(JSON.stringify(result)) > budget) {
@@ -413,10 +443,14 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 		const queryText = input.query ?? '';
 		const hasQuery = Boolean(queryText.trim());
 		// 查询、按编号读取、关联、时间线与回执复核共用同一份有效性、条件、日期、范围与冲突判定。
+		const topicRead=mode==='detail' && /^T[a-f0-9]+$/u.test(input.id!);
+		const root=topicRead?topicFor(info.db,input.id!):undefined;
+		if(topicRead&&(!root||!info.db.prepare("SELECT 1 FROM sqlite_master WHERE name='wiki_links'").get())) return searchResult(proof?'stale':'unavailable');
 		const records = await collectEligible(info, liveCtx, queryText, {
+			...(root?{topic:String(root.id)}:{}),
 			...(input.scope ? { scope: input.scope } : {}), ...(input.after ? { after: input.after } : {}), ...(input.before ? { before: input.before } : {}),
 		});
-		const hints=topicSignals(info.db,records,queryText);
+		const hints=topicSignals(info.db,records,queryText,root?String(root.id):undefined);
 		const matchesQuery = (record: MemoryV2Record): boolean => !hasQuery || rank(hints,[record], queryText).length > 0;
 		const byId = async (id: string): Promise<MemoryV2Record | undefined> => {
 			const record = records.find(item => item.id === id || safeCardAlias(item.id) === id);
@@ -427,7 +461,7 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 			const matched = rank(hints,records, queryText).filter(record => conditionsMatch(record.conditions, queryText) || !record.conditions.trim());
 			const limited = matched.slice(0, limit);
 			if (!limited.length) return searchResult('empty');
-			return searchResult('ok', { items: limited.map(record => cardOf(info.db, record)) });
+			return searchResult('ok', { items: limited.map(record => cardOf(info.db, record)), detail: summaryNote(options.instruction) });
 		}
 		if (mode === 'detail' && /^T[a-f0-9]+$/u.test(input.id!)) {
 			return wiki.render(info,liveCtx,input,records,matchesQuery,r=>cardOf(info.db,r),options.instruction??'',
@@ -441,12 +475,12 @@ export function createSearchEngine(rt: MemoryV2Internal, deep?: SearchDeepBridge
 		}
 		if (mode === 'source') {
 			const record = await byId(input.id!);
-			if (!record) return searchResult('unavailable');
+			if (!record) return unavailableSource();
 			const card = cardOf(info.db, record);
-			if (!input.ref || !card.refs.includes(input.ref)) return searchResult('unavailable');
+			if (!input.ref || !card.refs.includes(input.ref)) return unavailableSource();
 			const excerpt = await permittedExcerpt(rt, input.ref, record, { recipient: liveCtx.recipient ? normalizeRecipientBinding(liveCtx.recipient) : undefined, originalAllowed: info.originalText });
-			if (!excerpt) return searchResult('unavailable');
-			return searchResult('ok', { items: [card], excerpt });
+			if (!excerpt) return unavailableSource();
+			return searchResult('ok', { items: [card], excerpt, detail: SOURCE_NOTE });
 		}
 		if (mode === 'relation') {
 			let base: MemoryV2Record | undefined;

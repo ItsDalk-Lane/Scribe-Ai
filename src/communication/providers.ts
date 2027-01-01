@@ -35,9 +35,10 @@ import * as openaiCompletions from '@earendil-works/pi-ai/api/openai-completions
 import * as openaiResponses from '@earendil-works/pi-ai/api/openai-responses';
 import * as piMessages from '@earendil-works/pi-ai/api/pi-messages';
 import { fetchArkPublicModelCatalog } from './arkModelCatalog';
+import { bundledEfforts, documentedEffort, effortRoute, fillDocumentEfforts, verifiedEfforts } from './providerCapabilityEvidence';
 import { BAILIAN_TOKEN_PLAN_BASE_URL, checkMiniMaxPlanKey, EXTRA_IMAGE_LIMITS, EXTRA_PROVIDERS, MINIMAX_M_PLAN_ORIGINS, miniMaxPlanBaseUrl } from './extraProviders';
 import { documentedModelDetails, documentedRouteDetails, enrichModelsDevIntrinsicDetails, fetchLmStudioModelDetails, fetchOllamaModels, fetchModelList, fetchPiModelCatalog,
-	mergeModelCatalogDetails, ModelCatalogHttpError, readModelsDevCatalog, sourceModelCatalogDetails, stripProtocolCatalogDetails,
+	mergeModelCatalogDetails, ModelCatalogHttpError, readEffortSite, readModelsDevCatalog, sourceModelCatalogDetails, stripProtocolCatalogDetails,
 	stripProtocolCatalogMap, thinkingOffOf } from './modelCatalog';
 import { createPublicCatalogCache, type PublicCatalogCache } from './publicCatalogCache';
 import { fetchBailianTokenPlanCatalog } from './bailianModelCatalog';
@@ -376,24 +377,36 @@ function resolveReasoning(model: Model<Api>, override: ModelOverride | undefined
 	return level === 'off' ? undefined : level;
 }
 
-/** 任务只给出最低需要的档位。目录必须证明该连接确有相应档位，SDK 的通用菜单不能作为证据。 */
+/** 只在发出后台请求时补全缺失信息，不写回在线目录、用户设置或前台默认档。 */
 function reducedEffort(model: Model<Api>, override: ModelOverride | undefined, details: ModelCatalogDetails | undefined,
-	preference: ModelRequest['reasoningPreference'], off: boolean): string | undefined {
+	preference: ModelRequest['reasoningPreference'], off: boolean, official: boolean): string | undefined {
 	if (!details || !preference || preference === 'off' || override?.capabilities?.reasoning === false
 		|| details.reasoning === false || (details.type && details.type !== 'text')) return;
-	const { evidence, supportedEfforts, reportedThinkingLevels, defaultEffort } = details;
+	const { evidence, reportedThinkingLevels } = details;
 	if (evidence?.reasoning?.conflict || evidence?.thinkingOff?.conflict || evidence?.type?.conflict
 		|| evidence?.lmStudioReasoningOff?.conflict) return;
-	for (const field of ['reportedThinkingLevels', 'supportedEfforts', 'defaultEffort'] as const) {
-		const proof = evidence?.[field];
-		if (proof && (proof.conflict || !['provider', 'docs'].includes(proof.source))) return;
-	}
-	// 有序列表已参与普通请求的默认选择。无序列表则另需服务器确认原档位。
-	const advertised = supportedEfforts ?? reportedThinkingLevels;
-	if (!advertised?.length || reportedThinkingLevels?.[0] === 'off') return;
+	const route = official ? effortRoute(model.provider, model.baseUrl, model.api, model.id) : undefined;
+	if (evidence?.reportedThinkingLevels?.conflict || evidence?.supportedEfforts?.conflict || evidence?.defaultEffort?.conflict) return;
+	if (reportedThinkingLevels?.[0] === 'off') return;
 	const normal = resolveReasoning(model, override, undefined, off);
-	// 这两种情况下适配器会主动发出关闭值，服务端的默认档并不生效。
-	if (!normal && model.reasoning && (model.api === 'openai-responses' || typeof model.thinkingLevelMap?.off === 'string')) return;
+	const compat = model.api === 'openai-completions' ? model.compat : undefined;
+	if (compat && 'supportsReasoningEffort' in compat && compat.supportsReasoningEffort === false) return;
+	const format = compat && 'thinkingFormat' in compat ? compat.thinkingFormat : undefined;
+	// 客户端会主动发送关闭值或开关时，服务端默认并不生效。不能为了降档把它重新打开。
+	if (!normal && model.reasoning && (model.api !== 'openai-completions' || typeof model.thinkingLevelMap?.off === 'string'
+		|| (model.provider === 'openrouter' && model.thinkingLevelMap?.off !== null)
+		|| (format && format !== 'openai'))) return;
+	const { options, ordered, current } = verifiedEfforts(details, route);
+	const declared = (evidence?.supportedEfforts?.source === 'provider' || !evidence?.supportedEfforts ? options : undefined)
+		?? (evidence?.reportedThinkingLevels?.source === 'provider' || !evidence?.reportedThinkingLevels ? ordered : undefined);
+	// 此连接在手动刷新时取得的新资料优先于出厂快照，不能混用两版声明。
+	const refreshed = (options && evidence?.supportedEfforts?.source === 'docs' && evidence.supportedEfforts.effortRoute)
+		|| (current && evidence?.defaultEffort?.source === 'docs' && evidence.defaultEffort.effortRoute);
+	const docs = official && !refreshed ? documentedEffort(model.provider, model.baseUrl, model.api, model.id) : undefined;
+	const advertised = declared ?? docs?.supportedEfforts ?? options ?? ordered ?? (official ? bundledEfforts(model.thinkingLevelMap) : undefined);
+	if (!advertised?.length) return;
+	if (current && evidence?.defaultEffort?.effortRoute && evidence.defaultEffort.source !== 'provider' && docs && current !== docs.defaultEffort) return;
+	const defaultEffort = current ?? (normal ? undefined : docs?.defaultEffort);
 	const baseline = normal ?? defaultEffort;
 	if (!baseline || !advertised.includes(baseline) || (defaultEffort !== undefined && !advertised.includes(defaultEffort))) return;
 	const order = THINKING_LEVEL_PRESETS;
@@ -402,10 +415,13 @@ function reducedEffort(model: Model<Api>, override: ModelOverride | undefined, d
 	if (limit <= rank(preference)) return;
 	const selectable = reasoningLevels({ ...model, reasoning: true }, override, off);
 	for (const level of order.slice(rank(preference), limit)) {
-		if (!advertised.includes(level) || !selectable.includes(level)
+		if (!advertised.includes(level) || !selectable.includes(level) || (!declared && options && !options.includes(level))
+			|| (!normal && !current && docs && !docs.supportedEfforts.includes(level))
 			|| (reportedThinkingLevels && !reportedThinkingLevels.includes(level))) continue;
 		// 不能让协议映射把建议档位转换成另一种含义或不支持的档位。
 		const mapped = model.thinkingLevelMap?.[level];
+		// Google 适配器可能改发思考词元预算。只有明确逐档映射时使用离散档位。
+		if (model.api === 'google-generative-ai' && mapped !== level) continue;
 		if (mapped === undefined || mapped === level) return level;
 	}
 	return undefined;
@@ -1330,8 +1346,15 @@ export function createModelService(
 		const lmStudioOff = offAllowed && details?.lmStudioReasoningOff === true && (api === 'openai-completions' || api === 'openai-responses')
 			&& isLoopbackHost(URL.parse(baseUrl)?.hostname ?? '') && capabilities.reasoning !== false
 			&& (typeof routeOff !== 'string' || routeOff === 'none') && !details.evidence?.lmStudioReasoningOff?.conflict;
-		const effortDetails = override?.thinkingLevel || override?.thinkingLevels ? undefined : details;
+		// 在匹配的原始路由上才能使用本地规格。未收录的新型号仍可按精确的官方文档补全。
+		const officialEffort = !connection.addressFromAuth && !additionalProviderIds.has(providerId)
+			&& (builtinProviderIds.has(providerId) || extraProviderIds.has(providerId)) && ownConnection(providerId, provider, override)
+			&& (exact ? Boolean(bundled && exact.provider === providerId && exact.id === id)
+				: normalizeModelAddress(baseUrl) === normalizeModelAddress(providerBaseUrl(provider))
+					&& provider.getModels().some(m => m.api === api && normalizeModelAddress(m.baseUrl) === normalizeModelAddress(baseUrl)));
+		const effortDetails = override?.thinkingLevel || override?.thinkingLevels ? undefined : details ?? (officialEffort ? {} : undefined);
 		return { provider, connection, override: effective, model, withoutReasoning, bailianSwitch, lmStudioOff, effortDetails,
+			officialEffort,
 			omitUnknownMaxTokens: !knownMaxTokens,
 			off: support !== undefined && support !== false && !override?.thinkingLevel && !override?.thinkingLevels };
 	}
@@ -1342,6 +1365,16 @@ export function createModelService(
 		const catalogConnection = hasConnectionOverride ? resolve(providerId, id, false).connection : connection;
 		let details: ModelCatalogDetails | undefined;
 		const sameBase = Boolean(provider && normalizeModelAddress(catalogConnection.baseUrl) === normalizeModelAddress(connection.baseUrl));
+		// 多协议服务的新型号尚无默认协议。用户为型号选定协议后，只恢复逐字段确认属于该路由的后台档位。
+		if (provider && catalogConnection.issue === 'missing-protocol' && ownConnection(providerId, provider, override)
+			&& normalizeModelAddress(connection.baseUrl) === normalizeModelAddress(providerBaseUrl(provider))) {
+			const saved = serviceOptions.catalogDetails?.(providerId, id, undefined);
+			const key = effortRoute(providerId, connection.baseUrl, connection.api, id);
+			if (saved && saved.reasoning !== false && (!saved.type || saved.type === 'text')
+				&& saved.evidence?.supportedEfforts?.effortRoute === key && saved.evidence.defaultEffort?.effortRoute === key) {
+				return { supportedEfforts: saved.supportedEfforts, defaultEffort: saved.defaultEffort, evidence: saved.evidence };
+			}
+		}
 		if (provider && sameBase) {
 			const configuredAddress = serviceOptions.baseUrls?.()[providerId] || (registered.has(providerId) ? provider.baseUrl : undefined);
 			const configuredProtocol = serviceOptions.protocols?.()[providerId];
@@ -1363,6 +1396,8 @@ export function createModelService(
 			}
 		}
 		const routeDetails = documentedRouteDetails(providerId, id, connection.api, connection.baseUrl);
+		// 旧目录可能只有本连接的明确值，尚无逐字段来源。补充强制推理的资料时也保留该值。
+		if (routeDetails?.thinkingOff === false && details?.thinkingOff !== undefined && !details.evidence?.thinkingOff) return details;
 		return routeDetails ? mergeModelCatalogDetails(new Map([[id, routeDetails]]), details && new Map([[id, details]])).get(id) : details;
 	}
 
@@ -1421,7 +1456,8 @@ export function createModelService(
 			provider: models.getProvider(FILE_PARSING_MODEL.providerId),
 			connection: DEEPSEEK_FILE_CONNECTION,
 			override: undefined,
-			off: false, withoutReasoning: false, omitUnknownMaxTokens: false, bailianSwitch: false, lmStudioOff: false, effortDetails: undefined,
+			off: false, withoutReasoning: false, omitUnknownMaxTokens: false, bailianSwitch: false, lmStudioOff: false,
+			effortDetails: undefined, officialEffort: false,
 			model: bundledFileModel && { ...bundledFileModel, api: DEEPSEEK_FILE_CONNECTION.api, baseUrl: DEEPSEEK_FILE_ORIGIN },
 		} : requestModel(request.providerId, request.model);
 		const { provider, override, model: selectedModel } = route;
@@ -1452,10 +1488,18 @@ export function createModelService(
 		const preference = request.reasoning === undefined && !request.requireReasoningOff ? request.reasoningPreference : undefined;
 		const preferOff = preference === 'off';
 		const localOff = preferOff && route.lmStudioOff;
-		const reduced = reducedEffort(model, override, route.effortDetails, preference, route.off);
+		const reduced = reducedEffort(model, override, route.effortDetails, preference, route.off, route.officialEffort);
 		// 实例别名只影响本次请求，不改变前台默认档位、补全资格或其他连接的参数。
 		if (localOff) model = { ...model, reasoning: true, thinkingLevelMap: { ...model.thinkingLevelMap, off: 'none' } };
-		else if (reduced) model = { ...model, reasoning: true };
+		else if (reduced) {
+			// 新型号没有 SDK 的型号配置时，服务商级猜测可能只发送“开启”。精确官网声明
+			// 确认了本连接的标准参数才在这一次请求指定格式，不覆盖已有型号映射或关闭值。
+			const proof = route.effortDetails?.evidence;
+			const standard = route.officialEffort && !model.reasoning && !model.compat && !model.thinkingLevelMap
+				&& model.api === 'openai-completions' && [proof?.supportedEfforts, proof?.defaultEffort].some(field =>
+					field?.source === 'docs' && field.effortRoute === effortRoute(model.provider, model.baseUrl, model.api, model.id));
+			model = { ...model, reasoning: true, ...(standard && { compat: { thinkingFormat: 'openai' as const, supportsReasoningEffort: true } }) };
+		}
 		const disableReasoning = request.requireReasoningOff || localOff || (preferOff && route.withoutReasoning);
 		const level = resolveReasoning(model, override, disableReasoning ? null : reduced ?? request.reasoning, route.off);
 		// null 沿用“不请求档位”的语义，不能擅自把服务端默认模式改成强制关闭。
@@ -2631,7 +2675,7 @@ export function createModelService(
 				await models.getAuth('radius', { signal, minOAuthValidityMs: 0 });
 			}
 		},
-		listProviderModels: async (providerId, signal) => {
+		listProviderModels: async (providerId, signal, refresh) => {
 			signal?.throwIfAborted();
 			syncCustomProviders();
 			const provider = models.getProvider(providerId);
@@ -2664,7 +2708,7 @@ export function createModelService(
 			signal?.throwIfAborted();
 			const checkedAt = new Date().toISOString();
 			const notices = modelsDevResult.notice ? [modelsDevResult.notice] : undefined;
-			const publicModels = readModelsDevCatalog(providerId, modelsDevResult.data, connection, checkedAt);
+			const publicModels = readModelsDevCatalog(providerId, modelsDevResult.data, connection, checkedAt, Boolean(modelsDevResult.notice));
 			const officialDetails = (planAddress || protocolSwitched) && official?.details
 				? new Map([...official.details].map(([id, entry]) => [id, { ...entry, connectionProtocol: configured || protocol }])) : official?.details;
 			if (protocolSwitched) {
@@ -2717,6 +2761,13 @@ export function createModelService(
 				specialized.add(id);
 				return false;
 			});
+			if (refresh === 'manual' && official?.source === 'provider' && ownConnection(providerId, provider, undefined)
+				&& !additionalProviderIds.has(providerId)) {
+				const site = !modelsDevResult.notice && !planAddress && (builtinProviderIds.has(providerId) || extraProviderIds.has(providerId))
+					? readEffortSite(providerId, modelsDevResult.data, baseUrl, protocol) : undefined;
+				await fillDocumentEfforts(providerId, baseUrl, protocol, modelIds, details, publicCatalogCache, transport.fetch, signal, site);
+				signal?.throwIfAborted();
+			}
 			return supplementEmbeddings(providerId, baseUrl, {
 				models: modelIds,
 				source,

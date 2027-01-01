@@ -40,7 +40,7 @@ import { collectMemoryV2Selection, serializeMemoryV2DeliveryParts, type SavedMem
 import { allMemoryV2ReceiptsAt, parseMemoryV2ReceiptMarker, serializeMemoryV2ReceiptParts, type SavedMemoryV2Receipt } from '../memoryV2/toolReceipts';
 import { searchResult } from '../memoryV2/searchOps';
 import type { MemoryV2SearchResult, MemoryV2WriteResult } from '../memoryV2/toolTypes';
-import { automaticMemorySection, memoryReceiptPairs, withoutAutomaticMemory } from './memoryHistory';
+import { automaticMemorySection, memoryReceiptPairs, memoryRetryHint, withoutAutomaticMemory } from './memoryHistory';
 import { sanitizeMessageMemoryArgs } from '../memoryV2/sanitize';
 import { validateSearchResultShape, validateWriteResultShape } from '../memoryV2/toolContract';
 import type { MemoryV2QuickCache, MemoryV2QuickCard, MemoryV2QuickResult, MemoryV2QuickSelection, MemoryV2QuickValidateResult } from '../memoryV2/quickTypes';
@@ -2079,6 +2079,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					}
 				}
 			}
+			const unverifiedSearch = JSON.stringify(searchResult('stale', {
+				gaps: ['使用最新的有效回执，勿复制已隐藏的参数。快速搜索必须重新传 query，写明要查的完整问题。续读需传上一段的 id。'],
+			}));
 			const projectedV2Message = (message: Message): Message | undefined => {
 				const pair = paired.get(message);
 				if (!pair) return undefined;
@@ -2088,7 +2091,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (pair.direct && projection && info?.tool === pair.tool && projection.tool === pair.tool &&
 					(!marker || marker.token === info.token) && projection.callId === message.toolCallId &&
 					!ctx.task.request.memoryV2Disabled) return { ...message, content: projection.content };
-				const content = pair.tool === 'SearchMemory' ? JSON.stringify(searchResult('stale')) :
+				// 无可验证回执时不回显错误参数。模型看到的历史调用已脱敏，不能照抄为下一次请求。
+				const content = pair.tool === 'SearchMemory' ? unverifiedSearch :
 					JSON.stringify({ status: 'stale', id: null, v: null, undo: null, reason: 'stale' });
 				return { role: 'tool', toolCallId: message.toolCallId, toolName: pair.name, content, isError: true };
 			};
@@ -2346,58 +2350,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				recallText?: string;
 				taskMessage?: Message;
 			} | undefined;
-			const verifyAccess = async (address?: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => {
-				if (!ctx.permissions.canSendOutbound()) {
-					throw new SkillAccessChangedError('发送前外发授权已撤销。');
-				}
-				await ctx.checkWorkspace?.();
-				if (ctx.task.request.intent !== intent || ctx.permissions.executionMode !== modeAtAssembly) {
-					throw new SkillAccessChangedError('发送前执行模式已变化。');
-				}
-				if (resumed && versions) {
-					const currentVersions = await resumed.versions();
-					if ([...versions].some(([id, valid]) => currentVersions.get(id) !== valid)) {
-						throw new SkillAccessChangedError('发送前续做资料的版本或授权已变化。');
-					}
-				}
-				if (taskList && listTool && !allowed(listTool)) throw new SkillAccessChangedError('发送前任务清单的读取权限已变化。');
-				if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
-				if (tools.length) {
-					const liveTools = new Map(sceneTools(registry.all(), ctx).map((tool) => [tool.name, tool]));
-					if (/(?:规划|计划|\bplan\b)/iu.test(ctx.task.request.instruction) && liveTools.has('EnterPlanMode') && !liveTools.has('SubmitPlan')) {
-						const submitPlan = registry.find('SubmitPlan');
-						if (submitPlan && allowed(submitPlan)) liveTools.set('SubmitPlan', submitPlan);
-					}
-					for (const { name } of tools) {
-						const live = liveTools.get(name);
-						if (!live || !allowed(live) || (ctx.canDescribeTool && !ctx.canDescribeTool(live))) {
-							throw new SkillAccessChangedError('发送前工具权限已变化。');
-						}
-						if (live.mcp && !ctx.mcpRun?.canInvoke(live)) {
-							throw new SkillAccessChangedError('发送前 MCP 工具授权或定义已变化。');
-						}
-					}
-				}
-				await skills?.beforeSend?.();
-				if (checkHistoricalLine) {
-					const readNote = registry.find('Read');
-					if (!readNote || !allowed(readNote)) throw new SkillAccessChangedError('笔记读取权限已变化。');
-					await checkHistoricalLine();
-				}
-				for (const note of attachedNotes) await note.beforeSend();
-				for (const check of replayChecks) await check();
-				for (const check of ctx.attachmentReportChecks ?? []) await check();
-				for (const [message, original] of sideSkills) {
-					if (await ctx.replaySideSkill?.(message) !== original) throw new SkillAccessChangedError('发送前历史技能授权已变化。');
-				}
-				ctx.mcpRun?.beforeSend();
-				if (writingRules && ctx.writingRulesCurrent && !await ctx.writingRulesCurrent()) {
-					throw new SkillAccessChangedError('发送前写作规则已变化。');
-				}
-				if (recall && (recall.hasEvidence || recallReplayChecks.length) && !await recall.valid(address)) {
-					throw new SkillAccessChangedError('发送前检索资料或授权已变化。');
-				}
-				if (knowledgeProjection?.hasEvidence && !knowledgeProjection.valid()) throw new SkillAccessChangedError('发送前知识库检索资料或授权已变化。');
+			const checkMemoryAccess = async (address?: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => {
 				if (memoryV2Validation) {
 					// V2 绑定接收方供应商、模型、协议、规范化服务地址与连接指纹：必须按实际发送地址的路径前缀及传入连接指纹核对。
 					const expectedRecipient = memoryV2Validation.selection.binding.recipient;
@@ -2483,6 +2436,60 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						}
 					}
 				}
+			};
+			const verifyAccess = async (address?: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => {
+				if (!ctx.permissions.canSendOutbound()) {
+					throw new SkillAccessChangedError('发送前外发授权已撤销。');
+				}
+				await ctx.checkWorkspace?.();
+				if (ctx.task.request.intent !== intent || ctx.permissions.executionMode !== modeAtAssembly) {
+					throw new SkillAccessChangedError('发送前执行模式已变化。');
+				}
+				if (resumed && versions) {
+					const currentVersions = await resumed.versions();
+					if ([...versions].some(([id, valid]) => currentVersions.get(id) !== valid)) {
+						throw new SkillAccessChangedError('发送前续做资料的版本或授权已变化。');
+					}
+				}
+				if (taskList && listTool && !allowed(listTool)) throw new SkillAccessChangedError('发送前任务清单的读取权限已变化。');
+				if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
+				if (tools.length) {
+					const liveTools = new Map(sceneTools(registry.all(), ctx).map((tool) => [tool.name, tool]));
+					if (/(?:规划|计划|\bplan\b)/iu.test(ctx.task.request.instruction) && liveTools.has('EnterPlanMode') && !liveTools.has('SubmitPlan')) {
+						const submitPlan = registry.find('SubmitPlan');
+						if (submitPlan && allowed(submitPlan)) liveTools.set('SubmitPlan', submitPlan);
+					}
+					for (const { name } of tools) {
+						const live = liveTools.get(name);
+						if (!live || !allowed(live) || (ctx.canDescribeTool && !ctx.canDescribeTool(live))) {
+							throw new SkillAccessChangedError('发送前工具权限已变化。');
+						}
+						if (live.mcp && !ctx.mcpRun?.canInvoke(live)) {
+							throw new SkillAccessChangedError('发送前 MCP 工具授权或定义已变化。');
+						}
+					}
+				}
+				await skills?.beforeSend?.();
+				if (checkHistoricalLine) {
+					const readNote = registry.find('Read');
+					if (!readNote || !allowed(readNote)) throw new SkillAccessChangedError('笔记读取权限已变化。');
+					await checkHistoricalLine();
+				}
+				for (const note of attachedNotes) await note.beforeSend();
+				for (const check of replayChecks) await check();
+				for (const check of ctx.attachmentReportChecks ?? []) await check();
+				for (const [message, original] of sideSkills) {
+					if (await ctx.replaySideSkill?.(message) !== original) throw new SkillAccessChangedError('发送前历史技能授权已变化。');
+				}
+				ctx.mcpRun?.beforeSend();
+				if (writingRules && ctx.writingRulesCurrent && !await ctx.writingRulesCurrent()) {
+					throw new SkillAccessChangedError('发送前写作规则已变化。');
+				}
+				if (recall && (recall.hasEvidence || recallReplayChecks.length) && !await recall.valid(address)) {
+					throw new SkillAccessChangedError('发送前检索资料或授权已变化。');
+				}
+				if (knowledgeProjection?.hasEvidence && !knowledgeProjection.valid()) throw new SkillAccessChangedError('发送前知识库检索资料或授权已变化。');
+				await checkMemoryAccess(address,destinationFingerprint,routeFingerprint,search);
 				for (const { path, text } of changedDirectories) {
 					if (!(await ctx.directoryRules?.forPath(path) ?? []).some((rule) => rule.path === path && rule.text === text)) {
 						throw new SkillAccessChangedError('发送前目录规则或信任已变化。');
@@ -2625,6 +2632,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					residentMemoryNote = v2ResidentMessage;
 				}
 			}
+			let approvedWire: string | undefined;
 			const request: ModelRequest = {
 				...ctx.model,
 				...((noTools || localTools) && { focusedTools: true as const }),
@@ -2642,7 +2650,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					return true;
 				},
 				async beforeSend(address?: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) {
+					approvedWire = undefined;
 					await verifyAccess(address, destinationFingerprint, routeFingerprint, search);
+					approvedWire = address && address + (search ?? '');
 					await journal?.record(updates);
 					if (mcpUpdateValue) await journal?.repeat(mcpUpdateValue);
 					if (journal && changedDirectories.length) {
@@ -3132,6 +3142,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					if (inputBytes(request) + messageBytes(hint) <= maxBytes) request.messages.push(hint);
 				}
 			}
+			if (queryGuide && lastResult?.role === 'tool' && request.tools.some(tool => tool.name === 'SearchMemory')) {
+				const reminder = memoryRetryHint(current, request.messages, unverifiedSearch);
+				if (reminder) {
+					const hint = promptMessage({ tag: 'system-reminder', text: reminder });
+					if (inputBytes(request) + messageBytes(hint) <= maxBytes) request.messages.push(hint);
+				}
+			}
 			if (lastResult && finalEvidencePage(lastResult) && request.messages.some(message =>
 				message.role === 'tool' && message.toolCallId === lastResult.toolCallId && message.content === lastResult.content)) {
 				const hint = promptMessage({ tag: 'system-reminder', text: 'The structured query above already verified the listed properties, sections, and matching body mentions. quote corresponds line by line starting at firstLine; section body starts at bodyFirstLine. Cite only the exact single line for a single-line quote. Deliver directly if the evidence already covers the requested notes and fields.' });
@@ -3454,8 +3471,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					residentCards = reduceResident(residentCards,inputBytes(request)-maxBytes);
 					updateResident();
 				}
-				const droppedRecall = v2RecallCards.filter(card => !recallCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
-				const droppedResident = v2ResidentCards.filter(card => !residentCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
+				// 两轮容量裁剪都从准备完毕的原始选择核算，包含给任务首条腾出空间时已经撤下的内容。
+				const droppedRecall = v2Prepared.recallCards.filter(card => !recallCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
+				const droppedResident = v2Prepared.residentCards.filter(card => !residentCards.some(kept => kept.recordId === card.recordId && kept.version === card.version));
 				const finalSelection = memoryV2SelectionWithCards(v2Prepared.result.selection, residentCards, recallCards);
 				if (droppedRecall.length) finalSelection.recall.overflow = [
 					...finalSelection.recall.overflow,
@@ -3654,6 +3672,26 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					try { pending.push(...serializeMemoryV2ReceiptParts(deliveredReceipts, after)); }
 					catch { /* 引用记录失败按无缓存处理 */ }
 				}
+			}
+			if (memoryV2Validation || v2ReceiptProjections.size || pages.size) {
+				// 在连接确认、协议组装和请求记录完成后，传输器仍需对实际目的地和记忆引用做最后一次检查。
+				const excerpts = request.messages.flatMap((message,index) => message.role==='tool'
+					&& (message.memoryV2Receipt || message.toolName==='SearchMemory' || message.toolName==='WriteMemory'
+						|| (message.toolCallId && pages.has(message.toolCallId)))
+					? [{index, content:message.content, call:message.toolCallId, name:message.toolName}] : []);
+				request.authorizeWire = async address => {
+					const actual = URL.parse(address);
+					if (!actual || actual.username || actual.password || actual.hash || address!==approvedWire || !ctx.permissions.canSendOutbound()) {
+						throw new SkillAccessChangedError('传输前记忆接收方或外发权限已变化。');
+					}
+					await checkMemoryAccess(actual.origin+actual.pathname,undefined,undefined,actual.search);
+					for (const {index,content,call,name} of excerpts) {
+						const item = request.messages[index];
+						if (item?.role!=='tool' || item.content!==content || item.toolCallId!==call || item.toolName!==name) {
+							throw new SkillAccessChangedError('传输前记忆工具回执或调用配对已变化。');
+						}
+					}
+				};
 			}
 			// 只执行实际清单及按顺序生效的原生增删事件中仍然声明的工具。
 			const offered = new Set(request.tools.map(tool => tool.name));

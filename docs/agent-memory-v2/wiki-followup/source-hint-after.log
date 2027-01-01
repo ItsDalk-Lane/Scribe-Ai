@@ -1,0 +1,18 @@
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 repeated (372.931083ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["assistant ","tool SearchMemory","assistant ","tool SearchMemory","user "],1,["stale","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","stale","ok"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 empty (261.9315ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["empty"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["empty","empty"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 recovered (236.909583ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 mixed (256.720917ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty","stale"]]]
+✔ Wiki W29 两次漏填原文位置之间成功一次，不得继续复制空参数 true (282.2065ms)
+✔ Wiki W29 两次漏填原文位置之间成功一次，不得继续复制空参数 false (270.741208ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1862.329708

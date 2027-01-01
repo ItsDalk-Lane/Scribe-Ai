@@ -1,0 +1,70 @@
+--- a/src/orchestration/memoryV2/searchOps.ts
++++ b/src/orchestration/memoryV2/searchOps.ts
+@@ -30,6 +30,11 @@
+ // 随可见回执说明核对范围。来源短摘录和聊天原话是两种不同的读取结果。
+ export const SOURCE_NOTE='已核实该条原文。所需各条均有 excerpt 时直接回答，不重复读取。';
+ export const HISTORY_NOTE='这是已核对的聊天原话。按发言人直接引用，不能用临时编号查 source。';
++// 只根据本次用户要求提示核对方式。标题、查询词和材料都不触发这段说明，也不改变读取许可。
++export const SUMMARY_NOTE = '本次只得到记忆摘要，尚未核实原文。如需逐字引用，下一步用 source 传同一项的 id 和 refs 中的一个 ref。只有 excerpt 可作为原文，拿不到就说明无法核实。';
++export function summaryNote(instruction?: string): string | null {
++	return instruction && /逐字|原句|原文|一字不差|\b(?:verbatim|exact (?:words|quote|wording)|word for word)\b/iu.test(instruction) ? SUMMARY_NOTE : null;
++}
+ const EMPTY_RESULT: MemoryV2SearchResult = {
+ 	status: 'empty', items: [], analysis: null, excerpt: null, job: null, gaps: [], truncated: false, detail: null,
+ };
+@@ -451,7 +456,7 @@
+ 			const matched = rank(hints,records, queryText).filter(record => conditionsMatch(record.conditions, queryText) || !record.conditions.trim());
+ 			const limited = matched.slice(0, limit);
+ 			if (!limited.length) return searchResult('empty');
+-			return searchResult('ok', { items: limited.map(record => cardOf(info.db, record)) });
++			return searchResult('ok', { items: limited.map(record => cardOf(info.db, record)), detail: summaryNote(options.instruction) });
+ 		}
+ 		if (mode === 'detail' && /^T[a-f0-9]+$/u.test(input.id!)) {
+ 			return wiki.render(info,liveCtx,input,records,matchesQuery,r=>cardOf(info.db,r),options.instruction??'',
+--- a/src/orchestration/memoryV2/toolReceipts.ts
++++ b/src/orchestration/memoryV2/toolReceipts.ts
+@@ -5,7 +5,7 @@
+ import type { MemoryV2Internal } from './internal';
+ import { rowNumber, rowString, loadRecord } from './rows';
+ import { readLibrarySettings, recordScopeAccess } from './internal';
+-import { documentCardSources, HISTORY_NOTE, SOURCE_NOTE, searchResult, type SearchEngine } from './searchOps';
++import { documentCardSources, HISTORY_NOTE, SOURCE_NOTE, searchResult, summaryNote, type SearchEngine } from './searchOps';
+ import { safeCardAlias } from './quickSelect';
+ import { normalizeRecipientBinding, evaluateGrantPure } from './grants';
+ import { sha256 } from './scope';
+@@ -750,7 +750,7 @@
+ 		return true;
+ 	}
+ 
+-	function buildSearchFromRecords(descriptor: SavedMemoryV2SearchReceipt, records: readonly MemoryV2RecordLike[]): MemoryV2SearchResult {
++	function buildSearchFromRecords(descriptor: SavedMemoryV2SearchReceipt, records: readonly MemoryV2RecordLike[], instruction?: string): MemoryV2SearchResult {
+ 		const items = records.map(item => ({ ...getSearch().cardFor(item.db, item.record), id: item.alias }));
+ 
+ 		if (descriptor.mode === 'detail') {
+@@ -758,7 +758,7 @@
+ 			return emptySearch('ok', { items: [items[0]!], detail: detail.detail, truncated: detail.truncated });
+ 		}
+ 		if (!items.length) return emptySearch('empty');
+-		return emptySearch('ok', { items });
++		return emptySearch('ok', { items, detail: descriptor.mode === 'fast' ? summaryNote(instruction) : null });
+ 	}
+ 
+ 	interface MemoryV2RecordLike { alias: string; record: import('./types').MemoryV2Record; db: Db }
+@@ -917,7 +917,7 @@
+ 						records.push({ alias: item.alias, record, db });
+ 					}
+ 					if (!records.length) return { content: JSON.stringify(emptySearch('empty')), descriptor, stale: false };
+-					const rebuilt = buildSearchFromRecords(descriptor, records);
++					const rebuilt = buildSearchFromRecords(descriptor, records, input.instruction);
+ 					if (descriptor.mode === 'source') {
+ 						const excerpt = descriptor.excerptRef ? await getSearch().excerptFor(ctx, records[0]!.record.id, descriptor.excerptRef, { grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts }) : undefined;
+ 						if (!excerpt) return { content: staleSearchJson(), descriptor, stale: true };
+@@ -964,7 +964,7 @@
+ 					if (!record || record.version !== item.version) return { content: staleSearchJson(), descriptor: saved, stale: true };
+ 					records.push({ alias: item.alias, record, db });
+ 				}
+-				const result = buildSearchFromRecords(saved, records);
++				const result = buildSearchFromRecords(saved, records, input.instruction);
+ 				if (saved.mode === 'source') {
+ 					const excerpt = saved.excerptRef && records[0] ? await getSearch().excerptFor(ctx, records[0].record.id, saved.excerptRef, { grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts }) : undefined;
+ 					if (!excerpt) return { content: staleSearchJson(), descriptor: saved, stale: true };

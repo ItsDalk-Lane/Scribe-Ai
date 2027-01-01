@@ -1,0 +1,32 @@
+Bundling test files 1–1 of 1
+wiki-live {"metrics":[{"stage":"wiki","input":825,"output":179,"ms":43448},{"stage":"answer","input":390,"output":6,"ms":3406},{"stage":"wiki","input":844,"output":214,"ms":43751},{"stage":"answer","input":390,"output":6,"ms":4170}],"results":[{"revision":1,"verifiedClaims":2,"members":2,"answerSupported":true},{"revision":2,"verifiedClaims":2,"members":2,"answerSupported":true}],"revocation":true}
+✔ Wiki W32 实际索引、确认保留、真实编写、主动查询、模型作答和撤权 (95000.94125ms)
+wiki-agent {"purpose":"general","writer":"general","claims":2,"serial":1,"turns":5,"tools":[{"mode":"detail","id":"T47aa457c8d064886"}],"status":"failed","evidence":true,"answer":"","correct":false,"metrics":[{"stage":"wiki","input":772,"output":186,"ms":37919},{"stage":"agent","input":844,"output":74,"ms":17922}]}
+✖ Wiki W29 W30 七个阅读用途的本机模型编写和自主工具循环 (56188.537ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 1
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 151331.964917
+
+✖ failing tests:
+
+test at <tmp>/scribe-tests-zd5hnN/orchestration/memoryV2/tests/wikiLive.cjs:215861:76
+✖ Wiki W29 W30 七个阅读用途的本机模型编写和自主工具循环 (56188.537ms)
+  AssertionError [ERR_ASSERTION]: 模型服务请求失败（request-failed）。
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<tmp>/scribe-tests-zd5hnN/orchestration/memoryV2/tests/wikiLive.cjs:215971:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

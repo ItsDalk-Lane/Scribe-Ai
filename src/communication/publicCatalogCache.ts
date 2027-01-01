@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { ModelCatalogNotice, Transport } from '../types';
+import { createEffortDocumentCache } from './effortDocumentCache';
 
 const MODELS_DEV_URL = new URL('https://models.dev/api.json');
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
@@ -24,6 +25,8 @@ export interface PublicCatalogCacheOptions {
 	files?: {
 		read(): Promise<unknown>;
 		write(entry: StoredModelsDevEntry): Promise<void>;
+		readEfforts?(): Promise<unknown>;
+		writeEfforts?(pages: unknown): Promise<void>;
 		maintain: (current: () => boolean) => Promise<void>;
 	};
 	ttlMs?: number;
@@ -32,6 +35,7 @@ export interface PublicCatalogCacheOptions {
 }
 
 export interface PublicCatalogCache {
+	efforts?: ReturnType<typeof createEffortDocumentCache>;
 	readModelsDev(fetch: Transport['fetch'], signal?: AbortSignal): Promise<ModelsDevFetchResult>;
 	maintain?(current: () => boolean): Promise<void>;
 	clear(): void;
@@ -85,6 +89,7 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 	const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 	const now = options.now ?? (() => Date.now());
 	const filePath = options.cacheFilePath;
+	const efforts = createEffortDocumentCache(options, awaitWithSignal);
 
 	let memory: StoredModelsDevEntry | undefined;
 	let loading: Promise<StoredModelsDevEntry | undefined> | undefined;
@@ -169,6 +174,7 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 
 	return {
 		maintain: options.files?.maintain,
+		efforts,
 		async readModelsDev(fetch, signal) {
 			signal?.throwIfAborted();
 			const existing = memory ?? await awaitWithSignal(loading ??= loadDisk(), signal);
@@ -186,6 +192,7 @@ export function createPublicCatalogCache(options: PublicCatalogCacheOptions = {}
 			return awaitWithSignal(inflight, signal);
 		},
 		clear() {
+			efforts.clear();
 			memory = undefined;
 			loading = undefined;
 			inflight = undefined;

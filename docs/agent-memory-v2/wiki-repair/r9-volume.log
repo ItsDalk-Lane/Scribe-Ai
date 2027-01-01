@@ -1,0 +1,111 @@
+created: <work>/WikiCheck-42989.dmghdiutil: WARNING: 'hdiutil create -size -volname ...' is deprecated. Please use 'diskutil image create from/blank -size --volumeName ...' instead.
+
+hdiutil: WARNING: 'hdiutil attach -nobrowse ...' is deprecated. Please use 'diskutil image attach --mountOptions nobrowse ...' instead.
+/dev/disk4          	GUID_partition_scheme          	
+/dev/disk4s1        	Apple_HFS                      	/Volumes/WikiCheck-42989
+{
+  v: 7,
+  point: 'before-commit',
+  after: 7,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'after-commit',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'clean',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'write-lock',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'missing-main',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'missing-resident',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'before-commit',
+  after: 8,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'after-commit',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'clean',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'write-lock',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'missing-main',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'missing-resident',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+free blocks 0
+{
+  stage: 'before-commit',
+  full: true,
+  spaceCheck: true,
+  kept: 8,
+  recovered: 9
+}
+hdiutil: WARNING: 'hdiutil detach ...' is deprecated. Please use 'diskutil eject ...' instead.
+"disk4" ejected.

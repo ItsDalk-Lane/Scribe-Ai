@@ -86,14 +86,16 @@ const isFlag = (value: unknown) => typeof value === 'boolean';
 const isStringList = (value: unknown) => Array.isArray(value) && value.every((item) => typeof item === 'string');
 const EVIDENCE_SOURCES = new Set(['provider', 'docs', 'models.dev', 'pi', 'bundled']);
 
-function normalizeEvidence(raw: unknown, allowedFields: ReadonlySet<string>): Record<string, { source: string; checkedAt?: string; conflict?: true }> | undefined {
+function normalizeEvidence(raw: unknown, allowedFields: ReadonlySet<string>) {
 	if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-	const result: Record<string, { source: string; checkedAt?: string; conflict?: true }> = {};
+	const result: Record<string, { source: string; checkedAt?: string; effortRoute?: string; conflict?: true }> = {};
 	for (const [field, entry] of Object.entries(raw as Record<string, unknown>)) {
 		if (!allowedFields.has(field) || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
-		const { source, checkedAt, conflict } = entry as { source?: unknown; checkedAt?: unknown; conflict?: unknown };
+		const { source, checkedAt, conflict, effortRoute } = entry as Record<string, unknown>;
 		if (typeof source !== 'string' || !EVIDENCE_SOURCES.has(source)) continue;
 		result[field] = { source, ...(typeof checkedAt === 'string' && checkedAt && { checkedAt }),
+			...(REASONING_CATALOG_FIELDS.has(field)
+				&& typeof effortRoute === 'string' && effortRoute && { effortRoute }),
 			...(conflict === true && REASONING_CATALOG_FIELDS.has(field) && { conflict }) };
 	}
 	return Object.keys(result).length ? result : undefined;

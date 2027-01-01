@@ -1,0 +1,52 @@
+✔ Wiki W10 W21 邻页成员有效期与编写派发 active (122.658042ms)
+ℹ {"phase":"active","neighbours":1,"jobs":[{"status":"success","error":null,"dispatched":1}]}
+✖ Wiki W10 W21 邻页成员有效期与编写派发 expired (69.410125ms)
+ℹ {"phase":"expired","neighbours":0,"jobs":[{"status":"failed","error":"denied","dispatched":0}]}
+✖ Wiki W10 W21 邻页成员有效期与编写派发 future (71.8325ms)
+ℹ {"phase":"future","neighbours":0,"jobs":[{"status":"failed","error":"denied","dispatched":0}]}
+✔ Wiki W10 W21 邻页成员有效期与编写派发 during (72.3025ms)
+ℹ {"phase":"during","neighbours":0,"jobs":[{"status":"failed","error":"denied","dispatched":0}]}
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 432.804959
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:56050:95
+✖ Wiki W10 W21 邻页成员有效期与编写派发 expired (69.410125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:56081:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:56050:95
+✖ Wiki W10 W21 邻页成员有效期与编写派发 future (71.8325ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:56081:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,12 @@
+✔ Wiki W29 架构页第三段漏参，补回原编号与中途更正 false (549.349709ms)
+ℹ {"change":false,"trace":[[],["ok"],["ok","ok"],["ok","ok","stale"],["ok","ok","stale","ok"]],"hints":[false,false,false,true,false]}
+✔ Wiki W29 架构页第三段漏参，补回原编号与中途更正 true (443.749042ms)
+ℹ {"change":true,"trace":[[],["ok"],["ok","ok"],["ok","ok","stale"],["stale","stale","stale","stale"]],"hints":[false,false,false,true,false]}
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1158.7275

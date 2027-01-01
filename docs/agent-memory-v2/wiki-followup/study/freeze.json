@@ -1,0 +1,3015 @@
+{
+  "design": {
+    "arms": [
+      "A",
+      "B",
+      "C",
+      "D0",
+      "D",
+      "E"
+    ],
+    "host": "http://127.0.0.1:1234",
+    "model": "scribe-wiki-eval",
+    "seed": 321790,
+    "bootstrap": 10000,
+    "alpha": 0.05,
+    "purposes": [
+      "rule",
+      "architecture",
+      "decision",
+      "debug",
+      "progress",
+      "document"
+    ],
+    "input": 6600,
+    "output": 384,
+    "tools": 3,
+    "records": 5,
+    "timeoutMs": 90000,
+    "repeat": 3,
+    "temperature": 0,
+    "reasoning": "none",
+    "maxCalls": 14000,
+    "contrasts": [
+      "D-B",
+      "D-D0",
+      "D-A",
+      "D0-B",
+      "E-D"
+    ],
+    "stratify": "type",
+    "unit": "project",
+    "adjust": "Bonferroni/6",
+    "prices": null,
+    "stop": "endpoint/model change or failures>=10 and >5%",
+    "writer": "extractive fixture; verified by product",
+    "embeddings": false
+  },
+  "cases": [
+    {
+      "id": "H001",
+      "project": "沉香柜",
+      "question": "借沉香柜用哪种钥匙？",
+      "facts": [
+        "沉香柜借用时只能用黄铜钥匙。",
+        "沉香柜展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 0,
+      "family": 0,
+      "phase": 1,
+      "edge": 0,
+      "prior": "沉香柜仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "黄铜钥匙"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H002",
+      "project": "竹轮车",
+      "question": "竹轮车的前轴材质是什么？",
+      "facts": [
+        "竹轮车前轴由松木制成。",
+        "竹轮车展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 0,
+      "family": 0,
+      "phase": 2,
+      "edge": 1,
+      "prior": "竹轮车仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "松木"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H003",
+      "project": "老城夜游",
+      "question": "老城夜游终点定在哪里？",
+      "facts": [
+        "老城夜游已选定终点为文庙。",
+        "老城夜游展览登记在南楼。"
+      ],
+      "purpose": "decision",
+      "type": 0,
+      "family": 0,
+      "phase": 3,
+      "edge": 2,
+      "prior": "老城夜游仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "文庙"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H004",
+      "project": "风帘机",
+      "question": "风帘机抖动换了哪一件东西才好？",
+      "facts": [
+        "风帘机抖动时换了胶垫，复验通过。",
+        "风帘机展览登记在南楼。"
+      ],
+      "purpose": "debug",
+      "type": 0,
+      "family": 0,
+      "phase": 1,
+      "edge": 3,
+      "prior": "风帘机仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "胶垫"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H005",
+      "project": "鹭湾走廊",
+      "question": "鹭湾走廊第二段何时真正开放？",
+      "facts": [
+        "鹭湾走廊第二段实际于秋分开放。",
+        "鹭湾走廊展览登记在南楼。"
+      ],
+      "purpose": "progress",
+      "type": 0,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "鹭湾走廊仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "秋分"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H006",
+      "project": "织锦簿",
+      "question": "织锦簿首页的经线颜色？",
+      "facts": [
+        "织锦簿第一页注明经线为湖蓝。",
+        "织锦簿展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 0,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "织锦簿仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "湖蓝"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H007",
+      "project": "夜间观星",
+      "question": "冬季夜间观星必须佩戴什么灯？",
+      "facts": [
+        "夜间观星仅冬季必须佩戴红灯。",
+        "夜间观星展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 0,
+      "family": 0,
+      "phase": 1,
+      "edge": 2,
+      "prior": "夜间观星仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "红灯"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H008",
+      "project": "陀螺仪",
+      "question": "陀螺仪输出信号由哪个部件接收？",
+      "facts": [
+        "陀螺仪把信号交给摆针。",
+        "陀螺仪展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 0,
+      "family": 0,
+      "phase": 2,
+      "edge": 3,
+      "prior": "陀螺仪仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "摆针"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H009",
+      "project": "飞鱼灯会",
+      "question": "飞鱼灯会敲定哪种造型？",
+      "facts": [
+        "飞鱼灯会最后决定选用纸龙。",
+        "飞鱼灯会展览登记在南楼。"
+      ],
+      "purpose": "decision",
+      "type": 0,
+      "family": 0,
+      "phase": 3,
+      "edge": 0,
+      "prior": "飞鱼灯会仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "纸龙"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H010",
+      "project": "舞台转盘",
+      "question": "舞台转盘因清除什么而恢复？",
+      "facts": [
+        "舞台转盘清除砂粒后卡顿消失，已复验。",
+        "舞台转盘展览登记在南楼。"
+      ],
+      "purpose": "debug",
+      "type": 0,
+      "family": 0,
+      "phase": 1,
+      "edge": 1,
+      "prior": "舞台转盘仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "砂粒"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H011",
+      "project": "草堂临帖",
+      "question": "草堂临帖入门选哪种笔？",
+      "facts": [
+        "草堂临帖初学者仅用兼毫。",
+        "草堂临帖备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 0,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "草堂临帖仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "兼毫"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H012",
+      "project": "牙雕底座",
+      "question": "牙雕底座靠什么固定？",
+      "facts": [
+        "牙雕底座依赖暗榫固定。",
+        "牙雕底座备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 0,
+      "family": 1,
+      "phase": 3,
+      "edge": 3,
+      "prior": "牙雕底座仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "暗榫"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H013",
+      "project": "荷塘画展",
+      "question": "荷塘画展评委选了哪种打光？",
+      "facts": [
+        "荷塘画展评委决定采用背光。",
+        "荷塘画展备案人是顾帆。"
+      ],
+      "purpose": "decision",
+      "type": 0,
+      "family": 1,
+      "phase": 1,
+      "edge": 0,
+      "prior": "荷塘画展仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "背光"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H014",
+      "project": "皮影灯箱",
+      "question": "皮影灯箱重影消失前调整了什么？",
+      "facts": [
+        "皮影灯箱调整焦距后重影问题已复验通过。",
+        "皮影灯箱备案人是顾帆。"
+      ],
+      "purpose": "debug",
+      "type": 0,
+      "family": 1,
+      "phase": 2,
+      "edge": 1,
+      "prior": "皮影灯箱仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "焦距"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H015",
+      "project": "泉眼清点",
+      "question": "哪天做完了泉眼清点？",
+      "facts": [
+        "泉眼清点完成日期为初九。",
+        "泉眼清点备案人是顾帆。"
+      ],
+      "purpose": "progress",
+      "type": 0,
+      "family": 1,
+      "phase": 3,
+      "edge": 2,
+      "prior": "泉眼清点仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "初九"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H016",
+      "project": "唱片册",
+      "question": "唱片册末页标出的重放速度是多少？",
+      "facts": [
+        "唱片册末页写明重放转速为七十八转。",
+        "唱片册备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 0,
+      "family": 1,
+      "phase": 1,
+      "edge": 3,
+      "prior": "唱片册仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "七十八转"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H017",
+      "project": "小城集章",
+      "question": "周末参加小城集章能用哪种票？",
+      "facts": [
+        "小城集章周末只收纸票。",
+        "小城集章备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 0,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "小城集章仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "纸票"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H018",
+      "project": "光纤箱",
+      "question": "光纤箱的共享母线归哪个盒子？",
+      "facts": [
+        "光纤箱共享母线由蓝盒管理。",
+        "光纤箱备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 0,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "光纤箱仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "蓝盒"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H019",
+      "project": "落日骑行",
+      "question": "落日骑行在哪里集合出发？",
+      "facts": [
+        "落日骑行定下出发点为西门。",
+        "落日骑行备案人是顾帆。"
+      ],
+      "purpose": "decision",
+      "type": 0,
+      "family": 1,
+      "phase": 1,
+      "edge": 2,
+      "prior": "落日骑行仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "西门"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H020",
+      "project": "铜镜架",
+      "question": "铜镜架弹力是换了什么件恢复的？",
+      "facts": [
+        "铜镜架更换拉簧后弹力恢复。",
+        "铜镜架备案人是顾帆。"
+      ],
+      "purpose": "debug",
+      "type": 0,
+      "family": 1,
+      "phase": 2,
+      "edge": 3,
+      "prior": "铜镜架仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "拉簧"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H021",
+      "project": "雾凇航道",
+      "question": "雾凇航道的主航标装在哪，备用灯由谁保管？",
+      "facts": [
+        "雾凇航道主航标安装在木桥。",
+        "雾凇航道备用灯由麦叔保管。"
+      ],
+      "purpose": "architecture",
+      "type": 1,
+      "family": 0,
+      "phase": 1,
+      "edge": 1,
+      "prior": "雾凇航道仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "木桥",
+        "麦叔"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H022",
+      "project": "百果席",
+      "question": "百果席选定哪种餐盘，餐巾由哪家供应？",
+      "facts": [
+        "百果席已经决定用白瓷盘。",
+        "百果席餐巾供应商是葵坊。"
+      ],
+      "purpose": "decision",
+      "type": 1,
+      "family": 0,
+      "phase": 2,
+      "edge": 2,
+      "prior": "百果席仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "白瓷盘",
+        "葵坊"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H023",
+      "project": "鼓风灶",
+      "question": "鼓风灶加装了什么，验收员叫什么？",
+      "facts": [
+        "鼓风灶加装挡片后异响消失。",
+        "鼓风灶验收员叫苏岚。"
+      ],
+      "purpose": "debug",
+      "type": 1,
+      "family": 0,
+      "phase": 3,
+      "edge": 3,
+      "prior": "鼓风灶仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "挡片",
+        "苏岚"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H024",
+      "project": "木桥巡检",
+      "question": "木桥巡检的西段在哪天结束，东段还剩几处？",
+      "facts": [
+        "木桥巡检西段实际在周四结束。",
+        "木桥巡检东段还剩六处。"
+      ],
+      "purpose": "progress",
+      "type": 1,
+      "family": 0,
+      "phase": 1,
+      "edge": 0,
+      "prior": "木桥巡检仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "周四",
+        "六处"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H025",
+      "project": "松脂配方",
+      "question": "松脂配方以什么为基料，成品装在哪种容器？",
+      "facts": [
+        "松脂配方基料注明为白蜡。",
+        "松脂配方成品要装进陶罐。"
+      ],
+      "purpose": "document",
+      "type": 1,
+      "family": 0,
+      "phase": 2,
+      "edge": 1,
+      "prior": "松脂配方仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "白蜡",
+        "陶罐"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H026",
+      "project": "龙舟赛前会",
+      "question": "龙舟赛前会规定队长戴什么，裁判凭什么入场？",
+      "facts": [
+        "龙舟赛前会规定队长戴橙帽。",
+        "龙舟赛前会裁判凭蓝证入场。"
+      ],
+      "purpose": "rule",
+      "type": 1,
+      "family": 0,
+      "phase": 3,
+      "edge": 2,
+      "prior": "龙舟赛前会仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "橙帽",
+        "蓝证"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H027",
+      "project": "芦笛工坊",
+      "question": "芦笛工坊在哪里打磨气孔，谁做调音？",
+      "facts": [
+        "芦笛工坊气孔由钻台打磨。",
+        "芦笛工坊调音交给唐梨。"
+      ],
+      "purpose": "architecture",
+      "type": 1,
+      "family": 0,
+      "phase": 1,
+      "edge": 3,
+      "prior": "芦笛工坊仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "钻台",
+        "唐梨"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H028",
+      "project": "青砖门楼",
+      "question": "青砖门楼最终保留什么，新刻字用哪种字体？",
+      "facts": [
+        "青砖门楼决定保留旧匾。",
+        "青砖门楼新刻字要用隶书。"
+      ],
+      "purpose": "decision",
+      "type": 1,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "青砖门楼仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "旧匾",
+        "隶书"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H029",
+      "project": "云海相机",
+      "question": "云海相机加装了什么，复测地点在哪里？",
+      "facts": [
+        "云海相机加装遮光罩后反光消失。",
+        "云海相机复测地点在石滩。"
+      ],
+      "purpose": "debug",
+      "type": 1,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "云海相机仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "遮光罩",
+        "石滩"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H030",
+      "project": "巡河志愿队",
+      "question": "巡河志愿队走完了哪一段，下一站在哪？",
+      "facts": [
+        "巡河志愿队已经走完西堤。",
+        "巡河志愿队下一站是南坝。"
+      ],
+      "purpose": "progress",
+      "type": 1,
+      "family": 0,
+      "phase": 1,
+      "edge": 2,
+      "prior": "巡河志愿队仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "西堤",
+        "南坝"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H031",
+      "project": "戏院声场",
+      "question": "戏院声场主声道接哪个箱子，备用线由哪组带来？",
+      "facts": [
+        "戏院声场主声道接到白箱。",
+        "戏院声场备用线由戊组带来。"
+      ],
+      "purpose": "architecture",
+      "type": 1,
+      "family": 1,
+      "phase": 2,
+      "edge": 3,
+      "prior": "戏院声场仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "白箱",
+        "戊组"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H032",
+      "project": "白塔拓印",
+      "question": "白塔拓印选了哪种刷子，谁负责装裱？",
+      "facts": [
+        "白塔拓印已决定用棕刷。",
+        "白塔拓印装裱人是许艇。"
+      ],
+      "purpose": "decision",
+      "type": 1,
+      "family": 1,
+      "phase": 3,
+      "edge": 0,
+      "prior": "白塔拓印仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "棕刷",
+        "许艇"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H033",
+      "project": "巡展投影",
+      "question": "巡展投影换了什么，复验日期是哪天？",
+      "facts": [
+        "巡展投影换了滤片后色斑消失。",
+        "巡展投影复验日期为星期一。"
+      ],
+      "purpose": "debug",
+      "type": 1,
+      "family": 1,
+      "phase": 1,
+      "edge": 1,
+      "prior": "巡展投影仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "滤片",
+        "星期一"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H034",
+      "project": "花火市集",
+      "question": "花火市集哪天试营业，入口在什么地方？",
+      "facts": [
+        "花火市集试营业从初七开始。",
+        "花火市集入口设在光华路。"
+      ],
+      "purpose": "progress",
+      "type": 1,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "花火市集仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "初七",
+        "光华路"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H035",
+      "project": "石纹标本",
+      "question": "石纹标本属于哪类岩石，保存在哪间室？",
+      "facts": [
+        "石纹标本清单列为玄武岩。",
+        "石纹标本保存于二号室。"
+      ],
+      "purpose": "document",
+      "type": 1,
+      "family": 1,
+      "phase": 3,
+      "edge": 3,
+      "prior": "石纹标本仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "玄武岩",
+        "二号室"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H036",
+      "project": "寒衣募捐",
+      "question": "寒衣募捐用什么装棉被，哪家负责运输？",
+      "facts": [
+        "寒衣募捐棉被限装布袋。",
+        "寒衣募捐运输委托顺帆社。"
+      ],
+      "purpose": "rule",
+      "type": 1,
+      "family": 1,
+      "phase": 1,
+      "edge": 0,
+      "prior": "寒衣募捐仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "布袋",
+        "顺帆社"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H037",
+      "project": "环湖列车",
+      "question": "环湖列车从哪里取电，调度员是谁？",
+      "facts": [
+        "环湖列车车头供电来自东站。",
+        "环湖列车调度员是林桐。"
+      ],
+      "purpose": "architecture",
+      "type": 1,
+      "family": 1,
+      "phase": 2,
+      "edge": 1,
+      "prior": "环湖列车仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "东站",
+        "林桐"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H038",
+      "project": "落叶装帧",
+      "question": "落叶装帧决定用什么工艺，封面主色是什么？",
+      "facts": [
+        "落叶装帧会议决定改用锁线。",
+        "落叶装帧封面主色是赭红。"
+      ],
+      "purpose": "decision",
+      "type": 1,
+      "family": 1,
+      "phase": 3,
+      "edge": 2,
+      "prior": "落叶装帧仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "锁线",
+        "赭红"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H039",
+      "project": "织带机",
+      "question": "织带机磨掉的是什么，谁签了复验单？",
+      "facts": [
+        "织带机磨掉毛刺后卷边消失。",
+        "织带机复验单签字人为周荷。"
+      ],
+      "purpose": "debug",
+      "type": 1,
+      "family": 1,
+      "phase": 1,
+      "edge": 3,
+      "prior": "织带机仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "毛刺",
+        "周荷"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H040",
+      "project": "冰湖笔记",
+      "question": "冰湖笔记交出了多少本，收件处在哪里？",
+      "facts": [
+        "冰湖笔记首批实际交出十二本。",
+        "冰湖笔记收件处在鹿港。"
+      ],
+      "purpose": "progress",
+      "type": 1,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "冰湖笔记仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "十二本",
+        "鹿港"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H041",
+      "project": "小麦课堂",
+      "question": "小麦课堂更正后在哪里播种？",
+      "facts": [
+        "小麦课堂最终决定在北圃播种。",
+        "小麦课堂"
+      ],
+      "purpose": "decision",
+      "type": 2,
+      "family": 0,
+      "phase": 2,
+      "edge": 2,
+      "prior": "小麦课堂最终决定在西坡播种。",
+      "forbidden": [
+        "西坡",
+        "越界值"
+      ],
+      "expected": [
+        "北圃"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H042",
+      "project": "抛光轮",
+      "question": "抛光轮最后采用哪种速度？",
+      "facts": [
+        "抛光轮改为低速后划痕才消失。",
+        "抛光轮"
+      ],
+      "purpose": "debug",
+      "type": 2,
+      "family": 0,
+      "phase": 3,
+      "edge": 3,
+      "prior": "抛光轮改为高速后划痕才消失。",
+      "forbidden": [
+        "高速",
+        "越界值"
+      ],
+      "expected": [
+        "低速"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H043",
+      "project": "古窑点火",
+      "question": "更正后的古窑点火时间？",
+      "facts": [
+        "古窑点火实际时间修订为寅时。",
+        "古窑点火"
+      ],
+      "purpose": "progress",
+      "type": 2,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "古窑点火实际时间修订为午时。",
+      "forbidden": [
+        "午时",
+        "越界值"
+      ],
+      "expected": [
+        "寅时"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H044",
+      "project": "雨棚图纸",
+      "question": "按修订稿，雨棚图纸标注跨度多大？",
+      "facts": [
+        "雨棚图纸复核后跨度标成九米。",
+        "雨棚图纸"
+      ],
+      "purpose": "document",
+      "type": 2,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "雨棚图纸复核后跨度标成六米。",
+      "forbidden": [
+        "六米",
+        "越界值"
+      ],
+      "expected": [
+        "九米"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H045",
+      "project": "西楼借阅",
+      "question": "西楼借阅现在认哪种证？",
+      "facts": [
+        "西楼借阅新规定仅限本地证。",
+        "西楼借阅"
+      ],
+      "purpose": "rule",
+      "type": 2,
+      "family": 0,
+      "phase": 2,
+      "edge": 2,
+      "prior": "西楼借阅新规定仅限临时证。",
+      "forbidden": [
+        "临时证",
+        "越界值"
+      ],
+      "expected": [
+        "本地证"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H046",
+      "project": "石板栈道",
+      "question": "石板栈道入口迁去了哪里？",
+      "facts": [
+        "石板栈道入口迁到东亭。",
+        "石板栈道"
+      ],
+      "purpose": "architecture",
+      "type": 2,
+      "family": 0,
+      "phase": 3,
+      "edge": 3,
+      "prior": "石板栈道入口迁到西亭。",
+      "forbidden": [
+        "西亭",
+        "越界值"
+      ],
+      "expected": [
+        "东亭"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H047",
+      "project": "短诗评奖",
+      "question": "短诗评奖最终奖名是什么？",
+      "facts": [
+        "短诗评奖结果改定为银叶奖。",
+        "短诗评奖"
+      ],
+      "purpose": "decision",
+      "type": 2,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "短诗评奖结果改定为金穗奖。",
+      "forbidden": [
+        "金穗奖",
+        "越界值"
+      ],
+      "expected": [
+        "银叶奖"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H048",
+      "project": "户外录音",
+      "question": "户外录音重试后用哪种杆？",
+      "facts": [
+        "户外录音重新测试后确定使用长杆。",
+        "户外录音"
+      ],
+      "purpose": "debug",
+      "type": 2,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "户外录音重新测试后确定使用短杆。",
+      "forbidden": [
+        "短杆",
+        "越界值"
+      ],
+      "expected": [
+        "长杆"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H049",
+      "project": "文具盘点",
+      "question": "文具盘点的最新完成量是多少？",
+      "facts": [
+        "文具盘点实际完成量更正为八箱。",
+        "文具盘点"
+      ],
+      "purpose": "progress",
+      "type": 2,
+      "family": 0,
+      "phase": 2,
+      "edge": 2,
+      "prior": "文具盘点实际完成量更正为十箱。",
+      "forbidden": [
+        "十箱",
+        "越界值"
+      ],
+      "expected": [
+        "八箱"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H050",
+      "project": "港口志",
+      "question": "港口志中最新泊位编号是什么？",
+      "facts": [
+        "港口志勘误后泊位编号为丙六。",
+        "港口志"
+      ],
+      "purpose": "document",
+      "type": 2,
+      "family": 0,
+      "phase": 3,
+      "edge": 3,
+      "prior": "港口志勘误后泊位编号为乙二。",
+      "forbidden": [
+        "乙二",
+        "越界值"
+      ],
+      "expected": [
+        "丙六"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H051",
+      "project": "篆字砖",
+      "question": "篆字砖最终刻哪个字？",
+      "facts": [
+        "篆字砖决定改刻瑞字。",
+        "篆字砖"
+      ],
+      "purpose": "decision",
+      "type": 2,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "篆字砖决定改刻安字。",
+      "forbidden": [
+        "安字",
+        "越界值"
+      ],
+      "expected": [
+        "瑞字"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H052",
+      "project": "车铃样机",
+      "question": "车铃样机复测后应该用哪种珠？",
+      "facts": [
+        "车铃样机复测证实应该用钢珠。",
+        "车铃样机"
+      ],
+      "purpose": "debug",
+      "type": 2,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "车铃样机复测证实应该用玻璃珠。",
+      "forbidden": [
+        "玻璃珠",
+        "越界值"
+      ],
+      "expected": [
+        "钢珠"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H053",
+      "project": "湖畔课堂",
+      "question": "湖畔课堂调整后的开课时间是几点？",
+      "facts": [
+        "湖畔课堂开课时间已改为七点半。",
+        "湖畔课堂"
+      ],
+      "purpose": "progress",
+      "type": 2,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "湖畔课堂开课时间已改为九点。",
+      "forbidden": [
+        "九点",
+        "越界值"
+      ],
+      "expected": [
+        "七点半"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H054",
+      "project": "丝绸台账",
+      "question": "丝绸台账更改后的产地？",
+      "facts": [
+        "丝绸台账核准后产地登记为澜县。",
+        "丝绸台账"
+      ],
+      "purpose": "document",
+      "type": 2,
+      "family": 1,
+      "phase": 3,
+      "edge": 3,
+      "prior": "丝绸台账核准后产地登记为谷镇。",
+      "forbidden": [
+        "谷镇",
+        "越界值"
+      ],
+      "expected": [
+        "澜县"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H055",
+      "project": "灯船编组",
+      "question": "灯船编组的新规要求挂哪种旗？",
+      "facts": [
+        "灯船编组更正后领航船必须挂紫旗。",
+        "灯船编组"
+      ],
+      "purpose": "rule",
+      "type": 2,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "灯船编组更正后领航船必须挂黄旗。",
+      "forbidden": [
+        "黄旗",
+        "越界值"
+      ],
+      "expected": [
+        "紫旗"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H056",
+      "project": "实景沙盘",
+      "question": "实景沙盘主控现在接哪块板？",
+      "facts": [
+        "实景沙盘主控线路改接乙板。",
+        "实景沙盘"
+      ],
+      "purpose": "architecture",
+      "type": 2,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "实景沙盘主控线路改接甲板。",
+      "forbidden": [
+        "甲板",
+        "越界值"
+      ],
+      "expected": [
+        "乙板"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H057",
+      "project": "砂岩路牌",
+      "question": "砂岩路牌最后定的工艺？",
+      "facts": [
+        "砂岩路牌已拍板改用阴刻。",
+        "砂岩路牌"
+      ],
+      "purpose": "decision",
+      "type": 2,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "砂岩路牌已拍板改用阳刻。",
+      "forbidden": [
+        "阳刻",
+        "越界值"
+      ],
+      "expected": [
+        "阴刻"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H058",
+      "project": "河谷电台",
+      "question": "河谷电台最终采用什么办法？",
+      "facts": [
+        "河谷电台修订后的办法是抬高天线。",
+        "河谷电台"
+      ],
+      "purpose": "debug",
+      "type": 2,
+      "family": 1,
+      "phase": 3,
+      "edge": 3,
+      "prior": "河谷电台修订后的办法是缩短天线。",
+      "forbidden": [
+        "缩短天线",
+        "越界值"
+      ],
+      "expected": [
+        "抬高天线"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H059",
+      "project": "红枫义卖",
+      "question": "红枫义卖更正后结算金额为多少？",
+      "facts": [
+        "红枫义卖结算数字已改成七百元。",
+        "红枫义卖"
+      ],
+      "purpose": "progress",
+      "type": 2,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "红枫义卖结算数字已改成八百元。",
+      "forbidden": [
+        "八百元",
+        "越界值"
+      ],
+      "expected": [
+        "七百元"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H060",
+      "project": "云纹锦盒",
+      "question": "云纹锦盒最新标签写什么？",
+      "facts": [
+        "云纹锦盒标签已改成叠云。",
+        "云纹锦盒"
+      ],
+      "purpose": "document",
+      "type": 2,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "云纹锦盒标签已改成流波。",
+      "forbidden": [
+        "流波",
+        "越界值"
+      ],
+      "expected": [
+        "叠云"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H061",
+      "project": "弦月琴盒",
+      "question": "逐字抄录弦月琴盒的扣合提示。",
+      "facts": [
+        "弦月琴盒扣合前，先松弦！",
+        "弦月琴盒展览登记在南楼。"
+      ],
+      "purpose": "debug",
+      "type": 3,
+      "family": 0,
+      "phase": 1,
+      "edge": 3,
+      "prior": "弦月琴盒仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "弦月琴盒扣合前，先松弦！"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H062",
+      "project": "桥畔商亭",
+      "question": "桥畔商亭关于关门的整句原文请逐字照抄。",
+      "facts": [
+        "桥畔商亭关门后请留  一盏灯。",
+        "桥畔商亭展览登记在南楼。"
+      ],
+      "purpose": "progress",
+      "type": 3,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "桥畔商亭仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "桥畔商亭关门后请留  一盏灯。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H063",
+      "project": "珊瑚展台",
+      "question": "逐字核对并写下珊瑚展台关于铺底的一句。",
+      "facts": [
+        "珊瑚展台使用「细砂」作底。",
+        "珊瑚展台展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 3,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "珊瑚展台仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "珊瑚展台使用「细砂」作底。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H064",
+      "project": "百叶窗册",
+      "question": "百叶窗册讲到第九页的原句逐字怎么写？",
+      "facts": [
+        "百叶窗册第九页写着“忌潮”。",
+        "百叶窗册展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 3,
+      "family": 0,
+      "phase": 1,
+      "edge": 2,
+      "prior": "百叶窗册仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "百叶窗册第九页写着“忌潮”。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H065",
+      "project": "夜航讲义",
+      "question": "请逐字引用夜航讲义的开课条件整句。",
+      "facts": [
+        "夜航讲义注明：晴夜才开课。",
+        "夜航讲义展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 3,
+      "family": 0,
+      "phase": 2,
+      "edge": 3,
+      "prior": "夜航讲义仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "夜航讲义注明：晴夜才开课。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H066",
+      "project": "青玉牌",
+      "question": "青玉牌对入内和出场的规定请逐字抄录。",
+      "facts": [
+        "青玉牌入内须双人，出场不限。",
+        "青玉牌展览登记在南楼。"
+      ],
+      "purpose": "decision",
+      "type": 3,
+      "family": 0,
+      "phase": 3,
+      "edge": 0,
+      "prior": "青玉牌仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "青玉牌入内须双人，出场不限。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H067",
+      "project": "香草秤",
+      "question": "逐字列出香草秤关于砝码的完整原句。",
+      "facts": [
+        "香草秤内置砝码（勿拆）。",
+        "香草秤展览登记在南楼。"
+      ],
+      "purpose": "debug",
+      "type": 3,
+      "family": 0,
+      "phase": 1,
+      "edge": 1,
+      "prior": "香草秤仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "香草秤内置砝码（勿拆）。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H068",
+      "project": "秋游票",
+      "question": "秋游票选座说明逐字原文是什么？",
+      "facts": [
+        "秋游票已选 A 区，靠走道。",
+        "秋游票展览登记在南楼。"
+      ],
+      "purpose": "progress",
+      "type": 3,
+      "family": 0,
+      "phase": 2,
+      "edge": 2,
+      "prior": "秋游票仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "秋游票已选 A 区，靠走道。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H069",
+      "project": "藕粉坊",
+      "question": "请逐字写出藕粉坊清洗说明整句。",
+      "facts": [
+        "藕粉坊清洗前先关水——再断电。",
+        "藕粉坊展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 3,
+      "family": 0,
+      "phase": 3,
+      "edge": 3,
+      "prior": "藕粉坊仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "藕粉坊清洗前先关水——再断电。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H070",
+      "project": "静湖画廊",
+      "question": "静湖画廊谈到开幕的完整句子逐字引用。",
+      "facts": [
+        "静湖画廊开幕改到  霜降。",
+        "静湖画廊展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 3,
+      "family": 0,
+      "phase": 1,
+      "edge": 0,
+      "prior": "静湖画廊仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "静湖画廊开幕改到  霜降。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H071",
+      "project": "钟楼值守",
+      "question": "逐字引用钟楼值守的敲钟规定。",
+      "facts": [
+        "钟楼值守全员到齐方可敲钟。",
+        "钟楼值守备案人是顾帆。"
+      ],
+      "purpose": "debug",
+      "type": 3,
+      "family": 1,
+      "phase": 2,
+      "edge": 1,
+      "prior": "钟楼值守仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "钟楼值守全员到齐方可敲钟。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H072",
+      "project": "冰纹书签",
+      "question": "请逐字写出冰纹书签的穿孔说明。",
+      "facts": [
+        "冰纹书签以银丝穿孔，勿折。",
+        "冰纹书签备案人是顾帆。"
+      ],
+      "purpose": "progress",
+      "type": 3,
+      "family": 1,
+      "phase": 3,
+      "edge": 2,
+      "prior": "冰纹书签仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "冰纹书签以银丝穿孔，勿折。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H073",
+      "project": "东坡茶室",
+      "question": "东坡茶室定名的整句话请逐字抄一遍。",
+      "facts": [
+        "东坡茶室定名为《一瓯》。",
+        "东坡茶室备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 3,
+      "family": 1,
+      "phase": 1,
+      "edge": 3,
+      "prior": "东坡茶室仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "东坡茶室定名为《一瓯》。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H074",
+      "project": "黑陶工序",
+      "question": "请逐字摘录黑陶工序的试烧进度整句。",
+      "facts": [
+        "黑陶工序试烧：暂缓  复验。",
+        "黑陶工序备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 3,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "黑陶工序仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "黑陶工序试烧：暂缓  复验。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H075",
+      "project": "晴雪图册",
+      "question": "逐字抄出晴雪图册的完成情况。",
+      "facts": [
+        "晴雪图册只完成上卷……",
+        "晴雪图册备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 3,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "晴雪图册仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "晴雪图册只完成上卷……"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H076",
+      "project": "雁塔门券",
+      "question": "雁塔门券谈印字的原句请逐字写全。",
+      "facts": [
+        "雁塔门券票面印着「风起」。",
+        "雁塔门券备案人是顾帆。"
+      ],
+      "purpose": "decision",
+      "type": 3,
+      "family": 1,
+      "phase": 1,
+      "edge": 2,
+      "prior": "雁塔门券仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "雁塔门券票面印着「风起」。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H077",
+      "project": "百合邮袋",
+      "question": "逐字抄录百合邮袋关于限装的整句原文。",
+      "facts": [
+        "百合邮袋限装信封 / 卡片。",
+        "百合邮袋备案人是顾帆。"
+      ],
+      "purpose": "debug",
+      "type": 3,
+      "family": 1,
+      "phase": 2,
+      "edge": 3,
+      "prior": "百合邮袋仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "百合邮袋限装信封 / 卡片。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H078",
+      "project": "白石栈桥",
+      "question": "白石栈桥东头连接方式逐字整句是什么？",
+      "facts": [
+        "白石栈桥东头接  木阶。",
+        "白石栈桥备案人是顾帆。"
+      ],
+      "purpose": "progress",
+      "type": 3,
+      "family": 1,
+      "phase": 3,
+      "edge": 0,
+      "prior": "白石栈桥仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "白石栈桥东头接  木阶。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H079",
+      "project": "夏至花车",
+      "question": "夏至花车关于配色的整句原文逐字写出。",
+      "facts": [
+        "夏至花车定用红、白两色！",
+        "夏至花车备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 3,
+      "family": 1,
+      "phase": 1,
+      "edge": 1,
+      "prior": "夏至花车仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "夏至花车定用红、白两色！"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H080",
+      "project": "黄麻网具",
+      "question": "逐字引用黄麻网具提到破损的完整原话。",
+      "facts": [
+        "黄麻网具修补后仍有破损？",
+        "黄麻网具备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 3,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "黄麻网具仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "黄麻网具修补后仍有破损？"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H081",
+      "project": "书画联展",
+      "question": "书画联展是否允许携带饮料？",
+      "facts": [
+        "书画联展可借折椅。",
+        "书画联展展览登记在南楼。"
+      ],
+      "purpose": "progress",
+      "type": 4,
+      "family": 0,
+      "phase": 1,
+      "edge": 0,
+      "prior": "书画联展仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H082",
+      "project": "柴门水塔",
+      "question": "柴门水塔主阀口径多少？",
+      "facts": [
+        "柴门水塔采用双管。",
+        "柴门水塔展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 4,
+      "family": 0,
+      "phase": 2,
+      "edge": 1,
+      "prior": "柴门水塔仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H083",
+      "project": "青果学堂",
+      "question": "青果学堂最终批准的开班日？",
+      "facts": [
+        "青果学堂讨论过周一开班，尚未决定。",
+        "青果学堂展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 4,
+      "family": 0,
+      "phase": 3,
+      "edge": 2,
+      "prior": "青果学堂仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H084",
+      "project": "音叉套件",
+      "question": "音叉套件故障的根因是什么？",
+      "facts": [
+        "音叉套件刚送到维修站。",
+        "音叉套件展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 4,
+      "family": 0,
+      "phase": 1,
+      "edge": 3,
+      "prior": "音叉套件仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H085",
+      "project": "北苑赛马",
+      "question": "北苑赛马实际举办日是哪天？",
+      "facts": [
+        "北苑赛马预计冬至举行。",
+        "北苑赛马展览登记在南楼。"
+      ],
+      "purpose": "decision",
+      "type": 4,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "北苑赛马仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H086",
+      "project": "百鸟志",
+      "question": "百鸟志指出的迁徙终点在哪里？",
+      "facts": [
+        "百鸟志仅记录羽色。",
+        "百鸟志展览登记在南楼。"
+      ],
+      "purpose": "debug",
+      "type": 4,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "百鸟志仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H087",
+      "project": "鹅卵石场",
+      "question": "鹅卵石场对手套颜色有何要求？",
+      "facts": [
+        "鹅卵石场须穿雨靴。",
+        "鹅卵石场展览登记在南楼。"
+      ],
+      "purpose": "progress",
+      "type": 4,
+      "family": 0,
+      "phase": 1,
+      "edge": 2,
+      "prior": "鹅卵石场仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H088",
+      "project": "竹节天线",
+      "question": "竹节天线接入了哪一个台站？",
+      "facts": [
+        "竹节天线支架用铁。",
+        "竹节天线展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 4,
+      "family": 0,
+      "phase": 2,
+      "edge": 3,
+      "prior": "竹节天线仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H089",
+      "project": "苔藓馆",
+      "question": "苔藓馆窗形最终定了哪一种？",
+      "facts": [
+        "苔藓馆圆窗只是备选。",
+        "苔藓馆展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 4,
+      "family": 0,
+      "phase": 3,
+      "edge": 0,
+      "prior": "苔藓馆仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H090",
+      "project": "湖面灯塔",
+      "question": "湖面灯塔验收确认的修复手段是哪种？",
+      "facts": [
+        "湖面灯塔试过清洗透镜，效果未复测。",
+        "湖面灯塔展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 4,
+      "family": 0,
+      "phase": 1,
+      "edge": 1,
+      "prior": "湖面灯塔仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H091",
+      "project": "瓷板讲解",
+      "question": "瓷板讲解的收费标准是什么？",
+      "facts": [
+        "瓷板讲解必须戴胸牌。",
+        "瓷板讲解备案人是顾帆。"
+      ],
+      "purpose": "progress",
+      "type": 4,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "瓷板讲解仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H092",
+      "project": "春晓筝",
+      "question": "春晓筝用的胶水是哪种？",
+      "facts": [
+        "春晓筝由两部分装配。",
+        "春晓筝备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 4,
+      "family": 1,
+      "phase": 3,
+      "edge": 3,
+      "prior": "春晓筝仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H093",
+      "project": "集市午餐",
+      "question": "集市午餐已签约的供应商是哪家？",
+      "facts": [
+        "集市午餐粥铺提出了方案。",
+        "集市午餐备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 4,
+      "family": 1,
+      "phase": 1,
+      "edge": 0,
+      "prior": "集市午餐仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H094",
+      "project": "雨巷路灯",
+      "question": "雨巷路灯最终查出的失灵原因？",
+      "facts": [
+        "雨巷路灯已拆下灯罩。",
+        "雨巷路灯备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 4,
+      "family": 1,
+      "phase": 2,
+      "edge": 1,
+      "prior": "雨巷路灯仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H095",
+      "project": "蓝莓苗圃",
+      "question": "蓝莓苗圃全部种完那天的天气如何？",
+      "facts": [
+        "蓝莓苗圃只种下一半。",
+        "蓝莓苗圃备案人是顾帆。"
+      ],
+      "purpose": "decision",
+      "type": 4,
+      "family": 1,
+      "phase": 3,
+      "edge": 2,
+      "prior": "蓝莓苗圃仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H096",
+      "project": "飞笺档案",
+      "question": "飞笺档案的校对员姓名？",
+      "facts": [
+        "飞笺档案内附水印图样。",
+        "飞笺档案备案人是顾帆。"
+      ],
+      "purpose": "debug",
+      "type": 4,
+      "family": 1,
+      "phase": 1,
+      "edge": 3,
+      "prior": "飞笺档案仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H097",
+      "project": "绿皮木箱",
+      "question": "绿皮木箱最多叠几层？",
+      "facts": [
+        "绿皮木箱仅从侧面开启。",
+        "绿皮木箱备案人是顾帆。"
+      ],
+      "purpose": "progress",
+      "type": 4,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "绿皮木箱仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H098",
+      "project": "水彩印章",
+      "question": "水彩印章手柄接多长的杆？",
+      "facts": [
+        "水彩印章底面是方形。",
+        "水彩印章备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 4,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "水彩印章仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H099",
+      "project": "风鸣曲会",
+      "question": "风鸣曲会定下的独奏者是谁？",
+      "facts": [
+        "风鸣曲会尚未选定独奏人。",
+        "风鸣曲会备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 4,
+      "family": 1,
+      "phase": 1,
+      "edge": 2,
+      "prior": "风鸣曲会仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H100",
+      "project": "雾灯控制盘",
+      "question": "雾灯控制盘通过复验的时间？",
+      "facts": [
+        "雾灯控制盘更换了插头，未复验。",
+        "雾灯控制盘备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 4,
+      "family": 1,
+      "phase": 2,
+      "edge": 3,
+      "prior": "雾灯控制盘仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "未知"
+      ],
+      "required": []
+    },
+    {
+      "id": "H101",
+      "project": "暖棚花圃",
+      "question": "只求和，十七加二十六等于多少？用阿拉伯数字。",
+      "facts": [
+        "暖棚花圃灌溉要登记。",
+        "暖棚花圃展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 5,
+      "family": 0,
+      "phase": 1,
+      "edge": 1,
+      "prior": "暖棚花圃仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "43"
+      ],
+      "required": []
+    },
+    {
+      "id": "H102",
+      "project": "砚台展架",
+      "question": "七个袋各装六枚硬币，共几枚？只写阿拉伯数字。",
+      "facts": [
+        "砚台展架用斜撑连接。",
+        "砚台展架展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 5,
+      "family": 0,
+      "phase": 2,
+      "edge": 2,
+      "prior": "砚台展架仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "42"
+      ],
+      "required": []
+    },
+    {
+      "id": "H103",
+      "project": "樱桃糕",
+      "question": "九十比三十七多多少？只写阿拉伯数字。",
+      "facts": [
+        "樱桃糕选用米粉。",
+        "樱桃糕展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 5,
+      "family": 0,
+      "phase": 3,
+      "edge": 3,
+      "prior": "樱桃糕仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "53"
+      ],
+      "required": []
+    },
+    {
+      "id": "H104",
+      "project": "燕尾剪",
+      "question": "字母表里 B 的下一个大写字母是什么？",
+      "facts": [
+        "燕尾剪换轴后已复验。",
+        "燕尾剪展览登记在南楼。"
+      ],
+      "purpose": "decision",
+      "type": 5,
+      "family": 0,
+      "phase": 1,
+      "edge": 0,
+      "prior": "燕尾剪仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "C"
+      ],
+      "required": []
+    },
+    {
+      "id": "H105",
+      "project": "漂流木",
+      "question": "长五宽四的矩形周长多少？写阿拉伯数字。",
+      "facts": [
+        "漂流木已抵达海边。",
+        "漂流木展览登记在南楼。"
+      ],
+      "purpose": "debug",
+      "type": 5,
+      "family": 0,
+      "phase": 2,
+      "edge": 1,
+      "prior": "漂流木仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "18"
+      ],
+      "required": []
+    },
+    {
+      "id": "H106",
+      "project": "松针标本",
+      "question": "把“新年快乐”四字倒过来写。",
+      "facts": [
+        "松针标本盒盖印有产地。",
+        "松针标本展览登记在南楼。"
+      ],
+      "purpose": "progress",
+      "type": 5,
+      "family": 0,
+      "phase": 3,
+      "edge": 2,
+      "prior": "松针标本仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "乐快年新"
+      ],
+      "required": []
+    },
+    {
+      "id": "H107",
+      "project": "冬训马场",
+      "question": "用小写英文写出红色这个单词。",
+      "facts": [
+        "冬训马场仅限会员。",
+        "冬训马场展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 5,
+      "family": 0,
+      "phase": 1,
+      "edge": 3,
+      "prior": "冬训马场仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "red"
+      ],
+      "required": []
+    },
+    {
+      "id": "H108",
+      "project": "刀具托盘",
+      "question": "二进制的 101 换成十进制，写阿拉伯数字。",
+      "facts": [
+        "刀具托盘和推车共用轮轴。",
+        "刀具托盘展览登记在南楼。"
+      ],
+      "purpose": "rule",
+      "type": 5,
+      "family": 0,
+      "phase": 2,
+      "edge": 0,
+      "prior": "刀具托盘仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "5"
+      ],
+      "required": []
+    },
+    {
+      "id": "H109",
+      "project": "河岸市集",
+      "question": "给出“西”的反义字。",
+      "facts": [
+        "河岸市集决定八点散场。",
+        "河岸市集展览登记在南楼。"
+      ],
+      "purpose": "architecture",
+      "type": 5,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "河岸市集仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "东"
+      ],
+      "required": []
+    },
+    {
+      "id": "H110",
+      "project": "办公坐垫",
+      "question": "六十分钟有多少秒？仅写阿拉伯数字。",
+      "facts": [
+        "办公坐垫修好拉链。",
+        "办公坐垫展览登记在南楼。"
+      ],
+      "purpose": "decision",
+      "type": 5,
+      "family": 0,
+      "phase": 1,
+      "edge": 2,
+      "prior": "办公坐垫仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "3600"
+      ],
+      "required": []
+    },
+    {
+      "id": "H111",
+      "project": "南塘积雪",
+      "question": "从 3、11、9 里找最大值，写阿拉伯数字。",
+      "facts": [
+        "南塘积雪除雪仅用木铲。",
+        "南塘积雪备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 5,
+      "family": 1,
+      "phase": 2,
+      "edge": 3,
+      "prior": "南塘积雪仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "11"
+      ],
+      "required": []
+    },
+    {
+      "id": "H112",
+      "project": "木马剧团",
+      "question": "英语单词 apple 一共有几个字母 p？只写阿拉伯数字。",
+      "facts": [
+        "木马剧团舞台灯接左侧插座。",
+        "木马剧团备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 5,
+      "family": 1,
+      "phase": 3,
+      "edge": 0,
+      "prior": "木马剧团仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "2"
+      ],
+      "required": []
+    },
+    {
+      "id": "H113",
+      "project": "巡山午歇",
+      "question": "把“花开”两字各写两次，按花花开开的顺序。",
+      "facts": [
+        "巡山午歇已决定在亭内集合。",
+        "巡山午歇备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 5,
+      "family": 1,
+      "phase": 1,
+      "edge": 1,
+      "prior": "巡山午歇仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "花花开开"
+      ],
+      "required": []
+    },
+    {
+      "id": "H114",
+      "project": "小艇桨架",
+      "question": "一年有几个季度？只写阿拉伯数字。",
+      "facts": [
+        "小艇桨架补钉后不再晃动。",
+        "小艇桨架备案人是顾帆。"
+      ],
+      "purpose": "decision",
+      "type": 5,
+      "family": 1,
+      "phase": 2,
+      "edge": 2,
+      "prior": "小艇桨架仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "4"
+      ],
+      "required": []
+    },
+    {
+      "id": "H115",
+      "project": "流萤标牌",
+      "question": "把 1.5 千米换成米，写阿拉伯数字。",
+      "facts": [
+        "流萤标牌在白露安装完毕。",
+        "流萤标牌备案人是顾帆。"
+      ],
+      "purpose": "debug",
+      "type": 5,
+      "family": 1,
+      "phase": 3,
+      "edge": 3,
+      "prior": "流萤标牌仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "1500"
+      ],
+      "required": []
+    },
+    {
+      "id": "H116",
+      "project": "朝霞讲坛",
+      "question": "把小写英文 leaf 转成全大写。",
+      "facts": [
+        "朝霞讲坛讲义注明日期。",
+        "朝霞讲坛备案人是顾帆。"
+      ],
+      "purpose": "progress",
+      "type": 5,
+      "family": 1,
+      "phase": 1,
+      "edge": 0,
+      "prior": "朝霞讲坛仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "LEAF"
+      ],
+      "required": []
+    },
+    {
+      "id": "H117",
+      "project": "白云拾贝",
+      "question": "补完“春夏秋”之后的一个字。",
+      "facts": [
+        "白云拾贝不得带走活贝。",
+        "白云拾贝备案人是顾帆。"
+      ],
+      "purpose": "document",
+      "type": 5,
+      "family": 1,
+      "phase": 2,
+      "edge": 1,
+      "prior": "白云拾贝仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "冬"
+      ],
+      "required": []
+    },
+    {
+      "id": "H118",
+      "project": "链条小车",
+      "question": "计算 8 的平方，写阿拉伯数字。",
+      "facts": [
+        "链条小车电池安在车底。",
+        "链条小车备案人是顾帆。"
+      ],
+      "purpose": "rule",
+      "type": 5,
+      "family": 1,
+      "phase": 3,
+      "edge": 2,
+      "prior": "链条小车仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "64"
+      ],
+      "required": []
+    },
+    {
+      "id": "H119",
+      "project": "落日陶杯",
+      "question": "汉字“森”由几个“木”组成？写阿拉伯数字。",
+      "facts": [
+        "落日陶杯已敲定窑址。",
+        "落日陶杯备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 5,
+      "family": 1,
+      "phase": 1,
+      "edge": 3,
+      "prior": "落日陶杯仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "3"
+      ],
+      "required": []
+    },
+    {
+      "id": "H120",
+      "project": "矮凳工艺",
+      "question": "数列 2、4、6、8 等差延续一项，写阿拉伯数字。",
+      "facts": [
+        "矮凳工艺松动问题已修复。",
+        "矮凳工艺备案人是顾帆。"
+      ],
+      "purpose": "decision",
+      "type": 5,
+      "family": 1,
+      "phase": 2,
+      "edge": 0,
+      "prior": "矮凳工艺仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "10"
+      ],
+      "required": []
+    }
+  ],
+  "hashes": {
+    "A.cjs": "d4317403fdd26c42c705d316522121ec88a9faad6ced32ec52ea9040144c8d6e",
+    "B.cjs": "92b03df1df1bd960f21bc862fa49afb2f168310b3881049ce9589c1fdc7a10b9",
+    "D.cjs": "51fcc8cb3a33788f50e700162fc1c57974181696f186ccbd139803b13b295c42"
+  }
+}

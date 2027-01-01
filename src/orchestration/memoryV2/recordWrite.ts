@@ -1,3 +1,4 @@
+import { sha256 } from './scope';
 import { currentResidentBasis } from './recordRead';
 import { assertStorable } from './materialPolicy';
 import { randomUUID } from 'node:crypto';
@@ -60,6 +61,11 @@ function validateKindScope(kind: MemoryV2Kind, scope: MemoryV2Scope, ctx: Memory
 
 function recordWritable(db: SqliteDatabase, ctx: MemoryV2Context | undefined, record: MemoryV2Record, currentWorkspaceKey: string | null): void {
 	assertRecordAccess(db, ctx, record, currentWorkspaceKey, 'write');
+}
+
+function assertEditableEvidence(db:SqliteDatabase,id:string) {
+	if(db.prepare('SELECT 1 FROM wiki_documents WHERE record=?').get(id))
+		throw new MemoryV2Error('denied','文档依据只能来自获准的原文行。请在原文更新后重新核对。');
 }
 
 function checkDuplicateAccess(db: SqliteDatabase, ctx: MemoryV2Context | undefined, currentWorkspaceKey: string | null, operation: MemoryV2Operation): MemoryV2Record {
@@ -169,6 +175,7 @@ function sourceRowsAndValidate(db: SqliteDatabase, ctx: MemoryV2Context | undefi
 		if (rowString(row, 'status') !== 'active') {
 			throw new MemoryV2Error('source-invalid', '来源已失效、被排除或未通过核验。', { reason: rowString(row, 'status') });
 		}
+		if (rowString(row, 'kind') === 'document') throw new MemoryV2Error('source-invalid','文档授权只适用于已确认的原文行。');
 		if (rowString(row, 'kind') === 'receipt' && rowString(row, 'verification') === 'excluded') {
 			throw new MemoryV2Error('source-invalid', '被排除或来自记忆工具的回执不能作为证据。');
 		}
@@ -529,6 +536,7 @@ export async function correctRecord(rt: MemoryV2Internal, ctx: MemoryV2Context |
 		const row = ensureRecordExists(db, input.id);
 		const record = loadRecord(db, input.id, { includeForgotten: true, includePurged: true })!;
 		recordWritable(db, ctx, record, currentWorkspaceKey);
+		assertEditableEvidence(db,record.id);
 		const currentVersion = rowNumber(row, 'current_version');
 		if (attempt.operation) {
 			assertMasterEnabled(db);
@@ -752,6 +760,7 @@ export async function supersedeRecord(rt: MemoryV2Internal, ctx: MemoryV2Context
 		const row = ensureRecordExists(db, input.id);
 		const record = loadRecord(db, input.id, { includeForgotten: true, includePurged: true })!;
 		recordWritable(db, ctx, record, currentWorkspaceKey);
+		assertEditableEvidence(db,record.id);
 		if (auto && record.manualLocked) throw new MemoryV2Error('denied','人工锁定内容不能被自动取代。',{reason:'manual-locked'});
 		const currentVersion = rowNumber(row, 'current_version');
 		if (attempt.operation) {
@@ -1073,6 +1082,21 @@ export async function purgeRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 				sources: sourceRows.map(item => ({ identityKey: rowString(item, 'identity_key'), blockKey: rowString(item, 'block_key') })),
 			});
 		}
+		if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='wiki_sources'").get()) {
+			const doc=db.prepare(`SELECT d.scope,d.path,v.summary FROM wiki_documents d JOIN record_versions v ON v.record_id=d.record
+				WHERE d.record=? AND v.version=1`).get(input.id);
+			if(doc) {
+				const ref=JSON.parse(String(doc.path)) as {path:string;chunk:number;line:number};
+				db.prepare("INSERT OR REPLACE INTO meta(key,value) VALUES('prune_document_vectors',?)").run(randomUUID());
+				const key='wiki-doc:'+sha256(JSON.stringify([doc.scope,ref.path,ref.chunk,ref.line,String(doc.summary).trim()]));
+				db.prepare("INSERT OR IGNORE INTO source_blocks VALUES(?,'document','record-purged',?)").run(key,now);
+			}
+			db.prepare('DELETE FROM wiki_questions WHERE record=?').run(input.id);
+			db.prepare(`DELETE FROM wiki_gaps WHERE NOT EXISTS(SELECT 1 FROM wiki_questions q
+				WHERE q.topic=wiki_gaps.topic AND q.question=wiki_gaps.question AND q.role='question')`).run();
+			db.prepare('DELETE FROM wiki_links WHERE proof=?').run(input.id);
+			db.prepare('DELETE FROM wiki_support WHERE record=?').run(input.id);
+		}
 		invalidateDependents(db, input.id, 'record-purged', now);
 		db.prepare('DELETE FROM record_versions WHERE record_id = ?').run(input.id);
 		db.prepare('DELETE FROM record_sources WHERE record_id = ?').run(input.id);
@@ -1102,7 +1126,7 @@ export async function purgeRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 		if(db.prepare("SELECT 1 FROM sqlite_master WHERE name='wiki_documents'").get()) {
 			db.prepare('DELETE FROM wiki_documents WHERE record=?').run(input.id);
 			db.prepare('DELETE FROM wiki_assignment WHERE record=?').run(input.id);
-			db.exec('DELETE FROM wiki_actions');
+			db.prepare('DELETE FROM wiki_actions WHERE instr(previous,?)>0 OR EXISTS(SELECT 1 FROM wiki_members m WHERE m.record_id=? AND instr(previous,m.topic_id)>0)').run(input.id,input.id);
 		}
 		db.prepare('UPDATE records SET subject = NULL, topic = NULL, status = ?, purged_at = ?, updated_at = ?, verification = ?, invalidation_reason = ? WHERE id = ?')
 			.run('purged', now, now, 'invalid', 'purged', input.id);
@@ -1149,6 +1173,7 @@ export async function setPin(rt: MemoryV2Internal, ctx: MemoryV2Context | undefi
 		const record = loadRecord(db, input.id, { includeForgotten: true, includePurged: true });
 		if (!record) throw new MemoryV2Error('not-found', '找不到该记忆条目。');
 		recordWritable(db, ctx, record, currentWorkspaceKey);
+		if(input.pinned)assertEditableEvidence(db,record.id);
 		if(input.expectedVersion!==undefined && record.version!==input.expectedVersion) throw new MemoryV2Error('conflict','所选的常驻条目已经变更。');
 		const currentConfig = metaNumber(db, 'pin_config_version');
 		const dedupeBase = dedupeKeyOf([actor, 'pin', input.id, input.pinned === true, currentConfig]);

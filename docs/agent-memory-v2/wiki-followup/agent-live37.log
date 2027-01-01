@@ -1,0 +1,24 @@
+Bundling test files 1–1 of 1
+wiki-agent {"purpose":"general","writer":"general","claims":2,"serial":1,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":831,"output":195,"ms":7622},{"stage":"agent","input":959,"output":74,"ms":5034},{"stage":"agent","input":1320,"output":20,"ms":2345}]}
+wiki-agent {"purpose":"rule","writer":"rule","claims":2,"serial":2,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":871,"output":207,"ms":5819},{"stage":"agent","input":959,"output":74,"ms":2847},{"stage":"agent","input":1326,"output":20,"ms":2387}]}
+wiki-agent {"purpose":"architecture","writer":"architecture","claims":2,"serial":3,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":892,"output":209,"ms":5873},{"stage":"agent","input":959,"output":74,"ms":2822},{"stage":"agent","input":1326,"output":20,"ms":2373}]}
+wiki-agent {"purpose":"decision","writer":"decision","claims":2,"serial":4,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":877,"output":214,"ms":5995},{"stage":"agent","input":959,"output":74,"ms":2829},{"stage":"agent","input":1320,"output":20,"ms":839}]}
+wiki-agent {"purpose":"debug","writer":"debug","claims":2,"serial":5,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":873,"output":209,"ms":5881},{"stage":"agent","input":959,"output":74,"ms":2832},{"stage":"agent","input":1326,"output":20,"ms":2350}]}
+wiki-agent {"purpose":"progress","writer":"progress","claims":2,"serial":6,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":863,"output":210,"ms":5838},{"stage":"agent","input":959,"output":74,"ms":2821},{"stage":"agent","input":1320,"output":20,"ms":2345}]}
+wiki-agent {"purpose":"document","writer":"document","claims":2,"serial":7,"turns":2,"tools":[{"mode":"detail","id":"T12f56879dd814b25"}],"status":"done","evidence":true,"answer":"白鹤试航从**石桥港**出发，在**晴沙岛**停靠。","correct":true,"metrics":[{"stage":"wiki","input":871,"output":178,"ms":5084},{"stage":"agent","input":959,"output":74,"ms":2817},{"stage":"agent","input":1328,"output":20,"ms":2347}]}
+✔ Wiki W29 W30 七个阅读用途的本机模型编写和自主工具循环 (80260.636292ms)
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ {"callLength":9,"digit":true,"other":false}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 80436.784583

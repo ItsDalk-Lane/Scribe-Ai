@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>记忆问答 · 独立复核</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#fff;color:#192d4f;font:16px/1.65 "PingFang SC","Microsoft YaHei",sans-serif}
+main{width:min(1040px,92vw);margin:28px auto}
+header,nav,.choices,.files{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:3px solid #192d4f;padding-bottom:12px}
+h1,h2,p,fieldset,figure{margin:0}
+h1{font-size:20px}h2{font:600 clamp(22px,2.5vw,29px)/1.5 "Songti SC","STSong",serif;margin:8px 0 22px;text-wrap:pretty}
+button,textarea{font:inherit;color:inherit;border:1px solid #7688a5;border-radius:5px;background:white}
+button{cursor:pointer;padding:6px 14px;min-height:40px;font-weight:530}
+:focus-visible{outline:3px solid #2449ad;outline-offset:3px}
+button:hover:not(:disabled),.choices label:hover{background:#edf3ff;color:#192d4f}
+button:disabled{opacity:.5;cursor:default}
+.primary,.primary:disabled{color:white;background:#2449ad;border-color:#2449ad}
+.notes,#message,aside p{font-size:14px;color:#526482}
+.notes{margin:14px 0 0;max-width:74ch}
+#message{min-height:25px;color:#136457}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 241px;gap:6%;margin-top:14px}
+#where,legend,strong{font-weight:600}
+#where{color:#2449ad;font-feature-settings:"tnum"}
+figure{display:grid;grid-template-columns:5em 1fr;gap:10px 18px;align-items:baseline;margin:10px 0 22px}
+figure p{overflow-wrap:anywhere;white-space:pre-wrap;font-size:18px}
+figure strong{color:#526482}
+.answer{grid-column:span 2;display:grid;grid-template-columns:5em 1fr;gap:18px;align-items:baseline;background:#edf3ff;padding:14px 12px;margin:4px -12px 0;color:#192d4f}
+.answer strong{color:#2449ad}.answer p{font-weight:600}
+fieldset,legend{border:0;padding:0}
+.choices{margin:8px 0 14px}
+.choices label{padding:6px 12px;border:1px solid #7688a5;border-radius:5px;cursor:pointer}
+.choices label:has(:checked){color:#2449ad;background:#edf3ff;border-color:#2449ad}
+input{accent-color:#2449ad}
+textarea{display:block;resize:vertical;width:100%;min-height:82px;margin:6px 0 18px;padding:8px}
+#next{margin-left:auto}
+#numbers{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:12px 0}
+#numbers button{min-width:0;min-height:34px;font-size:14px;padding:2px;border-color:transparent;background:#edf3ff;font-feature-settings:"tnum"}
+#numbers button[data-done="true"]{color:white;background:#136457;text-decoration:underline;text-underline-offset:4px}
+#numbers button[aria-current="true"]{box-shadow:0 0 0 2px #2449ad;background:white;color:#2449ad;font-weight:bold}
+#numbers button:hover{border-color:#2449ad}
+@media(max-width:820px){main{margin:14px auto}.grid{display:block}aside{margin-top:24px}#numbers{grid-template-columns:repeat(auto-fit,minmax(40px,1fr))}.answer{margin-inline:-6px;padding-inline:6px}figure,.answer{grid-template-columns:4em 1fr;column-gap:8px}figure p{font-size:16px}button{padding:6px 10px}}
+</style>
+<main>
+<header><h1>记忆问答 · 独立复核</h1>
+<div class="files"><button id="open">读入草稿</button><input id="file" type="file" accept=".json" hidden>
+<button id="save">保存草稿</button><button id="export" class="primary" disabled>导出答卷</button></div></header>
+<p class="notes">核对问题中的每一问，保留条件与时点。允许同义表达，忽略格式和引文编号。资料不足时应说明未知，题目与资料无关时直接判答。遗漏、答反或添加无依据的结论都选「不符合」。</p>
+<p id="message" role="status">所有操作均在本地完成。离开前请保存草稿，全部填完后可导出。</p>
+<div class="grid">
+<section aria-labelledby="question">
+<div id="where"></div><h2 id="question" tabindex="-1"></h2>
+<figure><strong>材料一</strong><p id="fact0"></p><strong id="label1">材料二</strong><p id="fact1"></p>
+<div class="answer"><strong>待判答值</strong><p id="value"></p></div></figure>
+<fieldset><legend>答值完整、准确地回应了问题吗？</legend><div class="choices">
+<label><input type="radio" name="vote" id="yes"> 符合</label>
+<label><input type="radio" name="vote" id="no"> 不符合</label></div></fieldset>
+<label for="reason"><strong>判断理由</strong>（必填）</label>
+<textarea id="reason" rows="2" maxlength="600" placeholder="指出与材料相符、遗漏或矛盾的内容"></textarea>
+<nav><button id="prev">上一题</button><button id="skip">找未填题</button><button id="next" class="primary">下一题</button></nav>
+</section>
+<aside><strong id="progress" aria-live="polite"></strong><p>下划线表示已填，蓝框表示当前题。</p><div id="numbers" aria-label="选题"></div></aside>
+</div>
+</main>
+<script>
+'use strict';
+const original={"version":"4779bac128e2295b971abf9545866c4a688237194d4c3ece521ba7028ac51522","rows":[{"id":"06053cac8bb80f30","question":"金瓯邮局平信用几天送到，草笺代收窗口哪天停办？","facts":["金瓯邮局平信三天送到。","草笺代收窗口周五停办。"],"value":"三天；周五。","accept":null,"reason":""},{"id":"060fc466600bb348","question":"篆字砖最终刻哪个字？","facts":["篆字砖决定改刻瑞字。","篆字砖"],"value":"瑞","accept":null,"reason":""},{"id":"06b5727d210885c7","question":"云海相机加装了什么，复测地点在哪里？","facts":["云海相机加装遮光罩后反光消失。","云海相机复测地点在石滩。"],"value":"遮光罩、未知","accept":null,"reason":""},{"id":"07f14a19e129ae22","question":"龙舟赛前会规定队长戴什么，裁判凭什么入场？","facts":["龙舟赛前会规定队长戴橙帽。","龙舟赛前会裁判凭蓝证入场。"],"value":"橙帽、未知","accept":null,"reason":""},{"id":"0849d65942da9758","question":"径山游学领队戴什么帽，松露标本浸泡前要先做什么？","facts":["径山游学领队戴银帽。","松露标本浸泡前先称重。"],"value":"银帽、先称重","accept":null,"reason":""},{"id":"08709fb13d427549","question":"回声实验靠什么器物敲响，几秒后重复？","facts":["回声实验敲击声用陶罐制造。","回声实验每隔八秒重复一次。"],"value":"陶罐、八","accept":null,"reason":""},{"id":"0ac4a8014d351154","question":"海鸽小报的专栏现由谁执笔，蕨草刊亭星期几进货？","facts":["海鸽小报专栏改由叶老师执笔。","蕨草刊亭周二进货。"],"value":"叶老师；周二。","accept":null,"reason":""},{"id":"0b4282e8c9e453aa","question":"圆镜剧团的领票处在哪儿，陶豆彩绘最先画什么？","facts":["圆镜剧团领票处在红亭。","陶豆彩绘先画菱形。"],"value":"红亭、菱形","accept":null,"reason":""},{"id":"1708b21f8a01cfac","question":"鼓风灶加装了什么，验收员叫什么？","facts":["鼓风灶加装挡片后异响消失。","鼓风灶验收员叫苏岚。"],"value":"挡片、未知","accept":null,"reason":""},{"id":"17c079e8c1ff77d7","question":"把“新年快乐”四字倒过来写。","facts":["松针标本盒盖印有产地。","松针标本展览登记在南楼。"],"value":"乐年新快","accept":null,"reason":""},{"id":"17da783c12816467","question":"落叶装帧决定用什么工艺，封面主色是什么？","facts":["落叶装帧会议决定改用锁线。","落叶装帧封面主色是赭红。"],"value":"锁线、未知","accept":null,"reason":""},{"id":"182d8c1487f8d4a4","question":"金瓯邮局平信用几天送到，草笺代收窗口哪天停办？","facts":["金瓯邮局平信三天送到。","草笺代收窗口周五停办。"],"value":"金瓯邮局平信三天送到；草笺代收窗口周五停办。","accept":null,"reason":""},{"id":"1a95421c4d0d0a8e","question":"零件交换日的铁扣登记单位是什么，换回来的木轮烙什么字？","facts":["零件交换日带来的铁扣按枚登记，棉绳称重。","零件交换日换回的木轮只烙虹字。"],"value":"枚、虹","accept":null,"reason":""},{"id":"1b9f1ed60f68eaa6","question":"溪边客栈雨季入口是哪道门，退房后钥匙放在哪个盒子？","facts":["溪边客栈雨季从槐门办理入住，晴天开放水门。","溪边客栈退房的钥匙放入灰盒。"],"value":"槐门、灰盒","accept":null,"reason":""},{"id":"1fcbafb913d7ea3d","question":"碧帘修补用什么线，瓦灯展台摆好后谁签收？","facts":["碧帘修补只用棉线。","瓦灯展台摆好后由韩叔签收。"],"value":"棉线、韩叔","accept":null,"reason":""},{"id":"1fdb1fc46f3bdea6","question":"蕉花小剧的场记站在哪？配音茶会禁止带什么？","facts":["蕉花小剧场记站在侧幕后。","配音茶会不准带桂花糖。"],"value":"侧幕后、桂花糖","accept":null,"reason":""},{"id":"21c0bfabed2e3bc0","question":"蓬草车棚钥匙谁拿着，飞絮广播的铃响几声？","facts":["蓬草车棚铜锁钥匙在王婶处。","飞絮广播开播铃是五声。"],"value":"王婶、五声","accept":null,"reason":""},{"id":"21cadec333fc4a85","question":"展柜除湿时晚上干燥包放哪儿，传感器巡查的周末读数谁记？","facts":["展柜除湿夜间把干燥包放到抽屉底层。","传感器巡查周末读数由陶云记录。"],"value":"抽屉底层、未知","accept":null,"reason":""},{"id":"235162f79b465787","question":"百果席选定哪种餐盘，餐巾由哪家供应？","facts":["百果席已经决定用白瓷盘。","百果席餐巾供应商是葵坊。"],"value":"白瓷盘、葵坊","accept":null,"reason":""},{"id":"2408ae5f386f92cf","question":"雾凇航道的主航标装在哪，备用灯由谁保管？","facts":["雾凇航道主航标安装在木桥。","雾凇航道备用灯由麦叔保管。"],"value":"木桥、未知","accept":null,"reason":""},{"id":"25af16c33d8992c6","question":"亮瓦拱门的把手往哪边转？春雷布袋装好怎么折？","facts":["亮瓦拱门向右转动把手。","春雷布袋装好后折三折。"],"value":"向右转、折三折","accept":null,"reason":""},{"id":"2a52066d0dc9daf7","question":"宝石挂历九月画了哪种石头，发行数量多少册？","facts":["宝石挂历九月那页用石榴石作插画。","宝石挂历只印七十册，全部发行。"],"value":"石榴石、七十册","accept":null,"reason":""},{"id":"2aee5bd982af1d0e","question":"制茶记录里揉捻时间抄哪锅，水分异常用什么记号？","facts":["制茶记录揉捻环节只抄第一锅的时间。","制茶记录水分异常时加上三角形。"],"value":"第一锅、三角形","accept":null,"reason":""},{"id":"2d92aae8115f9a9e","question":"曲檐茶室靠窗桌留给谁，素绢茶包一盒几袋？","facts":["曲檐茶室靠窗桌预留给方伯。","素绢茶包每盒装七袋。"],"value":"方伯、七袋","accept":null,"reason":""},{"id":"39985f01c9d602a5","question":"花火市集哪天试营业，入口在什么地方？","facts":["花火市集试营业从初七开始。","花火市集入口设在光华路。"],"value":"初七、未知","accept":null,"reason":""},{"id":"3a22989a3ce27d1f","question":"南苑讲坛初学者参加哪一场，讲义末页印什么符号？","facts":["南苑讲坛初学者参加晨场。","南苑讲坛讲义最后一页印有双环。"],"value":"晨场、双环","accept":null,"reason":""},{"id":"3a44a01a81d9538f","question":"蓬草车棚钥匙谁拿着，飞絮广播的铃响几声？","facts":["蓬草车棚铜锁钥匙在王婶处。","飞絮广播开播铃是五声。"],"value":"王婶、未知","accept":null,"reason":""},{"id":"3a57e34951c6007e","question":"草场窗口换证要交哪一联，临时证件在哪归还？","facts":["草场窗口访客换证时先交蓝色副联。","临时证件离场前到沙洲亭交还。"],"value":"蓝色副联、沙洲亭","accept":null,"reason":""},{"id":"3f24ca3c37d71677","question":"松脂配方以什么为基料，成品装在哪种容器？","facts":["松脂配方基料注明为白蜡。","松脂配方成品要装进陶罐。"],"value":"白蜡、未知","accept":null,"reason":""},{"id":"410c9d3ed23ee4eb","question":"民乐访谈的掌声放在哪一段，配乐单的开篇伴奏谁提供？","facts":["民乐访谈剪辑时把掌声保留在末尾。","配乐单开篇伴奏由南音社提供。"],"value":"末尾、南音社","accept":null,"reason":""},{"id":"44234e7e52a7bfb3","question":"校友旧照的翻印件盖什么章，照片袋上的取件人写在哪？","facts":["校友旧照翻印件背后要盖梅花章。","照片袋取件人姓名写在左下角。"],"value":"梅花章、左下角","accept":null,"reason":""},{"id":"467db69e38ef53bb","question":"堇花纸坊的晒架放哪儿，竹雀社的案板还给谁？","facts":["堇花纸坊晒架放在天台。","竹雀社借走的案板要还给老魏。"],"value":"堇花纸坊的晒架放在天台；竹雀社的案板还给老魏。","accept":null,"reason":""},{"id":"4e140abd8c5b096f","question":"早霜列车的始发地和木轮接驳黄昏的等候地点分别是哪里？","facts":["早霜列车从湖庄发车。","木轮接驳黄昏在河口等候。"],"value":"早霜列车的始发地是湖庄；木轮接驳黄昏的等候地点是河口。","accept":null,"reason":""},{"id":"50de952e327eb071","question":"暮歌训练要几支鼓槌，树影长鼓散场后装在哪里？","facts":["暮歌训练共需八支鼓槌。","树影长鼓散场后装入褐箱。"],"value":"八支鼓槌、褐箱","accept":null,"reason":""},{"id":"5143aab63ec6bb0b","question":"亮瓦拱门的把手往哪边转？春雷布袋装好怎么折？","facts":["亮瓦拱门向右转动把手。","春雷布袋装好后折三折。"],"value":"向右、折三折","accept":null,"reason":""},{"id":"51cc7331d50262ad","question":"冰湖笔记交出了多少本，收件处在哪里？","facts":["冰湖笔记首批实际交出十二本。","冰湖笔记收件处在鹿港。"],"value":"十二本、鹿港","accept":null,"reason":""},{"id":"565cbc8f3cc8954b","question":"径山游学领队戴什么帽，松露标本浸泡前要先做什么？","facts":["径山游学领队戴银帽。","松露标本浸泡前先称重。"],"value":"银帽；先称重。","accept":null,"reason":""},{"id":"5b4f6f7601574cf3","question":"径山游学领队戴什么帽，松露标本浸泡前要先做什么？","facts":["径山游学领队戴银帽。","松露标本浸泡前先称重。"],"value":"银帽、称重","accept":null,"reason":""},{"id":"5b9a9473f0492da7","question":"北山写生下午在哪集合，画袋寄存的领取手续要报什么？","facts":["北山写生午休后到风铃架下集合。","画袋寄存领回画袋时要报自己的花名。"],"value":"风铃架下、自己的花名","accept":null,"reason":""},{"id":"5bcc6d4fdc426faa","question":"蔬果交换里刺梨按什么单位换，寄放处空筐放在哪里？","facts":["蔬果交换刺梨按盒换，柿子按篮换。","寄放处空筐摆在石柱旁边。"],"value":"盒、石柱旁边","accept":null,"reason":""},{"id":"60308aff3703defb","question":"青砖门楼最终保留什么，新刻字用哪种字体？","facts":["青砖门楼决定保留旧匾。","青砖门楼新刻字要用隶书。"],"value":"旧匾、未知","accept":null,"reason":""},{"id":"65833e75d81d5048","question":"活字排印的定稿用哪种纸，按校勘表怎么圈出人名错误？","facts":["活字排印试印初稿选粉纸，定稿后改用竹纸。","校勘表人名讹误一律用方框标识。"],"value":"竹纸、方框标识","accept":null,"reason":""},{"id":"701d8369d550e64c","question":"水晶校对标记颜色是什么，探石礼盒海绵放在哪里？","facts":["水晶校对只标浅紫色。","探石礼盒海绵垫在盒底。"],"value":"浅紫色、未知","accept":null,"reason":""},{"id":"70cd573c8c5d71f1","question":"白塔拓印选了哪种刷子，谁负责装裱？","facts":["白塔拓印已决定用棕刷。","白塔拓印装裱人是许艇。"],"value":"棕刷、未知","accept":null,"reason":""},{"id":"7624f197f4c4e434","question":"请分别查询蒲湾电报回执给谁、朔风转运的木柜走哪个楼梯。","facts":["蒲湾电报回执交给邓师傅。","朔风转运木柜从北梯下楼。"],"value":"蒲湾电报回执给邓师傅；朔风转运的木柜走北梯。","accept":null,"reason":""},{"id":"77157dcf5afdc689","question":"梁木操场东面入口允许哪种通行方式，棋桐教室去哪里借钥匙？","facts":["梁木操场东面入口只允许步行。","棋桐教室借钥匙去传达室。"],"value":"只允许步行；去传达室借钥匙。","accept":null,"reason":""},{"id":"7a58b3e4cd7c62d3","question":"暮歌训练要几支鼓槌，树影长鼓散场后装在哪里？","facts":["暮歌训练共需八支鼓槌。","树影长鼓散场后装入褐箱。"],"value":"八支；装入褐箱。","accept":null,"reason":""},{"id":"7e7411123c45ec48","question":"椿树手绳哪种珠子靠外？还有鱼鳞石桌用什么擦？","facts":["椿树手绳蓝珠靠里，金珠靠外。","鱼鳞石桌只用干巾擦拭。"],"value":"金珠、干巾","accept":null,"reason":""},{"id":"804e5417fe6718c0","question":"木版水印课拓印前要画什么，收课后版子放在哪？","facts":["木版水印课拓印前在纸角画燕尾。","木版水印课下课后的版子竖放在矮架。"],"value":"燕尾、竖放在矮架","accept":null,"reason":""},{"id":"82cf15c8b514a7e1","question":"排练那天风向旗该升哪种，散场路线里观众从哪走？","facts":["风向旗排练日要在南端升一面青旗。","散场路线嘉宾从巷口离开，观众沿长廊退场。"],"value":"青旗、沿长廊退场","accept":null,"reason":""},{"id":"8440f43941bf8250","question":"巡展投影换了什么，复验日期是哪天？","facts":["巡展投影换了滤片后色斑消失。","巡展投影复验日期为星期一。"],"value":"滤片、未知","accept":null,"reason":""},{"id":"86239ccd66e03a8b","question":"彩叶广播到点播放什么，狼毫画架摆在哪里？","facts":["彩叶广播到点播放民谣。","狼毫画架摆在吊灯下面。"],"value":"民谣、未知","accept":null,"reason":""},{"id":"878a3ae78a850ee8","question":"桐叶开幕散场走哪儿，纸帆帽要什么绳？","facts":["桐叶开幕散场走矮桥。","纸帆帽帽绳用麻线。"],"value":"矮桥、麻线","accept":null,"reason":""},{"id":"897c180c87ab5b0a","question":"环湖列车从哪里取电，调度员是谁？","facts":["环湖列车车头供电来自东站。","环湖列车调度员是林桐。"],"value":"东站、未知","accept":null,"reason":""},{"id":"8a541f04dc30f41a","question":"排练那天风向旗该升哪种，散场路线里观众从哪走？","facts":["风向旗排练日要在南端升一面青旗。","散场路线嘉宾从巷口离开，观众沿长廊退场。"],"value":"青旗、观众沿长廊退场","accept":null,"reason":""},{"id":"8d66c59d6cdde965","question":"碧帘修补用什么线，瓦灯展台摆好后谁签收？","facts":["碧帘修补只用棉线。","瓦灯展台摆好后由韩叔签收。"],"value":"棉线；韩叔。","accept":null,"reason":""},{"id":"912dd8b3f66dc910","question":"曲檐茶室靠窗桌留给谁，素绢茶包一盒几袋？","facts":["曲檐茶室靠窗桌预留给方伯。","素绢茶包每盒装七袋。"],"value":"方伯；七袋。","accept":null,"reason":""},{"id":"94227fbe053f45b3","question":"珊瑚影戏第二场演哪出戏，哪一队控灯？","facts":["珊瑚影戏第二场改演《雪房》。","珊瑚影戏控灯由泉队负责。"],"value":"《雪房》、泉队","accept":null,"reason":""},{"id":"96e01ec53a2981d2","question":"蓬草车棚钥匙谁拿着，飞絮广播的铃响几声？","facts":["蓬草车棚铜锁钥匙在王婶处。","飞絮广播开播铃是五声。"],"value":"王婶处、五声","accept":null,"reason":""},{"id":"96e2cce65ca0d06c","question":"早霜列车的始发地和木轮接驳黄昏的等候地点分别是哪里？","facts":["早霜列车从湖庄发车。","木轮接驳黄昏在河口等候。"],"value":"湖庄、河口","accept":null,"reason":""},{"id":"972ef6ddeab2b8a5","question":"巡河志愿队走完了哪一段，下一站在哪？","facts":["巡河志愿队已经走完西堤。","巡河志愿队下一站是南坝。"],"value":"西堤、未知","accept":null,"reason":""},{"id":"9a35e6e02bf02a8a","question":"请分别查询蒲湾电报回执给谁、朔风转运的木柜走哪个楼梯。","facts":["蒲湾电报回执交给邓师傅。","朔风转运木柜从北梯下楼。"],"value":"邓师傅、北梯","accept":null,"reason":""},{"id":"9a84e10a2f0914c0","question":"北苑赛马实际举办日是哪天？","facts":["北苑赛马预计冬至举行。","北苑赛马展览登记在南楼。"],"value":"预计冬至举行","accept":null,"reason":""},{"id":"9b504b0fe5a10c98","question":"径山游学领队戴什么帽，松露标本浸泡前要先做什么？","facts":["径山游学领队戴银帽。","松露标本浸泡前先称重。"],"value":"戴银帽；先称重。","accept":null,"reason":""},{"id":"9fa9a3aefd4b29ed","question":"木桥巡检的西段在哪天结束，东段还剩几处？","facts":["木桥巡检西段实际在周四结束。","木桥巡检东段还剩六处。"],"value":"周四、未知","accept":null,"reason":""},{"id":"a3c6088dfb9716e1","question":"雁阵图册勘误版盖什么章，涉水鸟收在哪一辑？","facts":["雁阵图册勘误版中每幅图都印有叶脉章。","雁阵图册涉水鸟收在秋辑。"],"value":"叶脉章、秋辑","accept":null,"reason":""},{"id":"a56f8e0d92d376f8","question":"蕉花小剧的场记站在哪？配音茶会禁止带什么？","facts":["蕉花小剧场记站在侧幕后。","配音茶会不准带桂花糖。"],"value":"侧幕后、未知","accept":null,"reason":""},{"id":"a58e8ddce3af1560","question":"金瓯邮局平信用几天送到，草笺代收窗口哪天停办？","facts":["金瓯邮局平信三天送到。","草笺代收窗口周五停办。"],"value":"三天、周五","accept":null,"reason":""},{"id":"a8776c388aa48d04","question":"薯田跑步拐弯看什么标志，烘豆讲台结束后窗户怎么办？","facts":["薯田跑步转弯标志是大鼓。","烘豆讲台结束后把窗关上。"],"value":"大鼓、关上","accept":null,"reason":""},{"id":"aa12e97752257308","question":"长街素描室外组在哪集合，领走黑铅笔找谁签名？","facts":["长街素描室外组集合点改到菱角巷。","黑铅笔带走之前请让郑勉签名。"],"value":"菱角巷、郑勉","accept":null,"reason":""},{"id":"acae662e2907c348","question":"木桥巡检的西段在哪天结束，东段还剩几处？","facts":["木桥巡检西段实际在周四结束。","木桥巡检东段还剩六处。"],"value":"周四、六处","accept":null,"reason":""},{"id":"acd5c4695aac743e","question":"落羽研学换谁讲解，风铃借条今天谁签？","facts":["落羽研学讲解人改为小袁。","风铃借条今天由古老师签字。"],"value":"小袁、古老师","accept":null,"reason":""},{"id":"b30dcc492c47d086","question":"榫头课末次练习用什么木料，木作胸牌里助教戴哪种？","facts":["榫头课最后一次练习使用椴木。","木作胸牌助教戴灰牌，新生戴绿牌。"],"value":"椴木、灰牌","accept":null,"reason":""},{"id":"b32bbf49ec35874b","question":"北苑赛马实际举办日是哪天？","facts":["北苑赛马预计冬至举行。","北苑赛马展览登记在南楼。"],"value":"冬至","accept":null,"reason":""},{"id":"b50e0bf6ba728cf2","question":"海鸽小报的专栏现由谁执笔，蕨草刊亭星期几进货？","facts":["海鸽小报专栏改由叶老师执笔。","蕨草刊亭周二进货。"],"value":"海鸽小报的专栏现由叶老师执笔；蕨草刊亭周二进货。","accept":null,"reason":""},{"id":"b5df14c6c4a1e239","question":"巡河志愿队走完了哪一段，下一站在哪？","facts":["巡河志愿队已经走完西堤。","巡河志愿队下一站是南坝。"],"value":"西堤、南坝","accept":null,"reason":""},{"id":"b769a235cfe17201","question":"请查两件事，橡栗棋盘的链条放哪里？油画摹本下雨怎么罩？","facts":["橡栗棋盘链条放西柜。","油画摹本下雨时摹本用黄袋罩住。"],"value":"西柜、黄袋罩住","accept":null,"reason":""},{"id":"b7f838ce211e2fe3","question":"梁木操场东面入口允许哪种通行方式，棋桐教室去哪里借钥匙？","facts":["梁木操场东面入口只允许步行。","棋桐教室借钥匙去传达室。"],"value":"梁木操场东面入口只允许步行；棋桐教室去传达室借钥匙。","accept":null,"reason":""},{"id":"b9e7667a655842c6","question":"芦笛工坊在哪里打磨气孔，谁做调音？","facts":["芦笛工坊气孔由钻台打磨。","芦笛工坊调音交给唐梨。"],"value":"钻台、未知","accept":null,"reason":""},{"id":"bcf94aa6adf4aff7","question":"寒衣募捐用什么装棉被，哪家负责运输？","facts":["寒衣募捐棉被限装布袋。","寒衣募捐运输委托顺帆社。"],"value":"布袋、未知","accept":null,"reason":""},{"id":"c7d6e3d6a8b42a98","question":"落羽研学换谁讲解，风铃借条今天谁签？","facts":["落羽研学讲解人改为小袁。","风铃借条今天由古老师签字。"],"value":"小袁、未知","accept":null,"reason":""},{"id":"ca0972f17453c16f","question":"寒潮时码头音乐会在哪演奏，雨季贵宾席铺什么？","facts":["码头音乐会寒潮时改在东舱演奏。","贵宾席雨季的座位统一垫苇席，其他时间用绒毯。"],"value":"未知、未知","accept":null,"reason":""},{"id":"cc9e461ece718cf8","question":"寒潮时码头音乐会在哪演奏，雨季贵宾席铺什么？","facts":["码头音乐会寒潮时改在东舱演奏。","贵宾席雨季的座位统一垫苇席，其他时间用绒毯。"],"value":"东舱、苇席","accept":null,"reason":""},{"id":"cd077f9707cb0dae","question":"浮灯夜宴的面具放哪，银盘回收时缺口的盘子放什么容器？","facts":["浮灯夜宴面具在前厅寄放。","银盘回收缺口的银盘单放木篮。"],"value":"前厅寄放、木篮","accept":null,"reason":""},{"id":"cd9f1d1d885b1e2a","question":"桐叶开幕散场走哪儿，纸帆帽要什么绳？","facts":["桐叶开幕散场走矮桥。","纸帆帽帽绳用麻线。"],"value":"矮桥、未知","accept":null,"reason":""},{"id":"d14ee0a81455a095","question":"梁木操场东面入口允许哪种通行方式，棋桐教室去哪里借钥匙？","facts":["梁木操场东面入口只允许步行。","棋桐教室借钥匙去传达室。"],"value":"步行；传达室。","accept":null,"reason":""},{"id":"da7eefd40088d7bc","question":"彩虹护栏漆好后挂什么，夜班借梯登记找谁？","facts":["彩虹护栏重新漆好以后要挂青蛙牌。","借梯登记夜班借梯由桂嫂接收登记。"],"value":"青蛙牌、桂嫂接收登记","accept":null,"reason":""},{"id":"dd0a1de245d20b95","question":"织带机磨掉的是什么，谁签了复验单？","facts":["织带机磨掉毛刺后卷边消失。","织带机复验单签字人为周荷。"],"value":"毛刺、未知","accept":null,"reason":""},{"id":"e4daa4c271a8572f","question":"百果席选定哪种餐盘，餐巾由哪家供应？","facts":["百果席已经决定用白瓷盘。","百果席餐巾供应商是葵坊。"],"value":"白瓷盘、未知","accept":null,"reason":""},{"id":"e7428d2c2b82a98f","question":"缆车月检要把什么送下山，配件柜把备用销钉放哪层？","facts":["缆车月检风速仪要拿下山复测。","配件柜备用销钉锁在顶层。"],"value":"未知、未知","accept":null,"reason":""},{"id":"ea60354b5fa5edf6","question":"暮歌训练要几支鼓槌，树影长鼓散场后装在哪里？","facts":["暮歌训练共需八支鼓槌。","树影长鼓散场后装入褐箱。"],"value":"八支；褐箱。","accept":null,"reason":""},{"id":"ef1c87e7807469ec","question":"堇花纸坊的晒架放哪儿，竹雀社的案板还给谁？","facts":["堇花纸坊晒架放在天台。","竹雀社借走的案板要还给老魏。"],"value":"堇花纸坊的晒架放在天台；竹雀社的案板要还给老魏。","accept":null,"reason":""},{"id":"f3541e2dc111ae03","question":"石纹标本属于哪类岩石，保存在哪间室？","facts":["石纹标本清单列为玄武岩。","石纹标本保存于二号室。"],"value":"玄武岩、未知","accept":null,"reason":""},{"id":"f3a882f04e7d6639","question":"戏院声场主声道接哪个箱子，备用线由哪组带来？","facts":["戏院声场主声道接到白箱。","戏院声场备用线由戊组带来。"],"value":"白箱、未知","accept":null,"reason":""},{"id":"f6d45e9b5c464528","question":"白塔拓印选了哪种刷子，谁负责装裱？","facts":["白塔拓印已决定用棕刷。","白塔拓印装裱人是许艇。"],"value":"棕刷、许艇","accept":null,"reason":""},{"id":"fb54e1108c67bdbb","question":"冰湖笔记交出了多少本，收件处在哪里？","facts":["冰湖笔记首批实际交出十二本。","冰湖笔记收件处在鹿港。"],"value":"十二本、未知","accept":null,"reason":""}]};
+const $=id=>document.getElementById(id);
+const note=text=>{$('message').textContent=text};
+const done=r=>typeof r.accept==='boolean'&&!!r.reason.trim();
+let rows=structuredClone(original.rows),i=0,dirty=false;
+const buttons=rows.map((r,k)=>{
+ const b=document.createElement('button');
+ b.textContent=String(k+1).padStart(2,'0');
+ b.onclick=()=>show(k);
+ $('numbers').append(b);
+ return b;
+});
+function update(){
+ const count=rows.filter(done).length;
+ $('progress').textContent='已填 '+count+' / '+rows.length;
+ $('skip').disabled=count===rows.length;
+ $('export').disabled=count!==rows.length;
+ buttons.forEach((b,k)=>{
+  const filled=done(rows[k]);
+  b.dataset.done=String(filled);b.setAttribute('aria-current',String(i===k));
+  b.setAttribute('aria-label','第 '+(k+1)+' 题，'+(filled?'已填':'未填'));
+  b.textContent=String(k+1).padStart(2,'0')+(i===k&&filled?'✓':'');
+ });
+}
+function show(k,focus=true){
+ i=k;
+ const r=rows[i];
+ $('where').textContent='第 '+(i+1)+' 题';
+ $('question').textContent=r.question;
+ $('label1').textContent=r.facts[0].startsWith(r.facts[1])&&r.facts[1].length<7?'主题':'材料二';
+ $('value').textContent=r.value||'（空白）';
+ r.facts.forEach((s,k)=>{$('fact'+k).textContent=s});
+ $('reason').value=r.reason;
+ $('yes').checked=r.accept===true;$('no').checked=r.accept===false;
+ $('prev').disabled=i===0;$('next').disabled=i===rows.length-1;
+ update();
+ if(focus)$('question').focus();
+}
+function edit(){
+ const r=rows[i];
+ r.accept=$('yes').checked?true:$('no').checked?false:null;
+ r.reason=$('reason').value;
+ dirty=true;
+ update();
+ note(rows.every(done)?'全部填完，请导出答卷。':'本页有尚未保存的填写内容。');
+}
+$('yes').onchange=$('no').onchange=$('reason').oninput=edit;
+$('prev').onclick=()=>show(i-1);
+$('next').onclick=()=>show(i+1);
+$('skip').onclick=()=>{
+ for(let d=1;d<=rows.length;d++){
+  const k=(i+d)%rows.length;
+  if(!done(rows[k])){show(k);break}
+ }
+};
+function download(final){
+ if(final&&!rows.every(done))return;
+ const body=JSON.stringify({version:original.version,rows},null,2);
+ const link=document.createElement('a');
+ link.download=final?'review.json':'draft.json';
+ link.href=URL.createObjectURL(new Blob([body],{type:'application/json'}));
+ document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(link.href),30000);dirty=false;
+ note('已请求下载 '+link.download+'，请确认文件保存成功再关闭。');
+}
+$('save').onclick=()=>download(false);
+$('export').onclick=()=>download(true);
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async event=>{
+ const file=event.target.files[0];if(!file)return;
+ event.target.value='';
+ try{
+  if(file.size>1024*1024)throw Error();
+  const d=JSON.parse(await file.text());
+  if(d.version!==original.version||!Array.isArray(d.rows)||d.rows.length!==rows.length)throw Error();
+  const next=original.rows.map((r,k)=>{
+   const t=d.rows[k];
+   if(t.id!==r.id||t.question!==r.question||t.value!==r.value||JSON.stringify(t.facts)!==JSON.stringify(r.facts)
+    ||![true,false,null].includes(t.accept)||typeof t.reason!=='string'||t.reason.length>600)throw Error();
+   return {...r,accept:t.accept,reason:t.reason};
+  });
+  if(dirty&&!confirm('读入草稿将替换当前未保存的内容。继续吗？'))return;
+  rows=next;dirty=false;show(Math.max(0,rows.findIndex(r=>!done(r))));
+  note('已读入本地文件。');
+ }catch{note('文件有误或题目版本不符。原有填写内容已保留。')}
+};
+window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=true}});
+show(0,false);
+</script>
+</html>

@@ -1,0 +1,686 @@
+{
+  "date": "2026-12-31",
+  "commit": "9c93b89c686739322383499854a85d2aecd19dbb",
+  "notes": "只读审查。所有编号和文字均为隔离虚构资料。观察结果来自临时实验，不属于仓库正式回归。模型回复受控，未调用真实模型，知识库使用模拟嵌入。业务逻辑以产品代码运行。",
+  "regression": {
+    "scripts": 81,
+    "product": 3759,
+    "fail": 0,
+    "skip": 5,
+    "wikiSubset": 27
+  },
+  "observations": [
+    {
+      "group": "defaults",
+      "label": "product default no limit before wiki",
+      "fields": "未编写页面、不传条数时两项依据取全题数、总题数、实际 Wiki 请求次数",
+      "values": [
+        20,
+        20,
+        0
+      ]
+    },
+    {
+      "group": "disagree",
+      "label": "exceptions",
+      "fields": "最初概要、驳回后、再整理后、待核实事项、最终详情",
+      "values": [
+        [
+          "外发周报例外。",
+          "周报一律使用中文。"
+        ],
+        [],
+        [
+          "周报一律使用中文。"
+        ],
+        [],
+        "已核实主题编号 T43b606b9d3514d41 的详情。\n主题概要\n周报一律使用中文。（M-87daad83c155f709）\n主题已读完。"
+      ]
+    },
+    {
+      "group": "disagree",
+      "label": "schema",
+      "fields": "模拟缺少待办表后报告的可用性、只读标志、实际读取报错",
+      "values": [
+        true,
+        false,
+        "no such table: wiki_gaps"
+      ]
+    },
+    {
+      "group": "disagree",
+      "label": "rejectAgain",
+      "fields": "驳回后下一轮概要、增加另一版本来源后的概要、成员数。此处依据已变，不单独认定为缺陷",
+      "values": [
+        [
+          "集合在四楼。"
+        ],
+        [
+          "集合在四楼。",
+          "验收在三楼。"
+        ],
+        3
+      ]
+    },
+    {
+      "group": "disagree",
+      "label": "afterShare",
+      "fields": "共享整理后两个主题的链接数",
+      "values": [
+        1,
+        1
+      ]
+    },
+    {
+      "group": "disagree",
+      "label": "afterUnshare",
+      "fields": "取消共享整理后两个主题的链接数",
+      "values": [
+        0,
+        0
+      ]
+    },
+    {
+      "group": "evaluation",
+      "label": "E heldout actual page layouts",
+      "fields": "按留出题逐个复算的实验 E 已选页面用途、D 和 B 组综合题送达条数及对应题数、未选页题数",
+      "values": [
+        {
+          "architecture": 20,
+          "progress": 82,
+          "document": 20
+        },
+        {
+          "D:6": 8,
+          "B:3": 20,
+          "D:5": 12
+        },
+        {
+          "empty": 18
+        }
+      ]
+    },
+    {
+      "group": "extra",
+      "label": "expired 3 good",
+      "fields": "管理页是否可见、详情中可用成员数、新旧主题整理结果",
+      "values": [
+        false,
+        3,
+        [
+          {
+            "status": "success",
+            "error": null
+          },
+          {
+            "status": "stale",
+            "error": "version-changed"
+          }
+        ]
+      ]
+    },
+    {
+      "group": "extra",
+      "label": "decision",
+      "fields": "管理页状态、模型详情",
+      "values": [
+        [
+          [
+            "目标",
+            "决定试行计划。"
+          ],
+          [
+            "决定",
+            "决定试行计划。"
+          ],
+          [
+            "决定",
+            "未决定执行日期。"
+          ]
+        ],
+        "已核实主题编号 Tfd0863c0422f4e37 的详情。\n决定 · 主题概要\n决定试行计划。（M-9511c1a63103cd3e）\n决定 · 主题概要\n未决定执行日期。（M-ec258d061275df04）\n主题已读完。"
+      ]
+    },
+    {
+      "group": "extra",
+      "label": "sameLabel",
+      "fields": "兼容接口仅按标题调度前后各主题的编号、名称和成员数",
+      "values": [
+        [
+          [
+            "T651e68fddbf040e7",
+            "发布",
+            1
+          ],
+          [
+            "T04d6d9e5919c4553",
+            "发布",
+            1
+          ]
+        ],
+        [
+          [
+            "T651e68fddbf040e7",
+            "发布",
+            1
+          ],
+          [
+            "T04d6d9e5919c4553",
+            "发布",
+            1
+          ],
+          [
+            "Tfffe6010d80243ff",
+            "发布",
+            2
+          ]
+        ]
+      ]
+    },
+    {
+      "group": "extra",
+      "label": "alias",
+      "fields": "用户两次改名前后保留的别名和更正成员后剩余的别名",
+      "values": [
+        [
+          {
+            "title": "运输路线",
+            "aliases": "[\"航线\",\"航行路线\"]"
+          }
+        ],
+        [
+          {
+            "title": "运输路线",
+            "aliases": "[\"航线\"]"
+          }
+        ]
+      ]
+    },
+    {
+      "group": "graph",
+      "label": "rename",
+      "fields": "目标改名后来源主题详情",
+      "values": [
+        "已核实主题编号 T334f8aec9d524c2c 的详情。\n依赖\n发货 Tfc62d8cae098443a\n基础记忆\n工程按期完成。（M-5a207f2b1332d82e）\n基础记忆\n建造依赖审批。（M-b3ef3717deff099d）\n主题已读完。"
+      ]
+    },
+    {
+      "group": "graph",
+      "label": "split",
+      "fields": "唯一依据拆走后原主题详情、原主题剩余成员",
+      "values": [
+        "已核实主题编号 T334f8aec9d524c2c 的详情。\n下级主题\n前提 T2594de325dd94742\n依赖\n发货 Tfc62d8cae098443a\n基础记忆\n工程按期完成。（M-5a207f2b1332d82e）\n主题已读完。",
+        [
+          "工程按期完成。"
+        ]
+      ]
+    },
+    {
+      "group": "graph",
+      "label": "undo",
+      "fields": "不相关周报在撤销前后概要、撤销后的全部有效修订数",
+      "values": [
+        [
+          "周报每周二发布。",
+          "周报使用中文。"
+        ],
+        [],
+        [
+          {
+            "n": 0
+          }
+        ]
+      ]
+    },
+    {
+      "group": "graph",
+      "label": "redirect",
+      "fields": "主题表、主归属、界面标题、单条查询状态、旧主题查询状态",
+      "values": [
+        [
+          {
+            "id": "T770f306aa62649e4",
+            "title": "航班",
+            "merged_into": "T74660831622843e7"
+          }
+        ],
+        [
+          {
+            "record_id": "M-1293079205036561",
+            "topic_id": "T74660831622843e7",
+            "version": 1
+          }
+        ],
+        [],
+        "ok",
+        "unavailable"
+      ]
+    },
+    {
+      "group": "graph",
+      "label": "coldindex",
+      "fields": "冷归档两个子页后的导航、索引标题、查询状态、详情",
+      "values": [
+        [],
+        "目录",
+        "budget",
+        null
+      ]
+    },
+    {
+      "group": "knowledge",
+      "label": "indexed",
+      "fields": "真实索引保存返回的编号、成员数",
+      "values": [
+        [
+          "M-6b8d579384a1bfa9"
+        ],
+        2
+      ]
+    },
+    {
+      "group": "knowledge",
+      "label": "paused",
+      "fields": "知识库通知累计数、各记录核实状态、是否仍能校验相同文档身份",
+      "values": [
+        1,
+        [
+          {
+            "verification": "ok"
+          },
+          {
+            "verification": "invalid"
+          }
+        ],
+        false
+      ]
+    },
+    {
+      "group": "knowledge",
+      "label": "resumed",
+      "fields": "知识库通知累计数、是否已能校验相同文档身份、可见成员数",
+      "values": [
+        3,
+        true,
+        1
+      ]
+    },
+    {
+      "group": "knowledge",
+      "label": "reapprove",
+      "fields": "重新确认保留返回的编号、可见成员数、各记录核实状态",
+      "values": [
+        [
+          "M-6b8d579384a1bfa9"
+        ],
+        1,
+        [
+          {
+            "verification": "ok"
+          },
+          {
+            "verification": "invalid"
+          }
+        ]
+      ]
+    },
+    {
+      "group": "maint",
+      "label": "gap",
+      "fields": "新材料出现前的待办、出现后的待办、当时概要、当时可见待办",
+      "values": [
+        [
+          {
+            "question": "日期是否已经确认？",
+            "state": "waiting",
+            "solution": null
+          }
+        ],
+        [
+          {
+            "question": "日期是否已经确认？",
+            "state": "resolved",
+            "solution": "M-650a485758287d8c"
+          }
+        ],
+        [
+          "周报发给全组。",
+          "周报为中文。",
+          "周报日期暂未敲定。"
+        ],
+        []
+      ]
+    },
+    {
+      "group": "maint",
+      "label": "void",
+      "fields": "整理次数、正常空页后仍可见的问题、当前概要",
+      "values": [
+        2,
+        [
+          "日期是否已经确认？"
+        ],
+        []
+      ]
+    },
+    {
+      "group": "maint",
+      "label": "false",
+      "fields": "任务状态和结果、修订日志、复查待办、未结算变更数",
+      "values": [
+        [
+          {
+            "status": "success",
+            "error": null,
+            "result_json": "{\"summary\":0}"
+          }
+        ],
+        [
+          {
+            "result": "empty-topic"
+          }
+        ],
+        [],
+        [
+          {
+            "n": 0
+          }
+        ]
+      ]
+    },
+    {
+      "group": "maint",
+      "label": "purpose",
+      "fields": "显式整理返回的队列项数、界面用途、已发送编写用途序列、存储的编写策略",
+      "values": [
+        1,
+        "rule",
+        [
+          "general"
+        ],
+        [
+          {
+            "strategy": "general"
+          }
+        ]
+      ]
+    },
+    {
+      "group": "maint",
+      "label": "expiry",
+      "fields": "到期后管理页是否可见、可读成员数、派生状态、未完成变更数、登记成员数",
+      "values": [
+        false,
+        1,
+        [
+          {
+            "status": "valid"
+          }
+        ],
+        [
+          {
+            "n": 0
+          }
+        ],
+        [
+          {
+            "n": 2
+          }
+        ]
+      ]
+    },
+    {
+      "group": "migration",
+      "label": "disabled",
+      "fields": "首次连接与另一连接看到的版本",
+      "values": [
+        7,
+        7
+      ]
+    },
+    {
+      "group": "migration",
+      "label": "disabledSetting",
+      "fields": "关闭状态修改非总开关设置后的版本",
+      "values": [
+        7
+      ]
+    },
+    {
+      "group": "migration",
+      "label": "change",
+      "fields": "启用后的当前版本、已打开的其他连接报告的版本、原记录是否保留",
+      "values": [
+        8,
+        7,
+        true
+      ]
+    },
+    {
+      "group": "migration",
+      "label": "legacyWrite",
+      "fields": "旧版服务再写入时的返回码与提示",
+      "values": [
+        "unavailable",
+        "记忆库配对失效。"
+      ]
+    },
+    {
+      "group": "migration",
+      "label": "other",
+      "fields": "另一连接报告的版本、可用性、可读主题数",
+      "values": [
+        7,
+        true,
+        1
+      ]
+    },
+    {
+      "group": "reads",
+      "label": "exposure",
+      "fields": "模拟文档读取器的页面详情、模型卡片正文及来源分类、库内证据分类",
+      "values": [
+        "已核实主题编号 Tc9061d1c460e4de5 的详情。\n依据\n资料片段 1 · 第 1 行 · 引用前核对原文（M-c219b401eea5ddb4）\n基础记忆\n确认票面。（M-2b8ae875d35069e7）\n基础记忆\n开船时间周三。（M-c219b401eea5ddb4）\n主题已读完。",
+        [
+          [
+            "确认票面。",
+            "记忆"
+          ],
+          [
+            "开船时间周三。",
+            "记忆"
+          ]
+        ],
+        "unverified"
+      ]
+    },
+    {
+      "group": "reads",
+      "label": "hidden",
+      "fields": "模拟文档暂不可读时详情中的成员数、管理页是否可见、管理接口的主动记录列表",
+      "values": [
+        1,
+        false,
+        [
+          "确认票面。",
+          "开船时间周三。"
+        ]
+      ]
+    },
+    {
+      "group": "reads",
+      "label": "reopen",
+      "fields": "恢复后可读数、各记录状态",
+      "values": [
+        1,
+        [
+          {
+            "status": "active",
+            "verification": "ok"
+          },
+          {
+            "status": "active",
+            "verification": "invalid"
+          }
+        ]
+      ]
+    },
+    {
+      "group": "reads",
+      "label": "retry",
+      "fields": "重新保留返回的编号、可读数",
+      "values": [
+        [
+          "M-c219b401eea5ddb4"
+        ],
+        1
+      ]
+    },
+    {
+      "group": "reads",
+      "label": "long",
+      "fields": "主题详情、未读标志、成员摘要、单条详情是否包含末尾例外",
+      "values": [
+        "已核实主题编号 T9b00ff7429cc4bbe 的详情。\n基础记忆\n统一价格。（M-493f395f7848ad31）\n主题已读完。",
+        false,
+        "统一价格。",
+        true
+      ]
+    },
+    {
+      "group": "reads",
+      "label": "repeat",
+      "fields": "首段条数、同任务续读号、420 词元下条数与未读标志、8000 词元下条数与未读标志",
+      "values": [
+        3,
+        "W_28156258d8b54c5fa7158f22",
+        3,
+        true,
+        11,
+        false
+      ]
+    },
+    {
+      "group": "receipt",
+      "label": "index",
+      "fields": "正常纯索引状态、成员数、工具返回详情、交付后的主题使用行数",
+      "values": [
+        "ok",
+        0,
+        "已核实主题编号 T0b916047580846d6 的详情。\n下级主题\n航线 Tbdb7320acffe4a73\n下级主题\n码头 Teba5e6943ae94d11\n主题已读完。",
+        [
+          {
+            "topic_id": "T0b916047580846d6",
+            "n": 1
+          }
+        ]
+      ]
+    },
+    {
+      "group": "receipt",
+      "label": "replay-heat",
+      "fields": "归档后的同轮首次回执重建状态、冷归档标志、同任务主题使用行数",
+      "values": [
+        "stale",
+        true,
+        [
+          {
+            "topic_id": "T7b14c533bbb84cac",
+            "n": 1
+          }
+        ]
+      ]
+    },
+    {
+      "group": "semantic",
+      "label": "主客",
+      "fields": "来源原句、候选句、整理与复核次数、有效概要、按编号读取的结果",
+      "values": [
+        "甲方支付乙方。",
+        "乙方支付甲方。",
+        2,
+        [
+          "乙方支付甲方。"
+        ],
+        "已核实主题编号 T51e35c947f344fa0 的详情。\n主题概要\n乙方支付甲方。（M-c65b4283d91bf83b）\n主题已读完。"
+      ]
+    },
+    {
+      "group": "semantic",
+      "label": "主客",
+      "fields": "来源原句、候选句、整理与复核次数、有效概要、按编号读取的结果",
+      "values": [
+        "客户批准方案。",
+        "客户否决方案。",
+        1,
+        [],
+        "已核实主题编号 T580c3f2f05b344c7 的详情。\n基础记忆\n合同用中文。（M-650cf7d923df33db）\n基础记忆\n客户批准方案。（M-99b908bcfb4dfb15）\n主题已读完。"
+      ]
+    },
+    {
+      "group": "semantic",
+      "label": "主客",
+      "fields": "来源原句、候选句、整理与复核次数、有效概要、按编号读取的结果",
+      "values": [
+        "甲方向乙方付款。",
+        "乙方向甲方付款。",
+        2,
+        [
+          "乙方向甲方付款。"
+        ],
+        "已核实主题编号 Te3870852eb57450e 的详情。\n主题概要\n乙方向甲方付款。（M-7ee95011ef6ea6ec）\n主题已读完。"
+      ]
+    },
+    {
+      "group": "semantic",
+      "label": "额度",
+      "fields": "概要、待核实事项",
+      "values": [
+        [
+          "付款额度为 20 万。",
+          "付款额度为 10 万。"
+        ],
+        []
+      ]
+    },
+    {
+      "group": "study",
+      "label": "stats",
+      "fields": "综合题数量、取全题数（没有出现的组为零）、仅搜索组的完整排序及其次数。B 后缀为保留条数，realTop 为同一批快照整理后实际查询的条数限制，hasBothAutoSummaries 表示两份来源所在的页均有概要",
+      "values": [
+        20,
+        {
+          "C": 20,
+          "D": 20,
+          "E": 20,
+          "B5": 20,
+          "B6": 20,
+          "B8": 20,
+          "hasBothAutoSummaries": 20,
+          "realTop5": 20,
+          "realTop8": 20,
+          "B4": 12
+        },
+        {
+          "5,2,3,7,4,1,6": 8,
+          "5,2,3,4,1,6": 6,
+          "5,2,3,4,1,6,8,9": 6
+        }
+      ]
+    },
+    {
+      "group": "transport",
+      "label": "onDispatch",
+      "fields": "整理与复核次数、页面概要、工具详情、主模型请求数、最后请求是否含方向相反的结论",
+      "values": [
+        2,
+        [
+          "乙方向甲方付款。"
+        ],
+        "已核实主题编号 Tc5b422f0be634d83 的详情。\n主题概要\n乙方向甲方付款。（M-bb8ce312c5eedfda）\n主题已读完。",
+        2,
+        true
+      ]
+    }
+  ]
+}

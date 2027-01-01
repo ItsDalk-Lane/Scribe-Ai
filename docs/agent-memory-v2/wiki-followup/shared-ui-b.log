@@ -1,0 +1,32 @@
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block (510.56625ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 disable (357.764833ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 correct (396.117958ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget (366.79175ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire (2988.070084ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history (2839.57725ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-paused (2965.287875ms)
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-missed (6080.677791ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16671.794709
+
+✖ failing tests:
+
+test at <work>/round2/panel.cjs:226510:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-missed (6080.677791ms)
+  Error: Unable to find an element with the text: Underlying memories · 3. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+      at Object.getElementError (<work>/panel.cjs:226415:62)
+      at <work>/panel.cjs:53448:42
+      at <work>/panel.cjs:53427:21
+      at <work>/panel.cjs:53464:24
+      at timeout (<work>/panel.cjs:226541:76)
+      at runWithExpensiveErrorDiagnosticsDisabled (<work>/panel.cjs:44572:16)
+      at checkCallback (<work>/panel.cjs:53332:82)
+      at Timeout.checkRealTimersCallback (<work>/panel.cjs:53326:20)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)

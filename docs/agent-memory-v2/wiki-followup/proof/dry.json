@@ -1,0 +1,178 @@
+{
+  "eligible": {
+    "with": {
+      "n": 2,
+      "errors": 0,
+      "ok": 2,
+      "arrived": 2,
+      "tried": 2,
+      "original": 2,
+      "characters": 2,
+      "citation": 2,
+      "refused": 0,
+      "hints": 2,
+      "tools": 4,
+      "calls": 6,
+      "in": 0,
+      "out": 0
+    },
+    "without": {
+      "n": 2,
+      "errors": 0,
+      "ok": 2,
+      "arrived": 2,
+      "tried": 2,
+      "original": 2,
+      "characters": 2,
+      "citation": 2,
+      "refused": 0,
+      "hints": 0,
+      "tools": 4,
+      "calls": 6,
+      "in": 0,
+      "out": 0
+    },
+    "ok": [
+      0,
+      0,
+      0
+    ],
+    "original": [
+      0,
+      0,
+      0
+    ]
+  },
+  "manual": {
+    "with": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 1,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 1,
+      "tools": 2,
+      "calls": 3,
+      "in": 0,
+      "out": 0
+    },
+    "without": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 1,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 0,
+      "tools": 2,
+      "calls": 3,
+      "in": 0,
+      "out": 0
+    },
+    "ok": [
+      0,
+      0,
+      0
+    ],
+    "original": [
+      0,
+      0,
+      0
+    ]
+  },
+  "document": {
+    "with": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 1,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 1,
+      "tools": 2,
+      "calls": 3,
+      "in": 0,
+      "out": 0
+    },
+    "without": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 1,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 0,
+      "tools": 2,
+      "calls": 3,
+      "in": 0,
+      "out": 0
+    },
+    "ok": [
+      0,
+      0,
+      0
+    ],
+    "original": [
+      0,
+      0,
+      0
+    ]
+  },
+  "denied": {
+    "with": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 0,
+      "characters": 0,
+      "citation": 0,
+      "refused": 1,
+      "hints": 1,
+      "tools": 2,
+      "calls": 3,
+      "in": 0,
+      "out": 0
+    },
+    "without": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 0,
+      "characters": 0,
+      "citation": 0,
+      "refused": 1,
+      "hints": 0,
+      "tools": 2,
+      "calls": 3,
+      "in": 0,
+      "out": 0
+    },
+    "ok": [
+      0,
+      0,
+      0
+    ],
+    "original": [
+      0,
+      0,
+      0
+    ]
+  }
+}

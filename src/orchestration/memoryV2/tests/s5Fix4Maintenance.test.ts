@@ -5,7 +5,7 @@ import { seedOldTask } from './s5Fix2Harness';
 import { task, json, result, rows } from './s5Fix3CoreHelpers';
 import { DREAM_SYSTEM_PROMPT, WIKI_SYSTEM_PROMPT, type BackgroundCard, type BackgroundEvidence } from '../backgroundContract';
 
-async function experience(h:Fix3Harness, id:string, different=false) {
+async function experience(h:Fix3Harness, id:string, different=false, subject='验证'+id) {
 	const messages = ordinaryMessages('请运行第' + id + '组测试。');
 	if (different) {
 		messages[1]!.toolCalls![0]!.input = {command:'npm run build'};
@@ -13,7 +13,7 @@ async function experience(h:Fix3Harness, id:string, different=false) {
 	}
 	await seedOldTask(h,id,'task-' + id,messages[0]!.content,{messages});
 	const source = await h.service.createSource(h.ctx,{ kind:'receipt',conversationId:id,taskId:'task-' + id,callId:'call-1' });
-	const { record } = await h.service.createRecord(h.ctx,{ scopeType:'workspace', subject:'验证' + id, topic:'自动化',
+	const { record } = await h.service.createRecord(h.ctx,{ scopeType:'workspace', subject, topic:'自动化',
 		summary:different ? 'npm run build 验证 build complete。' : id === 'a' ? 'npm test 验证 9 tests passed。' : '执行 npm test，9 tests passed。',
 		kind:'experience', conditions:different?'构建':'验证测试', sourceIds:[source.id], evidenceKind:'verified' });
 	assert.deepEqual([record.status,record.verification,record.evidenceKind],['active','ok','verified']);
@@ -87,8 +87,8 @@ for (const stage of ['dream','wiki']) for (const moment of ['dispatch','commit']
 			const {items,evidence} = payloadOf(req) as {items:BackgroundCard[];evidence:BackgroundEvidence[]};
 			return json({proposals:[{type:'method',ids:items.map(i=>i.id),refs:evidence.map(e=>e.id),text:'执行 npm test，9 tests passed。',when:'验证测试'}]});
 		}});
-		await experience(h,'a');
-		await experience(h,'b');
+		await experience(h,'a',false,'自动化');
+		await experience(h,'b',false,'自动化');
 		if (moment === 'dispatch') h.gate = async (req,self) => { if (req.system === system) await add(self); };
 		await h.service.backgroundEnqueueConsolidation(h.ctx,{scopeType:'workspace',topic:'自动化'});
 		await h.service.backgroundDrain();

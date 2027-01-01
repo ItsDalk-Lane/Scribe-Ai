@@ -222,6 +222,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 		};
 		memoryV2 = createMemoryV2Service({
 			lifetime: lifetime.scope, destinations,
+			documentChat:()=>resolveMemoryReceiver({providerId:settings.providerId,model:settings.model}),
 			wikiDocument:knowledgeReader(()=>knowledge,cwd,app.vault.configDir),
 			vaultRoot: cwd,
 			ownerContext: localState.memoryScope,

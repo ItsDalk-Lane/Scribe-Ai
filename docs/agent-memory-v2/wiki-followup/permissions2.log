@@ -1,0 +1,250 @@
+✖ Wiki W21 入口、查询、签发与回执重验 agent (92.908958ms)
+✖ Wiki W21 入口、查询、签发与回执重验 dialog (59.451333ms)
+✖ Wiki W21 入口、查询、签发与回执重验 note (67.154584ms)
+✖ Wiki W21 入口、查询、签发与回执重验 plan (76.430167ms)
+✖ Wiki W21 入口、查询、签发与回执重验 side (55.500875ms)
+✖ Wiki W21 入口、查询、签发与回执重验 subagent (50.526542ms)
+✖ Wiki W21 入口、查询、签发与回执重验 off (50.409333ms)
+✖ Wiki W21 入口、查询、签发与回执重验 review (47.201416ms)
+✖ Wiki W21 入口、查询、签发与回执重验 selection (46.430542ms)
+✖ Wiki W21 入口、查询、签发与回执重验 automation (50.175375ms)
+✖ Wiki W21 入口、查询、签发与回执重验 goal (51.316584ms)
+✖ Wiki W21 入口、查询、签发与回执重验 notice (47.710625ms)
+✖ Wiki W21 入口、查询、签发与回执重验 deep (48.622708ms)
+✖ Wiki W21 入口、查询、签发与回执重验 extract (52.447833ms)
+✖ Wiki W21 入口、查询、签发与回执重验 consolidate (51.306125ms)
+✖ Wiki W21 入口、查询、签发与回执重验 wiki (48.46ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 0
+ℹ fail 16
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 984.326625
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 agent (92.908958ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 dialog (59.451333ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 note (67.154584ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 plan (76.430167ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 side (55.500875ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 subagent (50.526542ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 off (50.409333ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 review (47.201416ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 selection (46.430542ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 automation (50.175375ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 goal (51.316584ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 notice (47.710625ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 deep (48.622708ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 extract (52.447833ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 consolidate (51.306125ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 wiki (48.46ms)
+  Error [MemoryV2Error]: 本任务范围需要任务编号与目标版本。
+      at resolveScope (<work>/suite.cjs:10712:48)
+      at async prepareRecordCreation (<work>/suite.cjs:15029:20)
+      at async createRecord (<work>/suite.cjs:15020:25)
+      at async Object.createRecord (<work>/suite.cjs:54064:19)
+      at async TestContext.<anonymous> (<work>/suite.cjs:55223:19)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'invalid',
+    details: undefined
+  }

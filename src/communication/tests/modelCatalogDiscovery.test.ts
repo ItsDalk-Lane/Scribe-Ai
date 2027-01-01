@@ -503,3 +503,74 @@ void test('Bedrock reads eligible foundation models and active same-account infe
 	denyProfiles = true;
 	await assert.rejects(read(), /HTTP 403/);
 });
+
+void test('有明确默认档的目录兼容两种推理预设格式，不采用首项或启用后的默认档推断开关', async () => {
+	const ids = [
+		{ id: 'preset', supported_reasoning_levels: [{ effort: 'medium' }, { effort: 'high' }], default_reasoning_level: 'high' },
+		{ id: 'list', supported_reasoning_efforts: ['low', 'high'], default_reasoning_effort: 'high' },
+		{ id: 'off', reasoning: { default_enabled: false, supported_efforts: ['low', 'high'], default_effort: 'high' } },
+		{ id: 'unknown', supported_reasoning_levels: ['high', 'low'] },
+		{ id: 'disagree', default_reasoning_level: 'high', default_reasoning_effort: 'low' },
+		{ id: 'empty', supported_reasoning_levels: [] },
+	];
+	const { details } = await fetchModelList(async () => Response.json({ data: ids }), new URL('https://fixture.invalid/v1/models'), {}, signal);
+	assert.deepEqual(details?.get('preset')?.supportedEfforts, ['medium', 'high']);
+	assert.deepEqual(details?.get('list')?.supportedEfforts, ['low', 'high']);
+	assert.equal(details?.get('list')?.defaultEffort, 'high');
+	assert.equal(details?.get('off')?.defaultEffort, 'off');
+	assert.equal(details?.get('unknown')?.defaultEffort, undefined);
+	assert.deepEqual(details?.get('disagree')?.supportedEfforts, []);
+	assert.deepEqual(details?.get('empty')?.supportedEfforts, []);
+	for (const { id } of ids) assert.equal(details?.get(id)?.reportedThinkingLevels, undefined);
+});
+
+void test('公共目录只有精确连接可为后台档位提供依据，过期缓存与同名异址不能参加', () => {
+	const baseUrl = 'https://catalog.invalid/v1', protocol = 'openai-completions';
+	const row = { id: 'fresh', type: 'chat', reasoning_options: [{ type: 'effort', values: ['medium', 'high'] }] };
+	const check = (api?: string, npm = '@ai-sdk/openai-compatible', stale = false) =>
+		readModelsDevCatalog('fixture', { fixture: { api, npm, models: { fresh: row } } },
+			{ baseUrl, protocol, models: [] }, '2026-12-31', stale).details.get('fresh')?.evidence?.reportedThinkingLevels;
+	assert.ok(check(baseUrl)?.effortRoute);
+	assert.equal(check()?.effortRoute, undefined);
+	assert.equal(check(baseUrl, 'other')?.effortRoute, undefined);
+	assert.equal(check(baseUrl, undefined, true)?.effortRoute, undefined);
+	assert.equal(check(baseUrl + '/proxy')?.effortRoute, undefined);
+});
+
+void test('账户只返回名称时一次匿名读取官方目录，保留账户范围及明确设置，失败不影响原清单', async () => {
+	const baseUrl = 'https://openrouter.ai/api/v1';
+	const credentials = { read: async () => ({ type: 'api_key', key: 'test-key' }) } as unknown as CredentialStore;
+	const available = { supported_efforts: ['medium', 'low', 'high'], default_effort: 'high' };
+	let calls = 0, fail = false, complete = false;
+	const query = () => fetchOfficialModelCatalog('openrouter', baseUrl, credentials, async (input, init) => {
+		const req = new Request(input, init);
+		if (req.url.endsWith('/embeddings/models')) return Response.json({ data: [] });
+		if (req.url.endsWith('/models/user')) {
+			assert.equal(req.headers.get('authorization'), 'Bearer test-key');
+			return Response.json({ data: [{ id: 'a', ...(complete && { reasoning: available }) },
+				{ id: 'b', reasoning: { ...available, default_effort: 'medium' } }, { id: 'c', reasoning: false }] });
+		}
+		assert.equal(req.url, baseUrl + '/models');
+		assert.equal(req.headers.get('authorization'), null);
+		calls++;
+		if (fail) return new Response(null, { status: 503 });
+		return Response.json({ data: ['a', 'b', 'c', 'public-only'].map(id => ({ id, reasoning: available, context_length: 999 })) });
+	}, signal);
+	const catalog = await query();
+	assert.deepEqual(catalog?.models, ['a', 'b', 'c']);
+	assert.equal(calls, 1);
+	assert.equal(catalog?.details?.get('a')?.defaultEffort, 'high');
+	assert.deepEqual(catalog?.details?.get('a')?.supportedEfforts, available.supported_efforts);
+	assert.equal(catalog?.details?.get('a')?.contextWindow, undefined);
+	assert.equal(catalog?.details?.get('b')?.defaultEffort, 'medium');
+	assert.equal(catalog?.details?.get('c')?.defaultEffort, undefined);
+	assert.equal(catalog?.details?.has('public-only'), false);
+	fail = true;
+	const fallback = await query();
+	assert.deepEqual(fallback?.models, catalog?.models);
+	assert.equal(fallback?.details?.get('a')?.defaultEffort, undefined);
+	assert.equal(calls, 2);
+	complete = true;
+	await query();
+	assert.equal(calls, 2);
+});

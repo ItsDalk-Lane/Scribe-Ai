@@ -1,0 +1,13 @@
+✔ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 literal (38.376125ms)
+✔ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 denied (15.352666ms)
+✔ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 english (14.377792ms)
+✔ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 default (14.641333ms)
+✔ Wiki W21 W30 缺失的原件和未获准的原件在签发及重放中相同，不能拿摘要冒充引文 (12.308917ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 179.443

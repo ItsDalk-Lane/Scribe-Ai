@@ -1,4 +1,5 @@
 import type { SqliteDatabase, SqliteStatement } from '../knowledge/sqlite';
+import { sha256 } from './scope';
 import { MemoryV2Error } from './types';
 import type {
 	MemoryV2DerivedItem, MemoryV2EvidenceKind, MemoryV2Invalidation, MemoryV2Kind, MemoryV2Operation,
@@ -71,12 +72,14 @@ export function fixedRead(sql: string): (db: SqliteDatabase) => SqliteStatement 
 	};
 }
 
+const hasGenerations = fixedRead("SELECT 1 FROM sqlite_master WHERE type='table' AND name='wiki_sources'");
+const generationFor = fixedRead('SELECT generation FROM wiki_sources WHERE record=?');
 const sourceById = fixedRead('SELECT * FROM sources WHERE id = ?');
 const recordById = fixedRead('SELECT * FROM records WHERE id = ?');
 const versionById = fixedRead('SELECT * FROM record_versions WHERE record_id = ? AND version = ?');
 const pinById = fixedRead('SELECT pinned, pin_group, rank FROM pins WHERE record_id = ?');
 const versionSourceIds = fixedRead('SELECT source_id FROM record_sources WHERE record_id = ? AND version = ? ORDER BY position');
-const versionSourceKeys = fixedRead(`SELECT rs.source_id, s.independence_key FROM record_sources rs
+const versionSourceKeys = fixedRead(`SELECT rs.source_id, s.independence_key, s.kind FROM record_sources rs
 	LEFT JOIN sources s ON s.id = rs.source_id WHERE rs.record_id = ? AND rs.version = ? ORDER BY rs.position`);
 export const versionDependencies = fixedRead("SELECT to_id, to_version FROM relations WHERE kind = 'depends' AND from_id = ? AND from_version = ?");
 
@@ -90,6 +93,19 @@ export function getRecordRow(db: SqliteDatabase, id: string): Row | undefined {
 
 export function getVersionRow(db: SqliteDatabase, recordId: string, version: number): Row | undefined {
 	return versionById(db).get(recordId, version);
+}
+
+export function sourceFingerprintsFor(db: SqliteDatabase, recordId: string, version: number): string[] {
+	return sourceIdsForVersion(db, recordId, version).map((sourceId) => {
+		const row = getSourceRow(db, sourceId);
+		const fingerprint = rowString(row, 'fingerprint');
+		// 文档的来源指纹只标识原文。重新批准相同内容也不能让旧回执重新有效。
+		if (rowString(row, 'kind') === 'document') {
+			const generation = hasGenerations(db).get() ? generationFor(db).get(recordId) : undefined;
+			return sha256(JSON.stringify(['document', sourceId, fingerprint, generation?.generation]));
+		}
+		return fingerprint || sha256('scribe-memory-v2-missing-source\0' + sourceId + '\0' + rowString(row, 'identity_key'));
+	});
 }
 
 export function sourceIdsForVersion(db: SqliteDatabase, recordId: string, version: number): string[] {
@@ -151,6 +167,7 @@ export function loadRecord(db: SqliteDatabase, id: string, options: { includeFor
 		pinOrder: pinned ? rowNumber(pin, 'rank') : null,
 		sourceIds,
 		independentSourceCount: independentKeys.size,
+		...(sources.some(source=>source.kind==='document') ? { documentBound: true } : {}),
 		verification: (rowString(row, 'verification') || 'ok') as MemoryV2Verification,
 		...(invalidationReason ? { invalidationReason } : {}),
 		createdAt: rowNumber(row, 'created_at'),

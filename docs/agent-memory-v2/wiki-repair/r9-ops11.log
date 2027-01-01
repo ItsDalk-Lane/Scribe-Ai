@@ -1,0 +1,109 @@
+Bundling test files 1–1 of 1
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (110.947042ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (94.412125ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (144.844667ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (230.83525ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (97.325125ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (386.979917ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (66.337625ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (153.308917ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (50.2565ms)
+✔ Wiki W15 预览后独立页更正和新增不干扰撤销，拆分只移动主成员 (152.847417ms)
+✔ Wiki W21 主任务正常，跨工作区、换接收方、普通对话及计划不越权 (78.856833ms)
+✔ Wiki W27 W28 真实知识库变更订阅、暂停重验、同位置不同文件与接收方撤回 (336.038958ms)
+✔ Wiki W28 彻底清除后另一主题重选相同行也不能绕过抑制，另一条保留 (50.103458ms)
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 merge (179.245ms)
+ℹ {"action":"merge","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 purpose (161.466459ms)
+ℹ {"action":"purpose","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 correct (135.212083ms)
+ℹ {"action":"correct","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 reapprove (159.193583ms)
+ℹ {"action":"reapprove","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 pause (152.237916ms)
+ℹ {"action":"pause","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (123.200334ms)
+✔ Wiki W27 本批行数、行长、指令、重复定位和越权输入不写不发送 (28.8015ms)
+✔ Wiki W06 W19 关系段、签发间隙、回执分组缺失和乱序、服务重开 (108.033292ms)
+ℹ {"receipts":90,"parts":2,"delayed":true,"postRestart":true}
+✔ Wiki W10 W13 修复悬空的旧归属，连续维护既不丢成员也不重复变更 (59.037916ms)
+✔ Wiki W19 W21 本机接收方走完整发送检查后仍能读到已签发回执 (318.58675ms)
+✔ Wiki W15 W24 两份独立事实才可提议综合页，拒绝、过时和撤销保留原有归属 (127.394292ms)
+✔ Wiki W20 开场行数、转义字节恰满和超出一项，提示及续读不重复 (0.808708ms)
+ℹ {"residentLines":23,"residentBytes":733,"contextBytes":733,"used":733,"sent":19,"logical":19}
+ℹ {"residentLines":22,"residentBytes":733,"contextBytes":733,"used":704,"sent":12,"logical":19}
+ℹ {"residentLines":23,"residentBytes":732,"contextBytes":733,"used":704,"sent":12,"logical":19}
+ℹ {"residentLines":23,"residentBytes":733,"contextBytes":732,"used":713,"sent":12,"logical":19}
+✔ Wiki W18 W21 派生任务、纯索引、反向关系、撤权与凭据隔离 side (86.815541ms)
+✔ Wiki W18 W21 派生任务、纯索引、反向关系、撤权与凭据隔离 subagent (81.253958ms)
+✖ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 clear (227.199208ms)
+ℹ {"mode":"clear","before":2,"unapproved":2,"ready":true}
+✖ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 delete (176.541709ms)
+ℹ {"mode":"delete","before":2,"unapproved":2,"ready":true}
+✖ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 move (164.806125ms)
+ℹ {"mode":"move","before":2,"unapproved":2,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 exclude (222.5655ms)
+ℹ {"mode":"exclude","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 revoke (174.828208ms)
+ℹ {"mode":"revoke","before":2,"unapproved":1,"ready":true}
+ℹ tests 32
+ℹ suites 0
+ℹ pass 29
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4800.185209
+
+✖ failing tests:
+
+test at <tmp>/scribe-tests-WIDHBq/orchestration/memoryV2/tests/wikiOperations.test.cjs:216336:35
+✖ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 clear (227.199208ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-tests-WIDHBq/orchestration/memoryV2/tests/wikiOperations.test.cjs:216392:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-tests-WIDHBq/orchestration/memoryV2/tests/wikiOperations.test.cjs:216336:35
+✖ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 delete (176.541709ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-tests-WIDHBq/orchestration/memoryV2/tests/wikiOperations.test.cjs:216392:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <tmp>/scribe-tests-WIDHBq/orchestration/memoryV2/tests/wikiOperations.test.cjs:216336:35
+✖ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 move (164.806125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  2 !== 1
+  
+      at TestContext.<anonymous> (<tmp>/scribe-tests-WIDHBq/orchestration/memoryV2/tests/wikiOperations.test.cjs:216392:28)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 2,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

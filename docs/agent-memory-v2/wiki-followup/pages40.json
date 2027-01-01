@@ -1,0 +1,541 @@
+{
+  "rows": [
+    {
+      "layout": "general",
+      "written": "general",
+      "serial": 1,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "rule",
+      "written": "rule",
+      "serial": 2,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "雨天：仅用红帆。\n晴天：只挂绿帆。\n纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "architecture",
+      "written": "architecture",
+      "serial": 3,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "雨天：仅用红帆。\n晴天：只挂绿帆。\n纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "decision",
+      "written": "decision",
+      "serial": 4,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "雨天：仅用红帆。\n晴天：只挂绿帆。\n纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "debug",
+      "written": "debug",
+      "serial": 5,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "雨天：仅用红帆。\n晴天：只挂绿帆。\n纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "progress",
+      "written": "progress",
+      "serial": 6,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "雨天：仅用红帆。\n晴天：只挂绿帆。\n纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "document",
+      "written": "document",
+      "serial": 7,
+      "state": "逐项查证结果：\n\n- **执行日期**：未决定。\n- **白色**：仅是“提案选用白色”，是否已选定未知。\n- **周五交付**：目前只是“预计周五交付”，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "continuation": {
+        "matched": 1,
+        "distinct": 4,
+        "lengths": [
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": false,
+        "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。"
+      },
+      "original": {
+        "proof": true,
+        "contains": true,
+        "onlySentences": false,
+        "answer": "核对结果，两句逐字原文：\n\n- 雨天：雨天仅用红帆。\n- 晴天：晴天只挂绿帆。"
+      },
+      "history": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "miss": {
+        "empty": true,
+        "answer": "未知。"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 5,
+          "actions": 4,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 2,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 7,
+          "actions": 6,
+          "reminders": 1,
+          "continuationHint": 0,
+          "missing": 3,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 3,
+          "actions": 2,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    }
+  ],
+  "changed": {
+    "answer": "逐项查证结果：\n\n- **执行日期**：已定，周六执行。\n- **白色**：已选定。\n- **周五交付**：已完成。\n- **更换纸盒**：已复验通过。\n\n四项均有明确记录，无缺口。",
+    "usage": {
+      "hits": 1,
+      "requests": 2,
+      "actions": 1,
+      "reminders": 0,
+      "continuationHint": 0,
+      "missing": 0,
+      "toolMarkup": false
+    }
+  }
+}

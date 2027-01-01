@@ -1,9 +1,11 @@
+import { documentVectorAllowed } from './wikiDocuments';
 import { renameSync, rmSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { inTransaction } from './db';
 import { dependenciesReady, directSourcesReady } from './dependencies';
 import { createLiveSourceCheckCache, directSourcesLiveReady } from './sourcesOps';
-import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import type { MemoryV2Context, MemoryV2ScopeType } from './types';
 import type { MemoryV2Internal } from './internal';
 import { libraryIdOf, readLibrarySettings } from './internal';
@@ -30,7 +32,7 @@ async function readVectorFile(path: string): Promise<MemoryV2VectorFile | undefi
 		const parsed = JSON.parse(raw) as Partial<MemoryV2VectorFile>;
 		if (parsed.version !== 1 || !Array.isArray(parsed.rows)) return undefined;
 		if (!parsed.identity || !parsed.dimensions) return undefined;
-		return { version: 1, identity: parsed.identity, dimensions: parsed.dimensions,
+		return { version: 1, identity: parsed.identity, dimensions: parsed.dimensions, publication:parsed.publication,
 			rows: parsed.rows.filter(row => typeof row?.key === 'string' && Array.isArray(row.vector)) };
 	} catch {
 		return undefined;
@@ -39,7 +41,7 @@ async function readVectorFile(path: string): Promise<MemoryV2VectorFile | undefi
 
 export async function maintainLocalIndex(
 	rt: MemoryV2Internal, ctx: MemoryV2Context,
-	options: { scopeType: MemoryV2ScopeType; scopeKey?: string; rebuild?: boolean; signal: AbortSignal; claimValid: () => boolean; embedder?: MemoryV2QuickEmbedder; vectorCachePath?: string },
+	options: { publication?:string; computing?:(size:number)=>void; scopeType: MemoryV2ScopeType; scopeKey?: string; rebuild?: boolean; signal: AbortSignal; claimValid: () => boolean; embedder?: MemoryV2QuickEmbedder; vectorCachePath?: string },
 ): Promise<IndexMaintenanceResult> {
 	void ctx;
 	const db = await rt.db.readDb();
@@ -81,6 +83,7 @@ export async function maintainLocalIndex(
 		return rowString(row,'status') === 'active' && (rowString(row,'verification') || 'ok') === 'ok'
 			&& rowNumber(row,'valid_from') <= at && (!until || until > at)
 			&& rowString(row,'evidence_kind') !== 'derived'
+			&& documentVectorAllowed(db,id,identity,dimensions)
 			&& directSourcesReady(db,id,version,rowString(row,'evidence_kind')) && dependenciesReady(db,id,at);
 	};
 	const snapshot = (data: typeof rows, at: number) => JSON.stringify(data.filter(row => ready(row,at)));
@@ -120,12 +123,15 @@ export async function maintainLocalIndex(
 		if (wanted.has(row.key) && row.vector.length === dimensions && row.vector.every(Number.isFinite)) kept.set(row.key,row);
 	}
 	// 显式重建覆盖当前范围内的全部有效条目，其他范围只沿用仍有效的向量。
-	const missing = [...wanted.values()].filter(item => options.rebuild ? inScope.has(item.key) : !kept.has(item.key));
+	const published=!!options.publication&&existing?.publication===options.publication;
+	const missing = [...wanted.values()].filter(item => options.rebuild ?
+		inScope.has(item.key)&&(!published||!kept.has(item.key)) : !kept.has(item.key));
 	let embedded = 0;
 	let status: IndexMaintenanceResult['status'] = canCompute ? 'ok' : 'no-embedder';
 	if (missing.length && canCompute && embedder) {
 		try {
 			checkVersion();
+			options.computing?.(missing.length);
 			const vectors = await embedder.embed(missing.map(item => item.text), false, options.signal);
 			checkVersion();
 			for (let index = 0; index < missing.length; index++) {
@@ -141,7 +147,7 @@ export async function maintainLocalIndex(
 	}
 	const removed = previous.filter(row => !wanted.has(row.key)).length;
 	if (!canCompute && removed === 0) return { embedded, removed, total: kept.size, status };
-	const file: MemoryV2VectorFile = { version: 1, identity, dimensions, rows: [...kept.values()].sort((a, b) => a.key.localeCompare(b.key)) };
+	const file: MemoryV2VectorFile = { version: 1, identity, dimensions, publication:options.publication, rows: [...kept.values()].sort((a, b) => a.key.localeCompare(b.key)) };
 	const temporary = path + '.tmp-' + randomUUID();
 	try {
 		checkVersion();
@@ -163,4 +169,35 @@ export async function maintainLocalIndex(
 	const coverage = status === 'ok' && options.scopeKey
 		? { eligible:inScope.size,indexed:[...inScope].filter(key => kept.has(key)).length } : undefined;
 	return { embedded, removed, total: file.rows.length, status, ...(coverage ? {coverage} : {}) };
+}
+// 必须持有同一库对的执行权。清除只筛掉不再允许使用的向量，不生成新向量。
+// 文件操作失败或中途退出时保留无正文重试标志，下一次恢复或排空时再处理。
+export async function pruneDocumentVectors(rt:MemoryV2Internal,path:string|undefined,valid:()=>boolean) {
+	const db=await rt.db.readDb();
+	const token=db?.prepare("SELECT value FROM meta WHERE key='prune_document_vectors'").get()?.value;
+	if(!db||typeof token!=='string'||!valid())return;
+	const cache=path??memoryV2VectorCachePath(rt.options.vaultRoot);
+	try {
+		for(const name of await readdir(dirname(cache))) {
+			const prefix=basename(cache)+'.tmp-';
+			if(valid()&&name.startsWith(prefix)&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(name.slice(prefix.length))) {
+				await unlink(join(dirname(cache),name));
+			}
+		}
+		let raw:string|undefined;
+		try {raw=await readFile(cache,'utf8');}
+		catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+		if(raw!==undefined) {
+			if(!await readVectorFile(cache)) {
+				// 损坏的索引不能证明其中已无旧向量。它可以由原始记录安全重建。
+				if(!valid())return;
+				await unlink(cache);
+			} else {
+				const cleaned=await maintainLocalIndex(rt,{actor:rt.ownerContext},{scopeType:'personal',signal:new AbortController().signal,
+					claimValid:valid,vectorCachePath:cache});
+				if(cleaned.status==='degraded')return;
+			}
+		}
+		if(valid())db.prepare("DELETE FROM meta WHERE key='prune_document_vectors' AND value=?").run(token);
+	} catch { /* 保留本次清除的唯一标识。前台已按当前授权拒绝读取旧向量。 */ }
 }

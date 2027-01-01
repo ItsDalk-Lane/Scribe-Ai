@@ -1,0 +1,10 @@
+freeze 2c2305bdf2d95c54234f56a7dbd7e9b9c25849d22b8d470483649ac297615113 15
+{ completed: 15, failures: 0, calls: 46, elapsed: 42985 }
+{
+  received: 15,
+  scored: 15,
+  missing: 0,
+  attempts: 46,
+  archived: true,
+  replayed: false
+}

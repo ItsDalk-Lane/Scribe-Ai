@@ -37,6 +37,8 @@ export function memoryV2VectorKey(input: {
 
 export interface MemoryV2VectorFile {
 	version: 1;
+	/** 已原子发布的本机任务，重启时仅复用仍满足模型、授权和内容版本的向量。 */
+	publication?:string;
 	identity: string;
 	dimensions: number;
 	rows: { key: string; vector: number[] }[];
