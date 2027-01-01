@@ -2,16 +2,22 @@
 
 # Memory
 
-Memory starts off in a new vault. It starts with empty databases and learns from eligible tasks completed after you enable it. Existing databases, caches, and Markdown files stay untouched. Scribe does not scan older chats automatically. See [legacy data](memory.md).
+Memory is off by default in a new vault. Scribe creates two empty databases on first use. It does not import [legacy data](memory.md) or scan earlier chats automatically. If you already use both databases, [back them up before upgrading](#back-up-before-upgrading).
 
 ## Memory settings and your first project rule
 
 Suppose you want the Agent to put conclusions before evidence in weekly reports for just one project.
 
 1. Open the memory center from that project's chat, Personalization in Settings, or the command palette. Check the workspace at the top. Other workspaces open read-only. Return to the relevant workspace to edit its records.
-2. Enable memory under **Settings → Memory · entire vault**. To enable automatic learning, choose a memory organization model. Manual editing and local search work without one.
+2. Enable memory under **Settings → Memory · entire vault** and confirm. Manual editing and local search work without an organization model. For automatic learning, check the recipient and cost before selecting a memory organization model.
 3. Add a memory in the current workspace. Enter your rule and set its condition to “when writing weekly reports”. Review the summary and save. Manual entry requires no model call.
 4. Open **Topics and archives** to check the scope, facts, and sources. Scribe can recall the rule for future questions about this project.
+
+## Which tasks can teach Scribe automatically?
+
+Once memory is enabled, automatic learning is limited to authorized tasks that finish successfully in the main Agent chat. Regular chats, planning, executing an approved plan, side chats, subagents and automation do not qualify. To extract information from older conversations, select and confirm a separate batch.
+
+**Eligible tasks can queue before you select an organization model.** Look for **Waiting for model** under **Organize & history**. Once you select a model, Scribe checks permissions and sources again and may send eligible excerpts from queued tasks to that model.
 
 ## Personal rules and the topic directory
 
@@ -45,21 +51,21 @@ The plugin chooses the lowest supported level that meets the minimum and is belo
 
 Tasks that need multiple batches, topic maintenance, regular chat and deep recall keep their usual settings. Effort selection never trims evidence, splits a task, includes entries from other workspaces or adds model calls. Time and cost depend on the model, service load and generated output.
 
-**Can effort drop if Fetch models returns only names?** Sometimes. The plugin checks the selected connection first. For supported official endpoints, **Fetch models** can fill gaps from matching catalogs and official documentation. The provider, address, protocol and full model ID must match. New models can qualify when a verified documentation index leads to a table of reasoning parameters. The documented default matters only when the usual request omits the level.
+**What if Fetch models lists only names?** In [provider settings](../start/models.md), select **Fetch models** and save. On supported official connections, matching catalogs and documentation can supply missing levels and defaults. A list of levels alone cannot establish the default. For local LM Studio, load the model first and refresh after changing instance aliases. Each alias must identify one instance on that connection.
 
-For example, a simple preference can use low effort if the provider supports it and the usual request would use high effort. A list of levels alone cannot establish the default. If the original effort is unknown, the sources conflict, the protocol cannot send that level or the client already disables reasoning, the usual request stays unchanged. Proxies and custom services need their own evidence.
-
-Effort selection runs locally. It leaves manual settings intact and sends no test prompts or documentation requests. See [provider settings](../start/models.md) for network access and cache lifetimes. Matching built-in specifications and bundled offline data remain available as a fallback.
-
-To refresh the levels reported by the connection, open [provider settings](../start/models.md), click **Fetch models**, and save. For local LM Studio, load the model first and refresh again after renaming or reassigning an instance. The plugin uses an alias only when it uniquely identifies an instance on the same connection.
+Effort selection runs locally. It sends no test prompts and makes no documentation requests. Matching built-in specifications and bundled offline data remain available if the lookup fails.
 
 To change the default order for weekly reports, state the new order and the same conditions explicitly. The organizer can replace the rule when it can verify your wording, the previous version, and which instruction came later. Edit the personal rule directly for an immediate change. Correcting an automatic record withdraws a rule it no longer supports. Renaming the record alone keeps the rule in place.
 
 **Topics and archives** shows a directory and an opening preview. Each line includes a title, a lookup cue, a date, and a topic ID. The archive holds facts and evidence. Topics outside the opening remain searchable. Cold archiving removes the directory entry. You can restore the topic manually or by using its contents again.
 
-Regular and note chats can use personal and conversation memories only. They never inherit the most recent Agent workspace. Sharing a personal entry makes it available to other eligible conversations in this vault. Review the short text before confirming. Plan mode has read-only access. A side chat loads the same memory as its parent chat: personal, this workspace, and the parent chat’s conversation memories. It can query them but cannot write or use deep recall. If the parent chat currently has no memory permission, the side chat loads nothing. Whether a subagent uses memory is decided by the main model when it spawns the subagent; the default is off. Once enabled, the subagent reads the same scope as the spawning task, also read-only.
+## What each chat can read and write
 
-### Read and maintain topic pages
+- **Regular and note chats** can use personal and current conversation memories. They can save entries only for the current conversation. They cannot query memory directly or borrow the most recent Agent workspace.
+- **Main Agent chat** can query and write memory on request. Sharing a personal entry makes it available to other eligible conversations in this vault. Review the text before confirming. Plan mode can only read the material supplied automatically.
+- **Side chats and subagents** can query personal, workspace and conversation memories within the parent’s permissions. They cannot write, search chat originals or use deep recall. If the parent has no read access, the side chat loads nothing. Subagent memory is off by default. The main model decides whether to enable it when starting a subagent.
+
+## Read and maintain topic pages
 
 Select a topic in **Topics and archives** or **Organize & history → Topics**. Both display the same revision. Select the evidence under a statement or event to inspect the underlying memory. Related topics, parents, children and dependencies stay within the current scope. An index can contain only navigation links.
 
@@ -70,17 +76,17 @@ Select a topic in **Topics and archives** or **Organize & history → Topics**. 
 
 ### Check missing evidence
 
-From a workspace topic choose **Check an indexed document**. Enter an indexed vault path, a chunk number and a line number within that chunk. Both numbers start at 1. Select up to 20 lines, each at most 180 characters. **Local preview** and **Compare these lines locally** make no model calls and save no memory. Comparison checks whether selected lines are identical. Verify a quotation against the current file, chunk and line.
+In an editable workspace topic, choose **Check an indexed document**. An index-only page cannot be used for this check. Enter an indexed vault path, a chunk number and a line number within that chunk. Both numbers start at 1. Choose up to 20 lines of at most 180 characters each. Select each location only once.
 
-For a one-time check, leave the option to keep the lines off. Choose **Preview one-time model review**, check the selection, destination and budget, then choose **Confirm and send once**. Approval expires in five minutes. Each approval permits one request of up to 24,576 bytes and 1,024 output tokens, with a 90-second timeout. The organization model receives the selected lines, anonymized locations and instructions. The plugin adds no vault paths or chat history. Anything in the lines themselves is still sent. The result lists only line numbers that the model reproduced verbatim. It does not create memories or close questions. You can cancel, but a request already sent may incur charges and cannot be recalled. Preview again after an interruption. Model reasoning may use up the output limit. If this happens, no partial result is saved and the plugin will not retry automatically. Select fewer lines or check the model settings before previewing again.
+Use **Local preview** to read the lines. To find identical lines, leave the option to keep them off, select at least two locations and choose **Compare these lines locally**. Both actions run locally without model calls or saving memories. Cancel the batch or collapse the document check to clear the preview.
+
+For a one-time check, leave the option to keep the lines off. Choose **Preview one-time model review**, check the selection, destination and budget, then choose **Confirm and send once**. The preview is valid for five minutes and permits one request of up to 24,576 bytes and 1,024 output tokens. The request stops after 90 seconds or when the preview expires, whichever comes first. The organization model receives the selected lines, anonymized locations and instructions. The plugin adds no vault paths or chat history. Anything in the lines themselves is still sent. The result lists verbatim matches by their position in this batch. Use the preview to find the file, chunk and line number in the original. It does not create memories or close questions. You can cancel, but a request already sent may incur charges and cannot be recalled. Preview again after an interruption. Model reasoning may use up the output limit. If this happens, no partial result is saved and the plugin will not retry automatically. Select fewer lines or check the model settings before previewing again.
 
 To keep material, review the selected lines, workspace, topic, chat model, organization model and any configured deep search recipient. Confirm to save those lines in the current workspace. Each later use still requires its own permissions. Access covers only the selection. Saved document lines cannot be edited directly or turned into personal rules. For exact quotations, the model is instructed to search for the record first, then check the original at the location attached to that record. Access still depends on current permissions. Review the wording, punctuation and spacing. Renewing approval invalidates earlier references. To allow local embeddings for these lines, check the separate option and review the model and dimensions. A model change requires fresh approval. If a line becomes unavailable or a recipient changes before confirmation, preview the entire batch again.
 
-Pausing the index suspends use of its evidence. After resuming, the original permission and excerpt must still pass verification. Confirming the same line again keeps one copy. Edits, moves, exclusions, revocation and recipient changes can invalidate approval. Restoring old settings cannot renew a revoked permission. Forget or purge the underlying memory to remove a saved excerpt. The source file stays intact.
+Pausing the index suspends use of its evidence. After resuming, the original permission and excerpt must still pass verification. Confirming the same line again keeps one copy. Edits, moves, exclusions, revocation and recipient changes can invalidate approval. Restoring old settings cannot renew a revoked permission. After a move, deletion or index rebuild, the same path and text may require fresh approval. Forget or purge the underlying memory to remove a saved excerpt. The source file stays intact.
 
 When a supported question remains open, use **Organize & history → Topics → Choose chats for extraction**. Select and confirm the conversation and task batch separately. Looking up original messages does not authorize extraction. A local document preview leaves the question open. When an eligible user message mentions both the topic and the missing field, the preview suggests a chat, a task and a UTC date if available. Choosing one narrows the batch and requires a fresh preview before you can authorize it once. Canceling invalidates the approval. Branches that reuse the same task version count as one source for extraction. Trace current links between questions, batches and records on the topic and in memory details. If extraction leaves an unresolved conflict, select **Pending conflict** under the question’s history batch to inspect the record. The link appears only while the original message is authorized and the record version is unchanged. The question stays open until an answer is confirmed.
-
-Cancel the batch or collapse the document check to clear its preview. After a move, deletion or index rebuild, the same path and text may require fresh approval.
 
 ### Back up before upgrading
 
@@ -106,7 +112,7 @@ Click the counts by a reply or choose an individual request in the delivery view
 
 The opening defaults to 200 lines and 25,000 UTF-8 bytes. Reading stops at whichever limit is reached first. Both limits include headings, tags, escapes, and the notice about unread lines. Neither limits storage. Personal rules get about a third of the space. The directory can use the rest. Automatic recall has a separate internal budget of about 800 tokens and up to three entries. A workspace can override the two switches.
 
-When the opening is incomplete and Read is available, the model can continue at the first unread line of `.scribe-ai/memory-v2/resident.sqlite`. Only visible rules and directory entries have logical line numbers. Read returns those lines for the current task. SearchMemory can look up a topic ID in detail mode. Permissions and evidence are checked again before reusing a page.
+When the opening is incomplete and file reading is available, the model can continue at the first unread line of `.scribe-ai/memory-v2/resident.sqlite`. Only visible rules and directory entries have logical line numbers. The read tool returns only the lines visible to the current task. The model can then query a topic by ID to retrieve details. Permissions and evidence are checked again before reusing a page.
 
 ## Control what leaves the device
 

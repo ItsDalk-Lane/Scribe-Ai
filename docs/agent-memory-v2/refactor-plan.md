@@ -1,8 +1,6 @@
 # Scribe Ai 记忆系统重构设计与分阶段开发实施方案
 
-**工程设计基线**　当前开发分支 `main`，提交 `883085766e3b6735248430a752a37bfe96dc17bb`。本文给出目标行为与实施顺序，尚未据此验收产品。清单版本为 1.2.5，不能据此推断同名发布标签或线上帮助中心已有本文能力。
-
-**实施入口**　先读第 1 至 3 节的约束，再按[第 10 节](#phases)从 P1 开发。[第 11 节](#acceptance)是交付验收表，[附录](#source-map)提供起始提交的源码和测试定位。工程任务以本文为准，旧[实施与验收规格](README.md)、[提示词规范](./记忆系统提示词设计与实现规范.md)及其旧样例用于核对改动前行为。实现与本文有偏差时分别写明实测结果和待修项。
+**双库重构的设计基线。** [附录](#source-map)保留单库提交 `88308576` 的源码和回归位置。下文列出原定目标和验收条件。实际完成范围、偏差和复测见 [P1–P9 实施记录](./implementation-log.md)与 [A01–A20 验收表](./refactor-acceptance.csv)。开发分支的行为与后续主题页改动见[实现与验收](./README.md)。
 
 [双库分工](#storage) · [后台模型与互斥](#exclusive) · [自动学习与整理触发](#maintenance) · [铁律与目录](#resident) · [读取与续读](#reading) · [动态召回与界面](#recall) · [分期开发](#phases) · [验收表](#acceptance)
 
@@ -38,11 +36,11 @@
 | [Codex 的整理指令](https://github.com/openai/codex/blob/f8cc658d4616a071489aa0d2d67a04b57cb20412/codex-rs/memories/write/templates/memories/consolidation_v2.md#L13-L48) | 区分用户明示的默认习惯、跨任务支持的偏好和单次任务要求。总结时保留适用范围和更正 |
 | [OpenClaude 的开场索引](https://github.com/Twigpine/openclaude/blob/fccdd76c8b1dfe30f15f3351532b3cee38f48a09/src/memdir/memdir.ts#L35-L164)与[整理触发逻辑](https://github.com/Twigpine/openclaude/blob/fccdd76c8b1dfe30f15f3351532b3cee38f48a09/src/services/autoDream/autoDream.ts#L131-L206) | 采用行数与字节双限制、显式截断提示和时间与新增活动联合判断。本项目进一步要求手动运行也参加全库互斥 |
 
-## 2. 从当前实现到目标实现
+## 2. 重构前的行为与设计目标
 
 以下从触发入口一路核对到实际写入、模型发送与恢复。附录中的路径用于定位，正文描述可验收的行为。
 
-| 链路 | 基线代码的实际行为 | 改造结果 |
+| 链路 | 基线代码的实际行为 | 设计目标 |
 |---|---|---|
 | 启动和存储 | 服务按笔记库打开一份主库，记录版本、常驻标记、来源、派生成果、后台作业和设置共用它。现有建库逻辑还承担原地结构升级 | 新建档案库与常驻库，独立校验身份和结构，共同提交关联修改。移除现有数据的导入和回退入口 |
 | 开场注入 | 常驻按记录标记与顺序从同一批正文选择，默认约 1,200 个模型词元。动态召回默认约 800 个词元、3 条。当前候选装箱可以跳过过长项 | 常驻改成连续的双区文本和双硬限。动态区保留内部默认规模，取消这组预算的设置入口。目录命中不消耗正文名额 |
@@ -54,7 +52,7 @@
 | 模型与并发 | 后台分别选择提炼和整理模型，另有开关、授权、每日 12 次及每月 120 次等默认限制。单个服务串行排队，数据库主要按作业认领 | 从设置、任务登记、实际发送到恢复一起替换。两种作业在不同窗口也不能同时执行 |
 | 最终投递 | 上下文还可能被压缩，已有记忆回执、接收方核对和请求重建 | 把常驻行、续读页和主题详情纳入相同复核，按实际送出的版本记录结果，删除后禁止通过历史回执复现 |
 
-**复现优先级**　先把讨论中发现的风险写成隔离回归。重点覆盖同义条件漏召回、同一习惯三次只留第一条证据、无关主题混批、仅有手工资料时空调用、延迟期间退出后丢整理任务、两个服务同时跑不同阶段。它们是待固化的场景，不作为已通过的产品测试或真实模型测评。
+**原定回归重点**　同义条件漏召回、同一习惯三次只留第一条证据、无关主题混批、仅有手工资料时空调用、延迟期间退出后丢整理任务、两个服务同时跑不同阶段。
 
 <a id="storage"></a>
 
@@ -97,7 +95,7 @@
 
 ### 3.4 沿用现有入口的访问范围
 
-下表以[现有入口约束](../../src/orchestration/memoryV2/grants.ts#L21)为上限，实际还要与当前任务限制取交集。个人铁律只来自获准的个人范围。项目名称相同、对话位于同一分组、档案编号已知，都不能作为跨范围依据。
+下表以[重构前的入口约束](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/grants.ts#L21)为上限，实际还要与当前任务限制取交集。个人铁律只来自获准的个人范围。项目名称相同、对话位于同一分组、档案编号已知，都不能作为跨范围依据。
 
 | 入口 | 可读取内容的上限 | 主动行为 |
 |---|---|---|
@@ -346,73 +344,71 @@
 
 <a id="phases"></a>
 
-## 10. 分阶段实施
+## 10. 分阶段设计与验收要求
 
-**执行方式**　新实施对话直接在相同本地工作区开始 P1。首先核对分支、已有改动和项目约定，保留本设计及用户改动。按下表依赖推进，每阶段交付可执行代码、对应回归和验证记录。未完成的链路保持不可对用户发布，禁止把旧库兼容层当作临时上线方式。已经完成的阶段以工作树和测试复核，避免因对话换轮重复实现。
-
-建议在本目录新建 `implementation-log.md` 记录实际实施进度。每阶段记录起始提交、改动范围、运行命令与结果、尚未覆盖的真实环境、偏差与下一步。下列勾选项是验收要求，设计写完不等于完成开发。
+以下保留阶段依赖与退出条件。各阶段的实测结果见[实施记录](./implementation-log.md)。
 
 ### P1　双库基础与隔离测试
 
-- [ ] 建立隔离笔记库、可控时钟、模拟模型和两个独立服务实例的测试夹具。先用断言锁定真实数据库文件名、库对身份及旧文件零接触。
-- [ ] 实现第 3 节的创建、打开、短事务、只读状态、关闭、归属检查和错误处理。复用现有 SQLite 加载、作用域与来源能力，直接建立需要的新结构。将档案读写接入新的服务装配，所有路径由同一处解析。
-- [ ] 去除启动、恢复、导入、缓存和管理入口对旧库的依赖。仅保留用于证明旧文件未被触碰的测试样本。准备后续所需的证据、主题、铁律、变更和调度存储接口。
+- 建立隔离笔记库、可控时钟、模拟模型和两个独立服务实例的测试夹具。先用断言锁定真实数据库文件名、库对身份及旧文件零接触。
+- 实现第 3 节的创建、打开、短事务、只读状态、关闭、归属检查和错误处理。复用现有 SQLite 加载、作用域与来源能力，直接建立需要的新结构。将档案读写接入新的服务装配，所有路径由同一处解析。
+- 去除启动、恢复、导入、缓存和管理入口对旧库的依赖。仅保留用于证明旧文件未被触碰的测试样本。准备后续所需的证据、主题、铁律、变更和调度存储接口。
 - **退出条件**　用真实临时 SQLite 文件验证两个物理库。第二侧写入故障能回滚第一侧，重开后两侧一致。单侧丢失、错误身份、版本过新、缺少 SQLite 时不改写用户资料、不影响普通对话。已有旧文件的访问监测为零。
 
 ### P2　持久事件、互斥执行与恢复
 
-- [ ] 依赖 P1。把会话完成意图、已提交事件、变更序号、受影响范围和处理进度落盘。将编辑、工具写入、来源变化及重启接入同一调度。
-- [ ] 实现唯一执行位置、定期续租、失效代次、手动请求排队、取消与恢复。模型调用前后各复核一次，真正写入时在同一事务中再次复核。
-- [ ] 以可暂停的模拟请求验证两窗口、不同作业、不同范围、失去执行权、重启以及用户删改。保留在运行期间到达的新事件。
+- 依赖 P1。把会话完成意图、已提交事件、变更序号、受影响范围和处理进度落盘。将编辑、工具写入、来源变化及重启接入同一调度。
+- 实现唯一执行位置、定期续租、失效代次、手动请求排队、取消与恢复。模型调用前后各复核一次，真正写入时在同一事务中再次复核。
+- 以可暂停的模拟请求验证两窗口、不同作业、不同范围、失去执行权、重启以及用户删改。保留在运行期间到达的新事件。
 - **退出条件**　同一对数据库的后台阶段同时执行峰值为 1，取材和模型等待也被计入。另一笔记库独立运行。登记后立即退出再打开不丢工作，迟到结果零写入，无死锁和长时间数据库占用。
 
 ### P3　统一后台模型与真实发送
 
-- [ ] 依赖 P2。建立单一选择和解析入口，沿用自动补全的模型列表呈现方式。贯通设置保存、服务装配、任务资格、模型接收方、调用与恢复。
-- [ ] 移除第 4.1 节列出的旧限制，并替换对应旧测试。保留敏感内容、任务禁用、工作区隔离和前台独立能力的回归。
-- [ ] 验证本地、自定义、必须推理、不支持结构化输出的文本模型，处理无模型、失效连接和中途切换。
+- 依赖 P2。建立单一选择和解析入口，沿用自动补全的模型列表呈现方式。贯通设置保存、服务装配、任务资格、模型接收方、调用与恢复。
+- 移除第 4.1 节列出的旧限制，并替换对应旧测试。保留敏感内容、任务禁用、工作区隔离和前台独立能力的回归。
+- 验证本地、自定义、必须推理、不支持结构化输出的文本模型，处理无模型、失效连接和中途切换。
 - **退出条件**　模拟网络边界捕获的各阶段请求全部到达同一选定模型。跨过旧日限、月限和输入大小仍可成功。旧授权字段缺失、为假或留有旧额度均不阻塞。无额外确认或静默回退。
 
 ### P4　显式写入、主题档案与本地维护
 
-- [ ] 依赖 P1 至 P3。统一人工管理、现有写入工具和后台写入的证据及版本接口。处理新建、补证、更正、取代、撤回、删除、撤销、彻底清除与保护。
-- [ ] 实现完整主题查询、别名、成员关系、稳定编号、有效版本、暂存路标和失效传播。修改归属时同时处理原主题和新主题。
-- [ ] 实现本地双向核对、确定性修复、归档和恢复，不依赖模型可用性。
+- 依赖 P1 至 P3。统一人工管理、现有写入工具和后台写入的证据及版本接口。处理新建、补证、更正、取代、撤回、删除、撤销、彻底清除与保护。
+- 实现完整主题查询、别名、成员关系、稳定编号、有效版本、暂存路标和失效传播。修改归属时同时处理原主题和新主题。
+- 实现本地双向核对、确定性修复、归档和恢复，不依赖模型可用性。
 - **退出条件**　手工保存后下一次请求能读到路标对应的事实。反复保存同一对象只出现一个主题。目录修复不会恢复冷归档或已删内容，用户改动优先。
 
 ### P5　自动学习与个人铁律
 
-- [ ] 依赖 P4。按第 5.2 节实施筛选、提取、对照及逐事实抵扣。更新相关提示、结构化校验、来源归因和错误恢复。
-- [ ] 实现三条准入、四条黑名单、独立证据计数、原因约束、作用域检查、人工保护、冲突替换和撤回重算。
-- [ ] 验证相同事实由 3 个独立任务支持时保留 1 条事实及 3 组有效证据，首次不晋升，第二次符合条件才晋升。
+- 依赖 P4。按第 5.2 节实施筛选、提取、对照及逐事实抵扣。更新相关提示、结构化校验、来源归因和错误恢复。
+- 实现三条准入、四条黑名单、独立证据计数、原因约束、作用域检查、人工保护、冲突替换和撤回重算。
+- 验证相同事实由 3 个独立任务支持时保留 1 条事实及 3 组有效证据，首次不晋升，第二次符合条件才晋升。
 - **退出条件**　第 9 节前四步可用虚构会话从任务提交跑到两库写入。明确指定和稳定背景无需等第二次，局部要求不会污染个人层，不能合法压缩的提案不发布。
 
 ### P6　增量与周期整理
 
-- [ ] 依赖 P5。实现第 5.1 节时钟和计数门槛、启动补跑、按变更组装材料、七类状态、纠错和关联主题更新。
-- [ ] 完成铁律合并、降级、目录分层、滚动使用统计与冷归档复活。重建时保留有效人工内容，消除孤儿档案和无效路标。
-- [ ] 处理整理过程新增资料、局部失败和重复运行。维护成功标记与结果同事务提交。
+- 依赖 P5。实现第 5.1 节时钟和计数门槛、启动补跑、按变更组装材料、七类状态、纠错和关联主题更新。
+- 完成铁律合并、降级、目录分层、滚动使用统计与冷归档复活。重建时保留有效人工内容，消除孤儿档案和无效路标。
+- 处理整理过程新增资料、局部失败和重复运行。维护成功标记与结果同事务提交。
 - **退出条件**　模拟时钟验证所有边界，增量完成不清除周期计数。单主题修改不发送无关档案，纯热度变化、空材料不调用模型。手工资料有据可整理。
 
 ### P7　常驻双硬限与原工具续读
 
-- [ ] 依赖 P4 至 P6。实现两个可配置值、份额分配、物理行计量、UTF-8 精确计量、截断通知、开场预览和逻辑行分页。
-- [ ] 从工具分类、权限、读取、回执到恢复适配指定路径。用既有记忆详情查询解析主题编号，保持工具名称和入参兼容。
-- [ ] 替换上下文压缩和发送核验中的旧预算假设，校验最终模型消息及再次发送。工具不可见时采取真实可用的降级路径。
+- 依赖 P4 至 P6。实现两个可配置值、份额分配、物理行计量、UTF-8 精确计量、截断通知、开场预览和逻辑行分页。
+- 从工具分类、权限、读取、回执到恢复适配指定路径。用既有记忆详情查询解析主题编号，保持工具名称和入参兼容。
+- 替换上下文压缩和发送核验中的旧预算假设，校验最终模型消息及再次发送。工具不可见时采取真实可用的降级路径。
 - **退出条件**　交付实测消息逐字节不超限。连续翻页恰好覆盖授权全集，未读铁律优先。改名、越权、失效重放和普通二进制读取均有负例。
 
 ### P8　动态召回与端到端投递
 
-- [ ] 依赖 P7。检索切到档案库，接入主题别名、状态、版本关系、同义条件和最近上下文。保留严格范围及否定判断。
-- [ ] 统一自动召回、主动查询和深度回忆的基础可见性。补齐前台实际发送、重试、续读与详情使用统计。
-- [ ] 检查常驻位置、动态内容、原话边界、上下文收缩、重启回放和本地向量不可用情形。完成第 9 节全流程。
+- 依赖 P7。检索切到档案库，接入主题别名、状态、版本关系、同义条件和最近上下文。保留严格范围及否定判断。
+- 统一自动召回、主动查询和深度回忆的基础可见性。补齐前台实际发送、重试、续读与详情使用统计。
+- 检查常驻位置、动态内容、原话边界、上下文收缩、重启回放和本地向量不可用情形。完成第 9 节全流程。
 - **退出条件**　路标已显示、被截断或处于低频位置时，相关正文均可被正确召回。未派发不计使用，重试不重复计数。新更正立即阻断旧内容发送。
 
 ### P9　用户体验、文档与交付
 
-- [ ] 依赖 P8。完成管理页、解释与故障状态、全文案和多语言检查。清理旧设置、导入按钮、无效命令、提示词、协议字段和已退休的测试断言。
-- [ ] 对照实际产品行为同步中英文指南、两份首页索引及相关项目介绍。更新本目录的现行规格、提示词契约、样例与验收表，区分历史结果和本次验证。
-- [ ] 执行第 11 节全量回归与构建。界面或行为改动验证通过后按项目约定同步到指定开发库，记录实际同步目标和结果。同步只更新插件文件，不打开或改写用户已有记忆数据。
+- 依赖 P8。完成管理页、解释与故障状态、全文案和多语言检查。清理旧设置、导入按钮、无效命令、提示词、协议字段和已退休的测试断言。
+- 对照实际产品行为同步中英文指南、两份首页索引及相关项目介绍。更新本目录的现行规格、提示词契约、样例与验收表，区分历史结果和本次验证。
+- 执行第 11 节全量回归与构建。界面或行为改动验证通过后按项目约定同步到指定开发库，记录实际同步目标和结果。同步只更新插件文件，不打开或改写用户已有记忆数据。
 - **退出条件**　每项验收都有可检查结果或明确的未验证说明。不得用模拟测试代替真实模型评测、实际 Obsidian 运行或同步结果。汇报当前工作区的完成程度，不宣称已发布到线上。
 
 <a id="acceptance"></a>
@@ -444,7 +440,7 @@
 | A19 | 构造请求后删除来源、换模型或收窄范围，再发送、重试、恢复普通工具回执 | 实际发送和回放中不再出现已不可见的正文、旧目录、旧页或对应统计泄露 |
 | A20 | 在学习未完成时追加用户纠错，周期整理中途加入新事实并模拟部分失败 | 后台不覆盖新版本，后续事实留在待办，失败部分可续做。没有循环重排、重复写入或计数丢失 |
 
-### 11.2 现有测试的处置
+### 11.2 原测试的调整要求
 
 - 继续保留并扩展来源真伪、说话人、权限范围、禁记、遗忘、显式写入、深度回忆、重启恢复、派发核对和工具权限测试。
 - 将单库路径、原地升级、旧资料导入、旧常驻词元、后台两组授权与额度的旧行为断言，分别替换为双库隔离、旧资料零接触、双重上限、一个模型和无后台额度的正反断言。其他功能独立的权限和额度测试保留。禁止通过跳过整组测试消除失败。
@@ -468,16 +464,16 @@
 
 ## 附录　基线代码与回归定位
 
-以下为开发者定位表，行号对应起始提交。实现后按语义重新定位。阅读顺序从入口到实际效果，不能只核对设置页或提示词。
+下表链接固定在重构前的 `88308576`。追踪开发分支的行为请用[实现与回归入口](./README.md#verification)。
 
 | 要追踪的路径 | 生产入口与关键实现 | 现有回归起点 |
 |---|---|---|
-| 启动、建库与归属 | [服务装配](../../src/services.ts#L190) → [运行选择](../../src/orchestration/memoryV2/runtime.ts#L8) → [数据库路径](../../src/orchestration/memoryV2/db.ts#L8)、[事务](../../src/orchestration/memoryV2/db.ts#L231)、[结构处理](../../src/orchestration/memoryV2/db.ts#L433) | [装配](../../src/orchestration/memoryV2/tests/productWiring.test.ts)、[归属](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/rebindMigration.test.ts)、[隔离](../../src/orchestration/memoryV2/tests/s7Isolation.test.ts) |
-| 配置、模型与后台发送 | [设置归一化](../../src/orchestration/memoryV2/settings.ts#L118) → [配置界面](../../src/interaction/memoryV2/SettingsModels.tsx#L114)、[额度界面](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/interaction/memoryV2/SettingsLimits.tsx#L92) → [服务注入](../../src/services.ts#L264) → [任务条件](../../src/orchestration/memoryV2/backgroundOps.ts#L463)、[请求发出](../../src/orchestration/memoryV2/backgroundOps.ts#L654) | [后台装配](../../src/orchestration/memoryV2/tests/s5BackgroundWiring.test.ts)、[原额度](../../src/orchestration/memoryV2/tests/s5Fix2Quota.test.ts)、[原授权](../../src/orchestration/memoryV2/tests/s5Fix2Auth.test.ts) |
-| 文本模型选择及切换 | [自动补全交互](../../src/interaction/completionSettingsUi.ts#L88)、[模型列表](../../src/interaction/memoryV2/SettingsData.ts#L94)、[文本能力](../../src/orchestration/settings/modelAvailability.ts#L12) → [连接变更](../../src/orchestration/memoryV2/lifecycle.ts#L79)、[任务快照](../../src/orchestration/memoryV2/grantsOps.ts#L249) | [入口资格](../../src/orchestration/memoryV2/tests/grants.test.ts)、[服务接线](../../src/orchestration/memoryV2/tests/s5Fix4Wiring.test.ts) |
-| 会话提交与调度 | [会话观察](../../src/services.ts#L296) → [提交确认](../../src/orchestration/memoryV2/backgroundOps.ts#L2115) → [任务准入](../../src/orchestration/memoryV2/grants.ts#L127)、[事件](../../src/orchestration/memoryV2/backgroundOps.ts#L1549) → [认领](../../src/orchestration/memoryV2/backgroundOps.ts#L511)、[排队](../../src/orchestration/memoryV2/backgroundOps.ts#L1764)、[恢复](../../src/orchestration/memoryV2/backgroundOps.ts#L1928) | [事件](../../src/orchestration/memoryV2/tests/s5Fix2Events.test.ts)、[并发](../../src/orchestration/memoryV2/tests/s5Fix2Concurrency.test.ts)、[恢复](../../src/orchestration/memoryV2/tests/s5Fix4Recovery.test.ts) |
-| 学习、去重和证据 | [取材](../../src/orchestration/memoryV2/backgroundEvidence.ts#L230) → [指令](../../src/orchestration/memoryV2/backgroundContract.ts#L9) → [提取](../../src/orchestration/memoryV2/backgroundOps.ts#L1010)、[重复项](../../src/orchestration/memoryV2/backgroundOps.ts#L857)、[依据检查](../../src/orchestration/memoryV2/backgroundGrounding.ts#L112) | [裁决](../../src/orchestration/memoryV2/tests/s5Fix2Reconcile.test.ts)、[证据](../../src/orchestration/memoryV2/tests/s5Fix4Evidence.test.ts)、[混合来源](../../src/orchestration/memoryV2/tests/s5Fix5Mixed.test.ts) |
-| 显式写入与整理 | [意图及预览](../../src/orchestration/memoryV2/writeOps.ts#L860) → [依赖失效](../../src/orchestration/memoryV2/invalidation.ts#L37)、[变更通知](../../src/orchestration/memoryV2/service.ts#L211)、[待整理范围](../../src/orchestration/memoryV2/backgroundOps.ts#L1844) → [整理组包](../../src/orchestration/memoryV2/backgroundOps.ts#L1215)、[主题重建](../../src/orchestration/memoryV2/backgroundOps.ts#L1345)、[建议复核](../../src/orchestration/memoryV2/consolidationReview.ts#L116) | [整理](../../src/orchestration/memoryV2/tests/s5Fix2Dream.test.ts)、[主题](../../src/orchestration/memoryV2/tests/s5Fix2Wiki.test.ts)、[维护](../../src/orchestration/memoryV2/tests/s5Fix4Maintenance.test.ts) |
-| 开场、检索与详情 | [预览](../../src/interaction/memoryV2/SettingsBudget.tsx#L24) → [常驻选择](../../src/orchestration/memoryV2/quickEngine.ts#L922)、[渲染](../../src/orchestration/memoryV2/budget.ts#L62)、[条件](../../src/orchestration/memoryV2/quickSelect.ts#L64) → [主动查询](../../src/orchestration/memoryV2/searchOps.ts#L310)、[深度组包](../../src/orchestration/memoryV2/deepOps.ts#L319) | [预算](../../src/orchestration/memoryV2/tests/s3PromptBudget.test.ts)、[选择](../../src/orchestration/memoryV2/tests/s3QuickSelection.test.ts)、[深度](../../src/orchestration/memoryV2/tests/s4DeepOps.test.ts) |
-| 现有工具与权限 | [查询协议](../../src/orchestration/memoryV2/toolContract.ts#L39)、[记忆工具](../../src/tools/memoryV2Tools.ts) → [只读参数](../../src/tools/readTools.ts#L38)、[特殊读取](../../src/tools/readTools.ts#L105)、[普通文本校验](../../src/tools/support/fileAccess.ts#L37)、[私有目录](../../src/orchestration/policies/permissions.ts#L140) | [文件工具](../../src/tools/tests/fileTools.test.ts)、[对话范围](../../src/orchestration/tests/dialogScope.test.ts) |
-| 最终消息与恢复 | [回执结构](../../src/orchestration/memoryV2/quickDelivery.ts#L6) → [工具结果重放](../../src/orchestration/context/contextBuilder.ts#L2020)、[发送前校验](../../src/orchestration/context/contextBuilder.ts#L2380)、[空间不足](../../src/orchestration/context/contextBuilder.ts#L3398)、[派发](../../src/orchestration/context/contextBuilder.ts#L3475) → [协议检查](../../src/communication/memoryWire.ts#L266)、[服务商边界](../../src/communication/providers.ts#L1943) | [投递](../../src/orchestration/memoryV2/tests/s3Delivery.test.ts)、[上下文](../../src/orchestration/memoryV2/tests/s3ContextWiring.test.ts)、[评估](../../src/orchestration/memoryV2/tests/s7Evaluation.test.ts) |
+| 启动、建库与归属 | [服务装配](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/services.ts#L190) → [运行选择](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/runtime.ts#L8) → [数据库路径](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/db.ts#L8)、[事务](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/db.ts#L231)、[结构处理](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/db.ts#L433) | [装配](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/productWiring.test.ts)、[归属](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/rebindMigration.test.ts)、[隔离](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s7Isolation.test.ts) |
+| 配置、模型与后台发送 | [设置归一化](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/settings.ts#L118) → [配置界面](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/interaction/memoryV2/SettingsModels.tsx#L114)、[额度界面](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/interaction/memoryV2/SettingsLimits.tsx#L92) → [服务注入](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/services.ts#L264) → [任务条件](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L463)、[请求发出](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L654) | [后台装配](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5BackgroundWiring.test.ts)、[原额度](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Quota.test.ts)、[原授权](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Auth.test.ts) |
+| 文本模型选择及切换 | [自动补全交互](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/interaction/completionSettingsUi.ts#L88)、[模型列表](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/interaction/memoryV2/SettingsData.ts#L94)、[文本能力](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/settings/modelAvailability.ts#L12) → [连接变更](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/lifecycle.ts#L79)、[任务快照](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/grantsOps.ts#L249) | [入口资格](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/grants.test.ts)、[服务接线](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix4Wiring.test.ts) |
+| 会话提交与调度 | [会话观察](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/services.ts#L296) → [提交确认](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L2115) → [任务准入](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/grants.ts#L127)、[事件](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1549) → [认领](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L511)、[排队](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1764)、[恢复](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1928) | [事件](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Events.test.ts)、[并发](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Concurrency.test.ts)、[恢复](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix4Recovery.test.ts) |
+| 学习、去重和证据 | [取材](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundEvidence.ts#L230) → [指令](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundContract.ts#L9) → [提取](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1010)、[重复项](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L857)、[依据检查](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundGrounding.ts#L112) | [裁决](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Reconcile.test.ts)、[证据](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix4Evidence.test.ts)、[混合来源](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix5Mixed.test.ts) |
+| 显式写入与整理 | [意图及预览](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/writeOps.ts#L860) → [依赖失效](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/invalidation.ts#L37)、[变更通知](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/service.ts#L211)、[待整理范围](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1844) → [整理组包](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1215)、[主题重建](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/backgroundOps.ts#L1345)、[建议复核](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/consolidationReview.ts#L116) | [整理](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Dream.test.ts)、[主题](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix2Wiki.test.ts)、[维护](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s5Fix4Maintenance.test.ts) |
+| 开场、检索与详情 | [预览](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/interaction/memoryV2/SettingsBudget.tsx#L24) → [常驻选择](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/quickEngine.ts#L922)、[渲染](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/budget.ts#L62)、[条件](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/quickSelect.ts#L64) → [主动查询](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/searchOps.ts#L310)、[深度组包](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/deepOps.ts#L319) | [预算](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s3PromptBudget.test.ts)、[选择](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s3QuickSelection.test.ts)、[深度](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s4DeepOps.test.ts) |
+| 现有工具与权限 | [查询协议](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/toolContract.ts#L39)、[记忆工具](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/tools/memoryV2Tools.ts) → [只读参数](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/tools/readTools.ts#L38)、[特殊读取](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/tools/readTools.ts#L105)、[普通文本校验](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/tools/support/fileAccess.ts#L37)、[私有目录](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/policies/permissions.ts#L140) | [文件工具](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/tools/tests/fileTools.test.ts)、[对话范围](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/tests/dialogScope.test.ts) |
+| 最终消息与恢复 | [回执结构](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/quickDelivery.ts#L6) → [工具结果重放](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/context/contextBuilder.ts#L2020)、[发送前校验](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/context/contextBuilder.ts#L2380)、[空间不足](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/context/contextBuilder.ts#L3398)、[派发](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/context/contextBuilder.ts#L3475) → [协议检查](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/communication/memoryWire.ts#L266)、[服务商边界](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/communication/providers.ts#L1943) | [投递](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s3Delivery.test.ts)、[上下文](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s3ContextWiring.test.ts)、[评估](https://github.com/ItsDalk-Lane/Scribe-Ai/blob/883085766e3b6735248430a752a37bfe96dc17bb/src/orchestration/memoryV2/tests/s7Evaluation.test.ts) |
