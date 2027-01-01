@@ -1,0 +1,53 @@
+Error: restart extract timeout 1 AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+true !== false
+
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:164:9) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: true,
+  expected: false,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Error: restart review reserved 1 AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
++ actual - expected
+
++ 'failed'
+- 'success'
+
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:171:10) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 'failed',
+  expected: 'success',
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+
+Error: start review checkpoint 1 Error: not reached {"kind":"review","step":"checkpoint","row":{"id":"bj_08d057cb2e144796bd4f2eea","status":"success","error":null,"dispatch_outcome":"committed","progress_json":null,"result_json":"{\"summary\":1,\"covered\":2}"},"sends":[{"role":"start","stage":"write","bytes":3193},{"role":"start","stage":"review","bytes":3145}]}
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:133:9)
+
+Error: start supplement checkpoint 1 Error: not reached {"kind":"supplement","step":"checkpoint","row":{"id":"bj_c25d90ec172f4abc8e9d381b","status":"success","error":null,"dispatch_outcome":"committed","progress_json":null,"result_json":"{\"summary\":3,\"covered\":3}"},"sends":[{"role":"start","stage":"write","bytes":3187},{"role":"start","stage":"write","bytes":3267},{"role":"start","stage":"supplement","bytes":3512}]}
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:133:9)
+
+Error: restart index dispatch 1 TypeError: Cannot read properties of undefined (reading 'status')
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:171:22)
+
+Error: restart index checkpoint 1 TypeError: Cannot read properties of undefined (reading 'status')
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:171:22)
+
+Error: restart index contest 1 AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+
+2 !== 1
+
+    at run (<project>/scripts/wiki-repair/followup/recover.cjs:176:10) {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: 2,
+  expected: 1,
+  operator: 'strictEqual',
+  diff: 'simple'
+}
+

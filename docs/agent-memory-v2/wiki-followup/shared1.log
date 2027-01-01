@@ -1,0 +1,51 @@
+✖ Wiki W27 保留文档不能被编辑、取代、借用来源或提升为铁律 (33.064917ms)
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 block (317.080958ms)
+ℹ {"cause":"block","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✖ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 expire (254.479167ms)
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 disable (329.349375ms)
+ℹ {"cause":"disable","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 forget (288.146125ms)
+ℹ {"cause":"forget","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 correct (294.959292ms)
+ℹ {"cause":"correct","after":[[4,4],[4,4],[4,4]],"rebuilt":[[5,5],[5,5],[5,5]],"old":3,"requests":3}
+ℹ tests 6
+ℹ suites 0
+ℹ pass 4
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1603.193083
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55318:32
+✖ Wiki W27 保留文档不能被编辑、取代、借用来源或提升为铁律 (33.064917ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (<work>/suite.cjs:55327:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: undefined,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55336:34
+✖ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 expire (254.479167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 3
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55388:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 3,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

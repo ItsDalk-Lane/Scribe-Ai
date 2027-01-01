@@ -1,0 +1,8 @@
+{"arm":"B","version":"old","kind":"pair","answers":36,"why":{"格式或措辞":11,"严格合格":25}}
+{"arm":"B","version":"old","kind":"split","answers":12,"why":{"严格合格":4,"格式或措辞":8}}
+{"arm":"B","version":"new","kind":"pair","answers":36,"why":{"严格合格":12,"格式或措辞":24}}
+{"arm":"B","version":"new","kind":"split","answers":12,"why":{"严格合格":6,"格式或措辞":6}}
+{"arm":"D0","version":"old","kind":"pair","answers":36,"why":{"严格合格":19,"格式或措辞":17}}
+{"arm":"D0","version":"old","kind":"split","answers":12,"why":{"严格合格":5,"格式或措辞":7}}
+{"arm":"D0","version":"new","kind":"pair","answers":36,"why":{"格式或措辞":28,"严格合格":8}}
+{"arm":"D0","version":"new","kind":"split","answers":12,"why":{"格式或措辞":9,"严格合格":3}}

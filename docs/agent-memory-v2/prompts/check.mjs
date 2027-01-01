@@ -79,6 +79,11 @@ function supported(candidate, evidence) {
   return Boolean(quoted || verified);
 }
 function validInput(stage, input) {
+  if(stage==='WIKI') {
+    const props=spec.stages.WIKI.input.properties;
+    if(input.structure && props.structure.enum[props.purpose.enum.indexOf(input.purpose)]!==input.structure) return false;
+    if(input.documents?.some(doc=>!input.items.some(card=>card.id===doc.id))) return false;
+  }
   const cards = input.items ?? input.current ?? [];
   const evidence = input.evidence ?? [];
   if (!unique(ids(cards)) || !unique(ids(evidence)) ||
@@ -176,6 +181,15 @@ function validResult(stage, input, out, env) {
         return true;
       });
     case 'WIKI':
+      if (input.verify) {
+        if (!out.verdict) return false;
+        if (out.verdict !== 'supported') return !out.evidence.length;
+        return out.evidence.length === input.verify.ids.length && out.evidence.every((e,i) =>
+          e.part === i && e.id === input.verify.ids[i] && input.items.some(item =>
+            item.id === e.id && e.text === item.text && e.when === item.when &&
+            e.role === (/例外|没有此规则|不适用/u.test(item.text) ? 'exception' : 'statement')));
+      }
+      if (out.verdict) return false;
       return contains(out.links, cardIds) && (out.topics ?? []).every(id => input.candidates?.some(c => c.id === id)) &&
         (input.verify?.ids ?? []).every(id => cardIds.includes(id)) &&
         (input.previous ?? []).every(ids => contains(ids, cardIds)) &&

@@ -1,0 +1,34 @@
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block (520.44675ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 disable (358.353667ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 correct (376.274916ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget (359.165333ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire (2971.060958ms)
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history (2801.130833ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-paused (2940.098083ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-missed (2951.109584ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 7
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 13437.852542
+
+✖ failing tests:
+
+test at <work>/round2/panel.cjs:226525:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history (2801.130833ms)
+  TypeError: Cannot destructure property 'tagName' of 'val' as it is null.
+      at isCustomElement (<work>/panel.cjs:44258:18)
+      at Object.test (<work>/panel.cjs:44282:51)
+      at findPlugin (<work>/panel.cjs:44042:27)
+      at printer (<work>/panel.cjs:44052:22)
+      at printObjectProperties (<work>/panel.cjs:42755:26)
+      at printComplexValue (<work>/panel.cjs:44000:249)
+      at Object.format2 (<work>/panel.cjs:44183:14)
+      at prettyDOM (<work>/panel.cjs:44504:41)
+      at <work>/panel.cjs:53020:54
+      at Array.map (<anonymous>) {
+    name: 'PrettyFormatPluginError'
+  }

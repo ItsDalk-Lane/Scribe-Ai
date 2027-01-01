@@ -1,0 +1,48 @@
+{
+  v: 7,
+  point: 'before-commit',
+  after: 7,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'after-commit',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'clean',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'before-commit',
+  after: 8,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'after-commit',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'clean',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}

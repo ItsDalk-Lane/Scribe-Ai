@@ -1,0 +1,50 @@
+Bundling test files 1–1 of 1
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (64.068625ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (39.942916ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (80.697083ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (114.786417ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (47.520333ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (174.945375ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (32.387666ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (86.339458ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (23.117625ms)
+✔ Wiki W15 预览后独立页更正和新增不干扰撤销，拆分只移动主成员 (77.533791ms)
+✔ Wiki W21 主任务正常，跨工作区、换接收方、普通对话及计划不越权 (41.001125ms)
+✔ Wiki W27 W28 真实知识库变更订阅、暂停重验、同位置不同文件与接收方撤回 (185.46975ms)
+✔ Wiki W28 彻底清除后另一主题重选相同行也不能绕过抑制，另一条保留 (30.378916ms)
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 merge (91.686167ms)
+ℹ {"action":"merge","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 purpose (89.971417ms)
+ℹ {"action":"purpose","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 correct (77.01725ms)
+ℹ {"action":"correct","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 reapprove (93.333417ms)
+ℹ {"action":"reapprove","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 pause (91.416875ms)
+ℹ {"action":"pause","first":2,"second":3,"larger":3,"old":"stale"}
+✖ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (13.305875ms)
+✔ Wiki W27 本批行数、行长、指令、重复定位和越权输入不写不发送 (15.638417ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 19
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1565.665125
+
+✖ failing tests:
+
+test at <test>/orchestration/memoryV2/tests/wikiOperations.test.cjs:73323:32
+✖ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (13.305875ms)
+  Error [MemoryV2Error]: 共享到本库全部工作区前需要确认。
+      at apply (<test>/orchestration/memoryV2/tests/wikiOperations.test.cjs:8898:13)
+      at inTransaction (<test>/orchestration/memoryV2/tests/wikiOperations.test.cjs:3437:21)
+      at createRecord (<test>/orchestration/memoryV2/tests/wikiOperations.test.cjs:8836:10)
+      at async Object.createRecord (<test>/orchestration/memoryV2/tests/wikiOperations.test.cjs:63440:19)
+      at async TestContext.<anonymous> (<test>/orchestration/memoryV2/tests/wikiOperations.test.cjs:73327:3)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    code: 'confirmation-required',
+    details: undefined
+  }

@@ -1,0 +1,44 @@
+{
+  "with": {
+    "n": 1,
+    "errors": 0,
+    "ok": 0,
+    "arrived": 1,
+    "tried": 1,
+    "original": 0,
+    "characters": 0,
+    "citation": 0,
+    "refused": 0,
+    "hints": 1,
+    "tools": 2,
+    "calls": 3,
+    "in": 4682,
+    "out": 166
+  },
+  "without": {
+    "n": 1,
+    "errors": 0,
+    "ok": 0,
+    "arrived": 1,
+    "tried": 1,
+    "original": 0,
+    "characters": 0,
+    "citation": 0,
+    "refused": 0,
+    "hints": 1,
+    "tools": 2,
+    "calls": 3,
+    "in": 4651,
+    "out": 170
+  },
+  "ok": [
+    0,
+    0,
+    0
+  ],
+  "original": [
+    0,
+    0,
+    0
+  ]
+}

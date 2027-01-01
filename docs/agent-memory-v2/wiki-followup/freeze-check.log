@@ -1,0 +1,15 @@
+design.cjs: OK
+fixture.cjs: OK
+new-cases.txt: OK
+run.cjs: OK
+score.cjs: OK
+scripts/wiki-repair/followup/load.cjs: OK
+scripts/wiki-repair/followup/load-report.cjs: OK
+scripts/wiki-repair/followup/current.cjs: OK
+scripts/wiki-repair/followup/current-cases.txt: OK
+scripts/wiki-repair/followup/current-score.cjs: OK
+scripts/wiki-repair/followup/state-note.cjs: OK
+scripts/wiki-repair/followup/current-read.cjs: OK
+main.js: OK
+manifest.json: OK
+styles.css: OK

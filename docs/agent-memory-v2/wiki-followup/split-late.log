@@ -1,0 +1,48 @@
+✔ Wiki W24 同一问题共用同一版本才归组，移除多余导航保留唯一事实和人工选择 (232.97925ms)
+ℹ {"questions":3,"groups":2,"removed":[{"id":"T3a7f8d2628ac454b","protectedTitle":false,"assignments":0,"tasksBefore":0,"tasksAfter":0,"before":2,"after":2,"withdrawn":false,"removed":[{"id":"Te5920aee3faf4fb7","kind":"related","title":"日历","version":6,"incoming":false}],"added":[]},{"id":"Te5920aee3faf4fb7","protectedTitle":false,"assignments":1,"tasksBefore":0,"tasksAfter":0,"before":3,"after":3,"withdrawn":false,"removed":[{"id":"T3a7f8d2628ac454b","kind":"related","title":"游艇","version":6,"incoming":false}],"added":[]}],"manualRestored":true}
+✔ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (131.244625ms)
+ℹ {"after":[{"topic":"T06cf4dea84a3429a","state":"split-ready","proposal":null},{"topic":"T06cf4dea84a3429a","state":"split-ready","proposal":null},{"topic":"T06cf4dea84a3429a","state":"split-ready","proposal":null},{"topic":"T06cf4dea84a3429a","state":"pending","proposal":"{\"kind\":\"split\",\"title\":\"车队\",\"records\":[\"M-53926f71cc273f88\",\"M-82ae0889f40c711e\",\"M-dbb530a60ed1fe96\"]}"}],"pages":[["运输总览",["M-155e15aa91cca2b2","M-dbb530a60ed1fe96","M-82ae0889f40c711e","M-53926f71cc273f88"],["海运","车队","车队","车队","借调"]],["借调",["M-f391b76f075154cc"],["借调"]]],"titles":[{"title":"运输总览","aliases":"[\"海运\",\"车队\"]"},{"title":"借调","aliases":"[\"外部\",\"借调\"]"}]}
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 suppress (131.812584ms)
+ℹ {"initial":false,"independent":true,"irrelevant":false,"third":true}
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 occupied (75.84975ms)
+✖ Wiki W24 跨批独立来源、同名页与拆分驳回 later (73.185ms)
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 same-source (66.563792ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 5
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 802.12025
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55171:34
+✖ Wiki W24 跨批独立来源、同名页与拆分驳回 later (73.185ms)
+  AssertionError [ERR_ASSERTION]: 后来出现同名页
+  + actual - expected
+  
+  + {
+  +   edit: {
+  +     kind: 'split',
+  +     records: [
+  +       'M-8ee6204b7aa7f2ec',
+  +       'M-fb7fc683e5c3f72f'
+  +     ],
+  +     title: '灯车'
+  +   },
+  +   key: '0550b7ef8615945f52a1fc7989b167d978fb0c1be116a7850df9c64b0f1082e2'
+  + }
+  - undefined
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55199:29)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: { key: '0550b7ef8615945f52a1fc7989b167d978fb0c1be116a7850df9c64b0f1082e2', edit: { kind: 'split', title: '灯车', records: [Array] } },
+    expected: undefined,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

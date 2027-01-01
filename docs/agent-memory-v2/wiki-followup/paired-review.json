@@ -1,0 +1,59 @@
+{
+  "guide": {
+    "cases": {
+      "完整措辞": 9,
+      "严格通过": 42,
+      "全角标点": 8,
+      "未取齐": 1
+    },
+    "complete": {
+      "true": 59,
+      "false": 1
+    },
+    "remaining": [
+      {
+        "number": "4446ee4199325ff8",
+        "label": "未取齐",
+        "strict": false,
+        "references": false,
+        "equivalent": false,
+        "arm": "guide",
+        "id": "N9",
+        "actions": "fast→fast→fast"
+      }
+    ]
+  },
+  "plain": {
+    "cases": {
+      "未取齐": 2,
+      "严格通过": 50,
+      "完整措辞": 8
+    },
+    "complete": {
+      "false": 2,
+      "true": 58
+    },
+    "remaining": [
+      {
+        "number": "046059f6a1f50500",
+        "label": "未取齐",
+        "strict": false,
+        "references": false,
+        "equivalent": false,
+        "arm": "plain",
+        "id": "N5",
+        "actions": "fast→fast→fast"
+      },
+      {
+        "number": "645eb14c8bea2765",
+        "label": "未取齐",
+        "strict": false,
+        "references": false,
+        "equivalent": false,
+        "arm": "plain",
+        "id": "N20",
+        "actions": "fast→fast→fast"
+      }
+    ]
+  }
+}

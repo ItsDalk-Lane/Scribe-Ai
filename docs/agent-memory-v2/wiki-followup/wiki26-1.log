@@ -1,0 +1,395 @@
+Bundling test files 1–8 of 8
+✔ Wiki W15 W19 记忆中心两个入口共享稳定编号，改名必须预览确认 (349.788792ms)
+✔ Wiki W27 W29 两入口本地比对，取消及关闭时清除本批内容 (456.500917ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block (1594.806208ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 disable (1612.772542ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 correct (752.283375ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget (1671.334ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire (3893.890958ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history (3931.349291ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-paused (3912.737ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-missed (4076.215667ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history-missed (3666.160458ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block-missed (2639.222292ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget-history-missed (2002.176542ms)
+✔ Wiki W26 管理页从待核问题选日、取消、再次预览，按核实记录反查批次 (428.996791ms)
+✔ Wiki W01 逐项引用 原句 (2232.114ms)
+ℹ wiki-trace {"ranking":2,"tools":1,"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":1,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W01 逐项引用 相反结论 (2132.447208ms)
+ℹ wiki-trace {"ranking":0,"tools":1,"versions":[[1,1]],"published":"3","archive":"none","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W02 空结果 原成员周期复核 (1020.810042ms)
+ℹ wiki-trace {"ranking":2,"tools":1,"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":1,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+ℹ wiki-trace {"ranking":0,"tools":2,"versions":[[1,1],[1,1]],"published":"5","archive":"invalid","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user","assistant","tool","assistant","user"],["user","user","user","assistant","tool","assistant","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W02 空结果 新增成员对照 (2392.976708ms)
+ℹ wiki-trace {"ranking":2,"tools":1,"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":1,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+ℹ wiki-trace {"ranking":0,"tools":2,"versions":[[1,1],[1,1,1]],"published":"6","archive":"invalid","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user","assistant","tool","assistant","user"],["user","user","user","assistant","tool","assistant","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":3,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W06 W19 同轮续读前跨窗口更正未读成员使已投递的首段失效 (1780.869541ms)
+✔ Wiki W06 W19 同轮续读前原成员周期撤页使已投递的首段失效 (2342.885666ms)
+✔ Wiki W03 同范围可见的另一主题作为链接目标 (2360.600875ms)
+ℹ wiki-trace {"ranking":2,"tools":1,"versions":[[1,1]],"published":"4","archive":"valid","body":false,"states":1,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W03 时间线、相关记录、缺口从已保存页面到模型请求 (1580.582625ms)
+ℹ wiki-trace {"ranking":2,"tools":1,"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":1,"visible":1,"parts":[1,1,1,1],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":true,"gaps":1}}
+✔ Wiki W03 21 条成员的编写分包和连续读取 (971.555125ms)
+ℹ wiki-trace {"ranking":0,"tools":2,"versions":[[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[1]],"published":"22","archive":"valid","body":false,"states":0,"visible":2,"parts":[2,0,0,0],"requests":[["user","user","user","assistant","tool"],["user","user","user","assistant","tool","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":20,"truncated":true,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W20 真实会话的发送边界与主题热度 index (1137.766458ms)
+ℹ {"mode":"index","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17722,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[323],"recall":0,"packet":18337,"bytes":1626,"tokens":829,"dispatched":1}],"actual":["T14d2feea1f7ce841"],"expected":["T14d2feea1f7ce841"],"other":"T0cb19116112c42ca","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":178,"page":{"members":0,"gaps":0,"links":2,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 edge (2354.705208ms)
+ℹ {"mode":"edge","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17722,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[517],"recall":0,"packet":18559,"bytes":1820,"tokens":926,"dispatched":1},{"turn":2,"tool":[517,740],"recall":0,"packet":19649,"bytes":2562,"tokens":1297,"dispatched":1},{"turn":3,"tool":[517,740,517],"recall":0,"packet":20486,"bytes":3081,"tokens":1557,"dispatched":1}],"actual":["T715ce877a3de4d10","Ta7cc6ec831a842ff"],"expected":["T715ce877a3de4d10","Ta7cc6ec831a842ff"],"other":"Tf7c7a8523a9a4f24","attempts":4,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":386,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":386,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 trim (2133.377666ms)
+ℹ {"mode":"trim","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17304,"bytes":949,"tokens":491,"dispatched":1}],"actual":[],"expected":[],"other":"T7f584af378e04483","attempts":1,"audits":[{"trim":3,"directory":29,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 cancel (833.055417ms)
+ℹ {"mode":"cancel","status":"cancelled","observed":[{"turn":0,"tool":[],"recall":114,"packet":18005,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"T0cc92d4ff3e3489e","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 failure (953.560625ms)
+ℹ {"mode":"failure","status":"failed","observed":[{"turn":0,"tool":[],"recall":114,"packet":18005,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"Tc125cb20c0d9449b","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 unknown (1159.360834ms)
+ℹ {"mode":"unknown","status":"failed","observed":[{"turn":0,"tool":[],"recall":114,"packet":18005,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["T766636c85348493c"],"expected":["T766636c85348493c"],"other":"T779d833c99fd4f06","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 retry (1269.124375ms)
+ℹ {"mode":"retry","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":18005,"bytes":1497,"tokens":765,"dispatched":2}],"actual":["Tb5a29fb583d54ab8"],"expected":["Tb5a29fb583d54ab8"],"other":"Te9f28aaa4dd34154","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 direct (1269.5715ms)
+ℹ {"mode":"direct","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":18005,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["Tc4c25ad5f0624af5"],"expected":["Tc4c25ad5f0624af5"],"other":"T1bb1b64d89784675","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W21 最终载荷授权时再次核对 ok (1022.59875ms)
+ℹ {"stage":"ok","changed":true,"blocked":false,"calls":2,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 turn-off (1165.942542ms)
+ℹ {"stage":"turn-off","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 edit (1133.59175ms)
+ℹ {"stage":"edit","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 route (1102.199708ms)
+ℹ {"stage":"route","changed":true,"blocked":true,"calls":5,"dispatched":1,"leak":0,"status":"failed","error":"传输前记忆接收方或外发权限已变化。"}
+✔ Wiki W21 最终载荷授权时再次核对 alter (671.613125ms)
+ℹ {"stage":"alter","changed":true,"blocked":true,"calls":3,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 dynamic (147.478125ms)
+ℹ {"stage":"dynamic","changed":true,"blocked":true,"calls":2,"dispatched":1,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 doc (448.388458ms)
+ℹ {"stage":"doc","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 history (762.552041ms)
+ℹ {"stage":"history","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 agent (3964.950959ms)
+ℹ {"entry":"agent","status":"done","turn":8,"sent":[{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok"],"bytes":2034},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok"],"bytes":2452},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok"],"bytes":2965},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok"],"bytes":3293},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":3752},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok","ok"],"bytes":4216},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok","ok","ok"],"bytes":4662}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 side (1753.556083ms)
+ℹ {"entry":"side","status":"done","side":"done","turn":6,"sent":[{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":2040},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok"],"bytes":2758},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok"],"bytes":3176},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok"],"bytes":3689},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok"],"bytes":4017},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":4476}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 subagent (3496.585041ms)
+ℹ {"entry":"subagent","status":"done","turn":7,"sent":[{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1504},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1474},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok"],"bytes":2192},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok"],"bytes":2610},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok"],"bytes":3123},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok"],"bytes":3451},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":3910},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":4148}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 child-off (1391.143791ms)
+ℹ {"entry":"child-off","status":"done","turn":0,"sent":[{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1504},{"channel":"child-off","tools":[],"workspace":false,"sessionText":false,"note":false,"statuses":[],"bytes":1113},{"channel":"child-off","tools":[],"workspace":false,"sessionText":false,"note":false,"statuses":[],"bytes":1351}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 dialog (331.976625ms)
+ℹ {"entry":"dialog","status":"done","turn":0,"sent":[{"channel":"dialog","tools":["WriteMemory"],"workspace":false,"sessionText":true,"note":false,"statuses":[],"bytes":576}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 note (149.600459ms)
+ℹ {"entry":"note","status":"done","turn":0,"sent":[{"channel":"note","tools":["WriteMemory"],"workspace":false,"sessionText":true,"note":true,"statuses":[],"bytes":822}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 plan (160.558083ms)
+ℹ {"entry":"plan","status":"done","turn":0,"sent":[{"channel":"plan","tools":[],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1528}]}
+✔ Wiki W29 未命中提示不覆盖截断、权限和已有说明 (0.892375ms)
+✔ Wiki W15 W20 多次合并保持人工标题，旧号压平，任务去重，预览与撤销不吞并发读取 (626.439125ms)
+ℹ {"redirects":[{"merged_into":"Td712cc7515ee4404"},{"merged_into":"Td712cc7515ee4404"}],"impact":{"id":"T9e34f7e11eb745e4","protectedTitle":true,"assignments":0,"tasksBefore":1,"tasksAfter":2,"before":1,"after":2,"withdrawn":false,"removed":[],"added":[]},"conflicts":2,"independent":1}
+✔ Wiki W07 晚到的success不覆盖另一连接的rule (585.601417ms)
+ℹ {"kind":"rule","reply":"success","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的rule (878.196708ms)
+ℹ {"kind":"rule","reply":"empty","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的rule (826.023917ms)
+ℹ {"kind":"rule","reply":"failure","sends":1,"jobs":[{"status":"failed","error":"unknown-dispatch","dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的success不覆盖另一连接的newer (749.313417ms)
+ℹ {"kind":"newer","reply":"success","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的newer (734.102083ms)
+ℹ {"kind":"newer","reply":"empty","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的newer (86.099625ms)
+ℹ {"kind":"newer","reply":"failure","sends":1,"jobs":[{"status":"failed","error":"unknown-dispatch","dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的success不覆盖另一连接的withdraw (166.090625ms)
+ℹ {"kind":"withdraw","reply":"success","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的withdraw (157.275084ms)
+ℹ {"kind":"withdraw","reply":"empty","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的withdraw (488.724666ms)
+ℹ {"kind":"withdraw","reply":"failure","sends":1,"jobs":[{"status":"failed","error":"unknown-dispatch","dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的success不覆盖另一连接的lost (601.107ms)
+ℹ {"kind":"lost","reply":"success","sends":1,"jobs":[{"status":"running","error":null,"dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的lost (741.313875ms)
+ℹ {"kind":"lost","reply":"empty","sends":1,"jobs":[{"status":"running","error":null,"dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的lost (374.0355ms)
+ℹ {"kind":"lost","reply":"failure","sends":1,"jobs":[{"status":"running","error":null,"dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 合规空页不重发，更换核验规则后相同材料可以再次核验 (1378.707583ms)
+✔ Wiki W24 同一问题共用同一版本才归组，移除多余导航保留唯一事实和人工选择 (3687.662625ms)
+ℹ {"questions":3,"groups":2,"removed":[{"id":"Ta76d5dab6f95493d","protectedTitle":false,"assignments":0,"tasksBefore":0,"tasksAfter":0,"before":2,"after":2,"withdrawn":false,"removed":[{"id":"Tebf1b0284d8d41f4","kind":"related","title":"日历","version":6,"incoming":false}],"added":[]},{"id":"Tebf1b0284d8d41f4","protectedTitle":false,"assignments":1,"tasksBefore":0,"tasksAfter":0,"before":3,"after":3,"withdrawn":false,"removed":[{"id":"Ta76d5dab6f95493d","kind":"related","title":"游艇","version":6,"incoming":false}],"added":[]}],"manualRestored":true}
+✔ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (2420.214583ms)
+ℹ {"after":[{"topic":"T33505a12b2254c68","state":"split-ready","proposal":null},{"topic":"T33505a12b2254c68","state":"split-ready","proposal":null},{"topic":"T33505a12b2254c68","state":"split-ready","proposal":null},{"topic":"T33505a12b2254c68","state":"pending","proposal":"{\"kind\":\"split\",\"title\":\"车队\",\"records\":[\"M-5fceff814b278f59\",\"M-960a4d922d543eca\",\"M-b9460f4d8a2eb1d0\"]}"}],"pages":[["运输总览",["M-c3a26ff89df8d74d","M-b9460f4d8a2eb1d0","M-5fceff814b278f59","M-960a4d922d543eca"],["车队","车队","借调","车队","海运"]],["借调",["M-a8d40cc05ab20c1c"],["借调"]]],"titles":[{"title":"运输总览","aliases":"[\"海运\",\"车队\"]"},{"title":"借调","aliases":"[\"外部\",\"借调\"]"}]}
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 suppress (1800.7725ms)
+ℹ {"initial":false,"independent":true,"irrelevant":false,"third":true}
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 occupied (511.072708ms)
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 later (458.769667ms)
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 same-source (648.328875ms)
+✔ Wiki W27 单批核对只向已确认接收方送一次，不落地，拦截重试与成文冒充原话 (245.27325ms)
+ℹ {"tables":65,"calls":1,"selected":[1],"budget":{"input":1715,"output":1024,"wireLimit":24576,"attempts":1}}
+✔ Wiki W27 核对中断及最终载荷复验 oversize (120.73775ms)
+✔ Wiki W27 核对中断及最终载荷复验 mutate (156.391458ms)
+✔ Wiki W27 核对中断及最终载荷复验 cancel (131.414584ms)
+✔ Wiki W27 核对中断及最终载荷复验 interrupted (269.686542ms)
+✔ Wiki W27 核对中断及最终载荷复验 returned (189.097375ms)
+✔ Wiki W27 核对中断及最终载荷复验 output-limit (242.626584ms)
+✔ Wiki W28 管理窗口漏通知时只按新序号重读，撤权主动通知一次，重复核对不打断编辑 (32.946666ms)
+✔ Wiki W21 W27 W28 只读取当下获准的一行，撤权重授后搜索、原文、详情、动态旧凭据均不可恢复 (657.275875ms)
+ℹ {"tickets":3,"restored":1,"fresh":2}
+✔ Wiki W27 W28 文档向量单独授权，换模型不沿用，清除只删除关联缓存，未完成清理重启再试 (2991.829542ms)
+ℹ {"vectors":[1,2,1,2,1,2,1],"calls":3,"survived":1,"recovered":true}
+✔ Wiki W21 入口、查询、签发与回执重验 agent (419.521042ms)
+ℹ {"role":"agent","tools":{"query":true,"write":true},"deep":false,"learn":true,"original":true,"scopes":{"resident":["personal","workspace","conversation"],"recall":["personal","workspace","conversation","task"],"write":["workspace","personal"]},"out":[{"n":0,"bytes":759},{"n":1,"bytes":517},{"n":2,"bytes":323},{"n":3,"bytes":938},{"n":4,"bytes":456},{"n":5,"bytes":426},{"n":6,"bytes":289},{"n":7,"bytes":299},{"n":8,"bytes":297},{"n":9,"bytes":412}],"revoked":10}
+✔ Wiki W21 入口、查询、签发与回执重验 dialog (822.879209ms)
+ℹ {"role":"dialog","tools":{"query":false,"write":true},"deep":false,"learn":false,"original":false,"scopes":{"resident":["personal","conversation"],"recall":["personal","conversation"],"write":["conversation"]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 note (912.619666ms)
+ℹ {"role":"note","tools":{"query":false,"write":true},"deep":false,"learn":false,"original":false,"scopes":{"resident":["personal","conversation"],"recall":["personal","conversation"],"write":["conversation"]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 plan (739.344667ms)
+ℹ {"role":"plan","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":["personal","workspace","conversation"],"recall":["personal","workspace","conversation"],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 side (665.694958ms)
+ℹ {"role":"side","tools":{"query":true,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":["personal","workspace","conversation"],"recall":["personal","workspace","conversation"],"write":[]},"out":[{"n":0,"bytes":759},{"n":1,"bytes":517},{"n":2,"bytes":323},{"n":3,"bytes":936},{"n":6,"bytes":289},{"n":7,"bytes":299},{"n":9,"bytes":412}],"revoked":7}
+✔ Wiki W21 入口、查询、签发与回执重验 subagent (803.671209ms)
+ℹ {"role":"subagent","tools":{"query":true,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":["personal","workspace","conversation"],"recall":["personal","workspace","conversation"],"write":[]},"out":[{"n":0,"bytes":756},{"n":1,"bytes":517},{"n":2,"bytes":323},{"n":3,"bytes":936},{"n":6,"bytes":289},{"n":7,"bytes":299},{"n":9,"bytes":415}],"revoked":7}
+✔ Wiki W21 入口、查询、签发与回执重验 off (661.376458ms)
+ℹ {"role":"off","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 review (265.049833ms)
+ℹ {"role":"review","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 selection (186.654958ms)
+ℹ {"role":"selection","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 automation (208.487791ms)
+ℹ {"role":"automation","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 goal (128.718208ms)
+ℹ {"role":"goal","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 notice (126.134458ms)
+ℹ {"role":"notice","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 deep (77.431916ms)
+ℹ {"role":"deep","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 extract (88.630583ms)
+ℹ {"role":"extract","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 consolidate (139.497292ms)
+ℹ {"role":"consolidate","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W21 入口、查询、签发与回执重验 wiki (96.995417ms)
+ℹ {"role":"wiki","tools":{"query":false,"write":false},"deep":false,"learn":false,"original":false,"scopes":{"resident":[],"recall":[],"write":[]},"out":[],"revoked":0}
+✔ Wiki W27 保留文档不能被编辑、取代、借用来源或提升为铁律 (62.548084ms)
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 block (458.964291ms)
+ℹ {"cause":"block","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 expire (461.087458ms)
+ℹ {"cause":"expire","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 disable (551.807042ms)
+ℹ {"cause":"disable","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 forget (341.974667ms)
+ℹ {"cause":"forget","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 correct (299.573666ms)
+ℹ {"cause":"correct","after":[[4,4],[4,4],[4,4]],"rebuilt":[[5,5],[5,5],[5,5]],"old":3,"requests":3}
+✔ Wiki W20 完整转义后的动态召回边界 799 (26.687ms)
+ℹ {"target":799,"raw":799,"tokens":799,"count":3,"overflow":[]}
+✔ Wiki W20 完整转义后的动态召回边界 800 (25.356375ms)
+ℹ {"target":800,"raw":800,"tokens":800,"count":3,"overflow":[]}
+✔ Wiki W20 完整转义后的动态召回边界 801 (25.951167ms)
+ℹ {"target":801,"raw":801,"tokens":577,"count":2,"overflow":["召回超额"]}
+✔ Wiki W20 完整转义后的动态召回边界 0 (28.117417ms)
+ℹ {"target":0,"raw":413,"tokens":264,"count":3,"overflow":["召回已满","召回已满"]}
+✔ Wiki W21 拒绝错误的子代理上级、跨区管理和查询后签发前撤权 (29.202208ms)
+✔ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (402.806208ms)
+ℹ {"gap":[{"topic":"Ta8a151fc166641ef","question":"日期是否已经确认？","state":"waiting","solution":null}],"pages":[["Ta8a151fc166641ef","灯展",3,1],["T033d87fe27cb4778","灯展",1,0]],"jobs":[{"kind":"wiki","status":"success","error":null},{"kind":"index","status":"success","error":null},{"kind":"extract","status":"success","error":null},{"kind":"wiki","status":"success","error":null},{"kind":"wiki","status":"success","error":null},{"kind":"index","status":"success","error":null}]}
+ℹ {"day":"2026-06-11","accepted":1,"skipped":["duplicate-source","source-excluded"],"jobs":1,"added":0,"sends":1,"status":"success","linked":["M-09e27213ce44604a"],"solution":"M-09e27213ce44604a","gaps":[],"records":[["灯展日期为周五。","active",1],["日期待核实。","active",1],["会场开放。","active",1]]}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 general (171.949958ms)
+ℹ {"purpose":"general","jobs":[{"id":"bj_09e472c673cc4ad3bc896181","status":"success","error":null,"dispatched":1},{"id":"bj_e9bbc1e0f2e9404c85011ce9","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"general","written":"general","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 rule (167.917958ms)
+ℹ {"purpose":"rule","jobs":[{"id":"bj_5c0d89d66adc433085a15878","status":"success","error":null,"dispatched":1},{"id":"bj_55d9ec7d126f45adb50ea01c","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"rule","written":"rule","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 architecture (186.762417ms)
+ℹ {"purpose":"architecture","jobs":[{"id":"bj_91fc930cceac493b9da1a396","status":"success","error":null,"dispatched":1},{"id":"bj_bbc7f087aa5649f9b34fad61","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"architecture","written":"architecture","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 decision (163.276375ms)
+ℹ {"purpose":"decision","jobs":[{"id":"bj_876e91ae8552451d90830101","status":"success","error":null,"dispatched":1},{"id":"bj_5d645315ba444eb0afd41131","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"decision","written":"decision","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 debug (169.71375ms)
+ℹ {"purpose":"debug","jobs":[{"id":"bj_015d5b34fcf14e33a854f2bc","status":"success","error":null,"dispatched":1},{"id":"bj_df7342efeae7453681762b0a","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"debug","written":"debug","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 progress (179.596041ms)
+ℹ {"purpose":"progress","jobs":[{"id":"bj_9b09939a2a6b43e2b297c32f","status":"success","error":null,"dispatched":1},{"id":"bj_5637f62a4c644db2a38afed1","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"progress","written":"progress","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 document (181.319708ms)
+ℹ {"purpose":"document","jobs":[{"id":"bj_e066aaa87e2d432c88cecbc6","status":"success","error":null,"dispatched":1},{"id":"bj_4bf8dde5e7b547b7a0aaa9f0","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"document","written":"document","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W08 结构变化阻断新旧连接 DROP INDEX wiki_incoming (15.800084ms)
+✔ Wiki W08 结构变化阻断新旧连接 DROP TRIGGER wiki_invalidate (10.309458ms)
+✔ Wiki W08 结构变化阻断新旧连接 DROP VIEW wiki_members (10.3485ms)
+✔ Wiki W08 结构变化阻断新旧连接 ALTER TABLE wiki_gaps DROP COLUMN solution (10.713333ms)
+✔ Wiki W08 结构变化阻断新旧连接 DROP TABLE wiki_wake (10.005917ms)
+✔ Wiki W08 结构变化阻断新旧连接 ALTER TABLE directory DROP COLUMN uses (9.129208ms)
+✔ Wiki W04 限定词、说话人、顺序、日期与数量均不能改变 (4.115542ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 true (263.472917ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 false (139.043166ms)
+✔ Wiki W11 41 条分三包，末包例外使没有保留例外的概括失效 (4028.1425ms)
+✔ Wiki W22 W23 新材料只唤醒同名对象，缺口有解后不再重发，撤回后重开 (396.078083ms)
+✔ Wiki W24 唯一别名修复多页入链，未知名称不建页，手工解除后不复活 (2171.129583ms)
+✔ Wiki W29 六种结构按用途排列，不增加断言和证据 (0.415125ms)
+✔ Wiki W30 固定题库摘要、独立对照，无接收方调用 (9.3295ms)
+✔ Wiki W04 W12 同字段跨页反证使旧结论即时失效，其他独立条目保留 (1277.937208ms)
+✔ Wiki W04 条件不同的额度可并存，正文末尾另有限制时不发布简写 (1056.728375ms)
+✔ Wiki W23 问题依据和答案独立，更正撤回、冲突与空页均重核 (3710.4375ms)
+✔ Wiki W24 仅明确同分类的两张活页形成索引建议，驳回后不再重复出现 (2281.15825ms)
+✔ Wiki W26 问题关联到用户选择的历史任务，不能换主题版本或扩大批次 (937.722292ms)
+ℹ {"history":[["success",0]],"suggested":1}
+✔ Wiki W26 仅追溯当前有权读取的历史写入，预览和重放不重复计费 (341.718833ms)
+ℹ {"suggested":2,"approved":1,"status":"success","linked":1}
+✔ Wiki W07 W29 七种用途的明示重建与相同请求合并 (3427.751625ms)
+✔ Wiki W29 未决、提案、预计、复验和条件不混用 (0.129417ms)
+✔ Wiki W22 共享三页仍只计独立任务 4 (3487.667792ms)
+ℹ {"tasks":4,"start":3,"daily":0,"periodic":3}
+✔ Wiki W22 共享三页仍只计独立任务 5 (3651.412541ms)
+ℹ {"tasks":5,"start":3,"daily":3,"periodic":3}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 success (1521.343042ms)
+ℹ {"mode":"success","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"success","stale":{"status":"stale","error":"version-changed"},"sends":5}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 empty (472.223041ms)
+ℹ {"mode":"empty","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"empty","stale":{"status":"stale","error":"version-changed"},"sends":5}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 failure (522.927209ms)
+ℹ {"mode":"failure","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"failure","stale":{"status":"stale","error":"version-changed"},"sends":5}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 cancel (352.081292ms)
+ℹ {"mode":"cancel","stale":{"status":"cancelled","error":"cancelled"},"sends":2,"drafts":[]}
+ℹ {"mode":"cancel","stale":{"status":"cancelled","error":"cancelled"},"sends":2}
+✔ Wiki W07 W11 W25 第二包送达后切换用途、取消或撤权，旧结果晚到 revoke (386.377584ms)
+ℹ {"mode":"revoke","stale":{"status":"stale","error":"version-changed"},"sends":2,"drafts":[]}
+ℹ {"mode":"revoke","stale":{"status":"stale","error":"version-changed"},"sends":4}
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (318.48375ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (246.648875ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (1175.34275ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (1209.363334ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (655.603208ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (1484.615375ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (552.237458ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (1292.727291ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (281.224709ms)
+✔ Wiki W15 预览后独立页更正和新增不干扰撤销，拆分只移动主成员 (904.019833ms)
+✔ Wiki W21 主任务正常，跨工作区、换接收方、普通对话及计划不越权 (474.923541ms)
+✔ Wiki W27 W28 真实知识库变更订阅、暂停重验、同位置不同文件与接收方撤回 (2225.833916ms)
+✔ Wiki W28 彻底清除后另一主题重选相同行也不能绕过抑制，另一条保留 (570.854125ms)
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 merge (1672.835083ms)
+ℹ {"action":"merge","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 purpose (1338.279958ms)
+ℹ {"action":"purpose","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 correct (1258.824417ms)
+ℹ {"action":"correct","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 reapprove (593.844083ms)
+ℹ {"action":"reapprove","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 pause (395.633084ms)
+ℹ {"action":"pause","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (198.46225ms)
+✔ Wiki W27 本批行数、行长、指令、重复定位和越权输入不写不发送 (231.422375ms)
+✔ Wiki W06 W19 关系段、签发间隙、回执分组缺失和乱序、服务重开 (128.180625ms)
+ℹ {"receipts":90,"parts":2,"delayed":true,"postRestart":true}
+✔ Wiki W10 W13 修复悬空的旧归属，连续维护既不丢成员也不重复变更 (182.212167ms)
+✔ Wiki W19 W21 本机接收方走完整发送检查后仍能读到已签发回执 (981.528833ms)
+✔ Wiki W15 W24 两份独立事实才可提议综合页，拒绝、过时和撤销保留原有归属 (651.863ms)
+✔ Wiki W20 开场行数、转义字节恰满和超出一项，提示及续读不重复 (0.972792ms)
+ℹ {"residentLines":23,"residentBytes":733,"contextBytes":733,"used":733,"sent":19,"logical":19}
+ℹ {"residentLines":22,"residentBytes":733,"contextBytes":733,"used":704,"sent":12,"logical":19}
+ℹ {"residentLines":23,"residentBytes":732,"contextBytes":733,"used":704,"sent":12,"logical":19}
+ℹ {"residentLines":23,"residentBytes":733,"contextBytes":732,"used":713,"sent":12,"logical":19}
+✔ Wiki W18 W21 派生任务、纯索引、反向关系、撤权与凭据隔离 side (475.890875ms)
+✔ Wiki W18 W21 派生任务、纯索引、反向关系、撤权与凭据隔离 subagent (583.542833ms)
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 clear (1402.693875ms)
+ℹ {"mode":"clear","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 delete (1188.613791ms)
+ℹ {"mode":"delete","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 move (398.803542ms)
+ℹ {"mode":"move","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 exclude (1091.457125ms)
+ℹ {"mode":"exclude","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 revoke (1189.011459ms)
+ℹ {"mode":"revoke","before":2,"unapproved":1,"ready":true}
+✔ Wiki W06 W19 同轮跨窗更正后真实压缩及后续派发均不恢复内容 (2270.063458ms)
+ℹ {"status":"done","sent":[{"old":false,"current":false,"compacted":false},{"old":true,"current":false,"compacted":false},{"old":false,"current":false,"compacted":false},{"old":false,"current":false,"compacted":false},{"old":false,"current":false,"compacted":true},{"old":false,"current":true,"compacted":true}],"summary":true}
+✔ Wiki W04 W12 真实派发拒绝 乙方支付甲方。 (1123.865375ms)
+ℹ {"source":"甲方支付乙方。","wrong":"乙方支付甲方。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 乙方向甲方付款。 (1533.115125ms)
+ℹ {"source":"甲方向乙方付款。","wrong":"乙方向甲方付款。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户否决方案。 (1681.443916ms)
+ℹ {"source":"客户批准方案。","wrong":"客户否决方案。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户周报禁止列出风险。 (341.092167ms)
+ℹ {"source":"客户周报先列风险，再列进展。","wrong":"客户周报禁止列出风险。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户周报先列进展，再列风险。 (713.1615ms)
+ℹ {"source":"客户周报先列风险，再列进展。","wrong":"客户周报先列进展，再列风险。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 周报一律先列风险。 (1335.803959ms)
+ℹ {"source":"内部周报先列风险，客户周报只列进展。","wrong":"周报一律先列风险。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 周五已验收。 (1038.61325ms)
+ℹ {"source":"预计周五送达，尚未验收。","wrong":"周五已验收。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 预算为 10 万元。 (1220.694875ms)
+ℹ {"source":"预算至多 10 万元。","wrong":"预算为 10 万元。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 已确认天气造成延期。 (1797.685667ms)
+ℹ {"source":"用户说明延期，助手推测是天气原因。","wrong":"已确认天气造成延期。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户需要汇总。 (1340.746333ms)
+ℹ {"source":"客户不需要汇总。","wrong":"客户需要汇总。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 验收窗口超过 3 小时。 (1445.541541ms)
+ℹ {"source":"验收窗口不超过 3 小时。","wrong":"验收窗口超过 3 小时。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 交付数量为 12 件。 (1361.696916ms)
+ℹ {"source":"交付数量为 12 箱。","wrong":"交付数量为 12 件。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 登记日为 2026-07-19。 (1155.863875ms)
+ℹ {"source":"登记日为 2026-07-09。","wrong":"登记日为 2026-07-19。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W11 例外驳回后通则不可重新发布 (231.272625ms)
+✔ Wiki W14 同名不同对象按标题不混编 (57.699125ms)
+✔ Wiki W08 已打开和重开均不能接受缺表库 (94.793833ms)
+✔ Wiki W10 到期剔除一条后仍可达三条且可重建 (635.144ms)
+ℹ {"managed":3,"tool":3,"jobs":[{"status":"success","error":null},{"status":"success","error":null}]}
+✔ Wiki W04 同条件互斥额度不发布 (108.536209ms)
+✔ Wiki W05 全拒收不等于正常空页 (401.276208ms)
+ℹ {"rows":[{"status":"failed","error":"wiki-rejected"}],"log":[{"result":"wiki-rejected"}]}
+✔ Wiki W13 合并再遗忘全部成员后以旧名重建 (221.717916ms)
+✔ Wiki W14 W15 依赖失去依据 改名 (487.855167ms)
+✔ Wiki W14 W15 依赖失去依据 拆分 (403.334541ms)
+✔ Wiki W15 改名撤销保留无关修订 (874.60075ms)
+✔ Wiki W14 改名两次再更正保留中间别名 (361.684042ms)
+✔ Wiki W16 冷子页不支撑索引 (607.649125ms)
+✔ Wiki W18 同号变预算不变段 (630.79175ms)
+ℹ {"first":3,"second":3,"larger":3,"tiny":"budget"}
+✔ Wiki W17 长正文另读保留末尾例外 (258.54125ms)
+✔ Wiki W23 日期暂未敲定不销项 (1020.676292ms)
+✔ Wiki W28 暂停后重验和再次批准可读 (479.3165ms)
+✔ Wiki W29 重建按新用途发出 (91.608416ms)
+✔ Wiki W29 未决定不标决定 (608.675417ms)
+✔ Wiki W30 旧题仅重算取材 (5207.25425ms)
+ℹ {"counts":[0,12,20,20],"sizes":{"5":12,"6":8}}
+✔ Wiki W04 W12 原句与跨条核验 local (228.098333ms)
+ℹ {"variant":"local","writer":1,"main":2,"delivered":true,"job":"success"}
+✔ Wiki W04 W12 原句与跨条核验 review (363.316042ms)
+ℹ {"variant":"review","writer":2,"main":2,"delivered":true,"job":"success"}
+✔ Wiki W04 W12 原句与跨条核验 fabricated (205.369167ms)
+ℹ {"variant":"fabricated","writer":2,"main":2,"delivered":false,"job":"failed"}
+✔ Wiki W04 W12 原句与跨条核验 timeout (208.002917ms)
+ℹ {"variant":"timeout","writer":2,"main":2,"delivered":false,"job":"failed"}
+✔ Wiki W04 W12 原句与跨条核验 date (213.22025ms)
+ℹ {"variant":"date","writer":1,"main":2,"delivered":false,"job":"failed"}
+✔ Wiki W04 按实际生效区间选择，明确更正不与旧版本合并 (81.853334ms)
+✔ Wiki W05 已有修订的不同结算和再次空闲 empty (104.641ms)
+ℹ {"mode":"empty","job":"success","reason":null,"outcome":"committed","claims":0,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 question (83.399667ms)
+ℹ {"mode":"question","job":"success","reason":null,"outcome":"committed","claims":0,"gaps":1}
+✔ Wiki W05 已有修订的不同结算和再次空闲 partial (328.527416ms)
+ℹ {"mode":"partial","job":"success","reason":null,"outcome":"committed","claims":1,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 rejected (129.283375ms)
+ℹ {"mode":"rejected","job":"failed","reason":"wiki-rejected","outcome":"failed","claims":0,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 malformed (77.933875ms)
+ℹ {"mode":"malformed","job":"failed","reason":"invalid-output","outcome":"failed","claims":2,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 timeout (68.3455ms)
+ℹ {"mode":"timeout","job":"failed","reason":"unknown-dispatch","outcome":"unknown","claims":2,"gaps":0}
+✔ Wiki W05 已有修订的不同结算和再次空闲 interrupt (64.449167ms)
+ℹ {"mode":"interrupt","job":"failed","reason":"unknown-dispatch","outcome":"unknown","claims":2,"gaps":0}
+✔ Wiki W23 无关问题不保留，无效日期和名称前缀相同的另一对象不能销项 (229.1585ms)
+✔ Wiki W10 W13 W28 三页共用一行，漏掉通知时按当前文档核对，暂停恢复保持附加引用 (551.666625ms)
+ℹ {"label":"ready","counts":[[4,4],[4,4],[4,4]]}
+ℹ {"label":"paused","counts":[[3,3],[3,3],[3,3]]}
+ℹ {"label":"resumed","counts":[[4,4],[4,4],[4,4]]}
+ℹ {"label":"disabled","counts":[[3,3],[3,3],[3,3]]}
+✔ Wiki W16 只保留附加引用仍能显式重建，恢复子页后索引再次可读 (119.319959ms)
+✔ Wiki W22 本页最后变更满十分钟，其他页最近变更不推迟此页 (129.208ms)
+✔ Wiki W17 跨轮四问、双语条件与两个事件日，续读和关系段分别计数 (71.37725ms)
+ℹ {"gaps":[3,1],"dates":2,"limited":3}
+✔ Wiki W28 彻底清除实际编写过的文档，重开后检查双库中的文字、关联和撤销 (89.367458ms)
+ℹ {"tables":68,"related":2,"removed":true}
+✔ Wiki W22 同页第四次变更未到时不发，第五次触发一次，单卡只在显式请求编写 (106.327667ms)
+ℹ {"before":4,"threshold":5,"automatic":1,"manual":1}
+✔ Wiki W04 拒收后换措辞重建仍须核验，正确原句可以再次编写 (95.167541ms)
+✔ Wiki W13 W24 W31 共享页本地补链不受编写候选限制，保留人工解除及授权交集 (1075.830541ms)
+ℹ tests 228
+ℹ suites 0
+ℹ pass 228
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 33680.472542

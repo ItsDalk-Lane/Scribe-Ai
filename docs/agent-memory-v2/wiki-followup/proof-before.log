@@ -1,0 +1,65 @@
+✖ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 literal (27.804458ms)
+✖ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 denied (12.676666ms)
+✖ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 english (11.795583ms)
+✔ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 default (15.55325ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 153.503375
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55991:35
+✖ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 literal (27.804458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55999:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55991:35
+✖ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 denied (12.676666ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55999:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55991:35
+✖ Wiki W30 摘要提示不受卡片及查询参数诱导，不代替授权 english (11.795583ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55999:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

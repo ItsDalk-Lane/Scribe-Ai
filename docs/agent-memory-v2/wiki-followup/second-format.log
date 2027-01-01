@@ -1,0 +1,6 @@
+validator-only fixture 0
+validator-only missing 1
+validator-only duplicate 1
+validator-only changed 1
+validator-only emptyReason 1
+validator-only notBoolean 1

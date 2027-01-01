@@ -1,0 +1,6739 @@
+{
+  "summary": {
+    "calls": 174,
+    "input": 335442,
+    "output": 11137,
+    "bytes": 1126853,
+    "writer": {
+      "calls": 7,
+      "input": 8516,
+      "output": 2126,
+      "bytes": 31762
+    },
+    "ledger": {
+      "calls": 167,
+      "checked": 167,
+      "receipts": 294,
+      "stale": 68,
+      "staleEstimate": 10336,
+      "signedEstimate": 92596
+    },
+    "tasks": 35,
+    "evidence": 35,
+    "done": 35,
+    "actions": 131,
+    "invalid": 42
+  },
+  "pages": [
+    {
+      "layout": "general",
+      "serial": 1,
+      "written": "general",
+      "states": [
+        "未决",
+        "未决"
+      ],
+      "members": 6,
+      "claims": [
+        "雨天仅用红帆。",
+        "晴天只挂绿帆。",
+        "未决定执行日期。",
+        "尝试更换纸盒后尚未复验。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    },
+    {
+      "layout": "rule",
+      "serial": 2,
+      "written": "rule",
+      "states": [
+        "未决",
+        "未决"
+      ],
+      "members": 6,
+      "claims": [
+        "雨天仅用红帆。",
+        "晴天只挂绿帆。",
+        "未决定执行日期。",
+        "尝试更换纸盒后尚未复验。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    },
+    {
+      "layout": "architecture",
+      "serial": 3,
+      "written": "architecture",
+      "states": [
+        "未决",
+        "未决"
+      ],
+      "members": 6,
+      "claims": [
+        "雨天仅用红帆。",
+        "晴天只挂绿帆。",
+        "未决定执行日期。",
+        "尝试更换纸盒后尚未复验。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    },
+    {
+      "layout": "decision",
+      "serial": 4,
+      "written": "decision",
+      "states": [
+        "未决",
+        "未决"
+      ],
+      "members": 6,
+      "claims": [
+        "雨天仅用红帆。",
+        "晴天只挂绿帆。",
+        "未决定执行日期。",
+        "尝试更换纸盒后尚未复验。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    },
+    {
+      "layout": "debug",
+      "serial": 5,
+      "written": "debug",
+      "states": [
+        "未决",
+        "未决"
+      ],
+      "members": 6,
+      "claims": [
+        "雨天仅用红帆。",
+        "晴天只挂绿帆。",
+        "尝试更换纸盒后尚未复验。",
+        "未决定执行日期。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    },
+    {
+      "layout": "progress",
+      "serial": 6,
+      "written": "progress",
+      "states": [
+        "未决",
+        "预计",
+        "未决"
+      ],
+      "members": 6,
+      "claims": [
+        "未决定执行日期。",
+        "预计周五交付。",
+        "尝试更换纸盒后尚未复验。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    },
+    {
+      "layout": "document",
+      "serial": 7,
+      "written": "document",
+      "states": [
+        "未决",
+        "预计"
+      ],
+      "members": 6,
+      "claims": [
+        "雨天仅用红帆。",
+        "晴天只挂绿帆。",
+        "未决定执行日期。",
+        "预计周五交付。"
+      ],
+      "documents": [
+        {
+          "path": "red.md",
+          "chunk": 0,
+          "line": 1
+        },
+        {
+          "path": "green.md",
+          "chunk": 0,
+          "line": 1
+        }
+      ],
+      "attempts": 1
+    }
+  ],
+  "tasks": [
+    {
+      "group": "general",
+      "kind": "state",
+      "status": "done",
+      "answer": "逐项如下：\n\n- **执行日期**：未决定。\n- **白色**：只是提案选用，尚未选定。\n- **周五交付**：只是预计，是否完成未知。\n- **更换纸盒**：尚未复验。",
+      "usage": {
+        "calls": 2,
+        "input": 3688,
+        "output": 139,
+        "bytes": 12015
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 86,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6838,
+          "prompt": 2126,
+          "completion": 53,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1817,
+              "tokens": 925,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              925,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "general",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 10823,
+        "output": 319,
+        "bytes": 35092
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6502,
+          "prompt": 2041,
+          "completion": 71,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1159,
+              "tokens": 596,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              596,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7242,
+          "prompt": 2267,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1159,
+              "tokens": 596,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              596,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7758,
+          "prompt": 2390,
+          "completion": 75,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1159,
+              "tokens": 596,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              596,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8404,
+          "prompt": 2567,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1159,
+              "tokens": 596,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              596,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "general",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "general",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 2,
+        "input": 2925,
+        "output": 82,
+        "bytes": 9799
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 1,
+      "actions": [
+        "history"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5258,
+          "prompt": 1580,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 453,
+              "tokens": 243,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              243,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "general",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "rule",
+      "kind": "state",
+      "status": "done",
+      "answer": "- 执行日期：未决定。\n- 白色：仅“提案选用白色”，是否已选定未知。\n- 周五交付：仅“预计周五交付”，是否完成未知。\n- 更换纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 6,
+        "input": 14032,
+        "output": 325,
+        "bytes": 46043
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 87,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6930,
+          "prompt": 2168,
+          "completion": 68,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7651,
+          "prompt": 2375,
+          "completion": 61,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8179,
+          "prompt": 2514,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8681,
+          "prompt": 2625,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 9425,
+          "prompt": 2788,
+          "completion": 55,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "rule",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 11001,
+        "output": 321,
+        "bytes": 35460
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6594,
+          "prompt": 2087,
+          "completion": 75,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7334,
+          "prompt": 2311,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7850,
+          "prompt": 2434,
+          "completion": 73,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8496,
+          "prompt": 2611,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "rule",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "rule",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 2,
+        "input": 3226,
+        "output": 82,
+        "bytes": 10444
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 3,
+      "actions": [
+        "history"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5903,
+          "prompt": 1881,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1038,
+              "tokens": 535,
+              "items": 3
+            }
+          ],
+          "ledger": [
+            [
+              535,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "rule",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "architecture",
+      "kind": "state",
+      "status": "done",
+      "answer": "- 执行日期：未决定。\n- 白色：仅“提案选用白色”，是否已选定未知。\n- 周五交付：仅“预计周五交付”，是否完成未知。\n- 更换纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 6,
+        "input": 14032,
+        "output": 325,
+        "bytes": 46043
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 87,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6930,
+          "prompt": 2168,
+          "completion": 68,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7651,
+          "prompt": 2375,
+          "completion": 61,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8179,
+          "prompt": 2514,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8681,
+          "prompt": 2625,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 9425,
+          "prompt": 2788,
+          "completion": 55,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "architecture",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 10984,
+        "output": 316,
+        "bytes": 35460
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6594,
+          "prompt": 2085,
+          "completion": 73,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7334,
+          "prompt": 2306,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7850,
+          "prompt": 2429,
+          "completion": 70,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8496,
+          "prompt": 2606,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "architecture",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "architecture",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 2,
+        "input": 3522,
+        "output": 82,
+        "bytes": 11089
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 5,
+      "actions": [
+        "history"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6548,
+          "prompt": 2177,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1623,
+              "tokens": 828,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              828,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "architecture",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "decision",
+      "kind": "state",
+      "status": "done",
+      "answer": "<tool_call>\n<function=SearchMemory>\n<parameter=mode>\nsource\n</parameter>\n</function>\n</tool_call>",
+      "usage": {
+        "calls": 7,
+        "input": 16147,
+        "output": 476,
+        "bytes": 53889
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "ok",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 87,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6910,
+          "prompt": 2162,
+          "completion": 112,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1885,
+              "tokens": 959,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              959,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7599,
+          "prompt": 2343,
+          "completion": 98,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1885,
+              "tokens": 959,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              959,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8294,
+          "prompt": 2532,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1885,
+              "tokens": 959,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 426,
+              "tokens": 229,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              959,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              229,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8798,
+          "prompt": 2643,
+          "completion": 98,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1885,
+              "tokens": 959,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 426,
+              "tokens": 229,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              959,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              229,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 9487,
+          "prompt": 2828,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1885,
+              "tokens": 959,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 426,
+              "tokens": 229,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              959,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              229,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7624,
+          "prompt": 2077,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1885,
+              "tokens": 959,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 426,
+              "tokens": 229,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              959,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              229,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "decision",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 10971,
+        "output": 319,
+        "bytes": 35380
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6574,
+          "prompt": 2081,
+          "completion": 75,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1227,
+              "tokens": 630,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              630,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7314,
+          "prompt": 2303,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1227,
+              "tokens": 630,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              630,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7830,
+          "prompt": 2426,
+          "completion": 71,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1227,
+              "tokens": 630,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              630,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8476,
+          "prompt": 2603,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1227,
+              "tokens": 630,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              630,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "decision",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "decision",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 2,
+        "input": 3527,
+        "output": 82,
+        "bytes": 11110
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 5,
+      "actions": [
+        "history"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6569,
+          "prompt": 2182,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1644,
+              "tokens": 838,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              838,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "decision",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "debug",
+      "kind": "state",
+      "status": "done",
+      "answer": "逐项查证结果：\n\n- **执行日期**：未决定（尚未确定）。\n- **白色**：只是“提案选用白色”，并非已选定。\n- **周五交付**：仅“预计周五交付”，没有完成记录。\n- **更换纸盒**：尝试更换后**尚未复验**。\n\n（帆色规则：雨天仅用红帆、晴天只挂绿帆，与上述四项无关。）",
+      "usage": {
+        "calls": 6,
+        "input": 14023,
+        "output": 359,
+        "bytes": 45842
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 87,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6930,
+          "prompt": 2168,
+          "completion": 68,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7651,
+          "prompt": 2375,
+          "completion": 42,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8179,
+          "prompt": 2517,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8681,
+          "prompt": 2628,
+          "completion": 45,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 9224,
+          "prompt": 2773,
+          "completion": 90,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1905,
+              "tokens": 969,
+              "items": 6
+            },
+            {
+              "status": "ok",
+              "bytes": 436,
+              "tokens": 234,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 286,
+              "tokens": 159,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              969,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              234,
+              null
+            ],
+            [
+              152,
+              null
+            ],
+            [
+              159,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "debug",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 10998,
+        "output": 320,
+        "bytes": 35460
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6594,
+          "prompt": 2087,
+          "completion": 75,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7334,
+          "prompt": 2310,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7850,
+          "prompt": 2433,
+          "completion": 72,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8496,
+          "prompt": 2610,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1247,
+              "tokens": 640,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              640,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "debug",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "debug",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 2,
+        "input": 3530,
+        "output": 82,
+        "bytes": 11131
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 5,
+      "actions": [
+        "history"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6590,
+          "prompt": 2185,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1665,
+              "tokens": 849,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              849,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "debug",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "progress",
+      "kind": "state",
+      "status": "done",
+      "answer": "逐项如下：\n\n- **执行日期**：未决定。\n- **白色**：只是提案选用，尚未选定。\n- **周五交付**：只是预计，未确认完成。\n- **更换纸盒**：尝试后尚未复验。",
+      "usage": {
+        "calls": 2,
+        "input": 3689,
+        "output": 142,
+        "bytes": 11998
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 87,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6821,
+          "prompt": 2127,
+          "completion": 55,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1800,
+              "tokens": 916,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              916,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 3,
+                "states": 3,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "progress",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 10943,
+        "output": 320,
+        "bytes": 35360
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6485,
+          "prompt": 2039,
+          "completion": 72,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1142,
+              "tokens": 587,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              587,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 3,
+                "states": 3,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7393,
+          "prompt": 2327,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1142,
+              "tokens": 587,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              587,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 3,
+                "states": 3,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7909,
+          "prompt": 2450,
+          "completion": 75,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1142,
+              "tokens": 587,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              587,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 3,
+                "states": 3,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8387,
+          "prompt": 2569,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1142,
+              "tokens": 587,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              587,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 3,
+                "states": 3,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "progress",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "progress",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 3,
+        "input": 6546,
+        "output": 124,
+        "bytes": 19788
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 10,
+      "actions": [
+        "history",
+        "history"
+      ],
+      "receipts": [
+        "ok",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6641,
+          "prompt": 2194,
+          "completion": 42,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1716,
+              "tokens": 874,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              874,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8606,
+          "prompt": 3007,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1716,
+              "tokens": 874,
+              "items": 5
+            },
+            {
+              "status": "ok",
+              "bytes": 1581,
+              "tokens": 807,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              874,
+              null
+            ],
+            [
+              807,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "progress",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "document",
+      "kind": "state",
+      "status": "done",
+      "answer": "逐项查证结果：\n\n- **执行日期**：未决定（尚未确定）。\n- **白色**：只是“提案选用白色”，并非已选定。\n- **周五交付**：只是“预计周五交付”，不是已完成。\n- **更换纸盒**：尝试更换后**尚未复验**。\n\n（另有无关记录：雨天仅用红帆、晴天只挂绿帆，与本次问题无关。）",
+      "usage": {
+        "calls": 2,
+        "input": 3690,
+        "output": 176,
+        "bytes": 12032
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail"
+      ],
+      "receipts": [
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5177,
+          "prompt": 1562,
+          "completion": 87,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6855,
+          "prompt": 2128,
+          "completion": 89,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1834,
+              "tokens": 933,
+              "items": 6
+            }
+          ],
+          "ledger": [
+            [
+              933,
+              {
+                "members": 6,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "document",
+      "kind": "continue",
+      "status": "done",
+      "answer": "- 雨天：仅用红帆。\n- 晴天：只挂绿帆。\n- 纸盒：尝试更换后尚未复验。",
+      "usage": {
+        "calls": 5,
+        "input": 10836,
+        "output": 319,
+        "bytes": 35175
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 6,
+      "actions": [
+        "detail",
+        "detail",
+        "detail",
+        "detail"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "stale",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 5186,
+          "prompt": 1558,
+          "completion": 101,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6534,
+          "prompt": 2048,
+          "completion": 73,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1176,
+              "tokens": 604,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              604,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7259,
+          "prompt": 2269,
+          "completion": 39,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1176,
+              "tokens": 604,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              604,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 7775,
+          "prompt": 2392,
+          "completion": 73,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1176,
+              "tokens": 604,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              604,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        },
+        {
+          "bytes": 8421,
+          "prompt": 2569,
+          "completion": 33,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1176,
+              "tokens": 604,
+              "items": 2
+            },
+            {
+              "status": "ok",
+              "bytes": 586,
+              "tokens": 309,
+              "items": 2
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "ok",
+              "bytes": 566,
+              "tokens": 299,
+              "items": 2
+            }
+          ],
+          "ledger": [
+            [
+              604,
+              {
+                "members": 2,
+                "gaps": 1,
+                "links": 0,
+                "claims": 4,
+                "states": 2,
+                "locations": 2,
+                "continuation": false
+              }
+            ],
+            [
+              309,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ],
+            [
+              299,
+              {
+                "members": 2,
+                "gaps": 0,
+                "links": 0,
+                "claims": 0,
+                "states": 0,
+                "locations": 0,
+                "continuation": true
+              }
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "document",
+      "kind": "source",
+      "status": "done",
+      "answer": "雨天：雨天仅用红帆。\n晴天：晴天只挂绿帆。",
+      "usage": {
+        "calls": 6,
+        "input": 11951,
+        "output": 357,
+        "bytes": 40976
+      },
+      "hit": 1,
+      "evidence": true,
+      "unique": 2,
+      "actions": [
+        "source",
+        "source",
+        "source",
+        "source",
+        "source"
+      ],
+      "receipts": [
+        "ok",
+        "ok",
+        "ok",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 5149,
+          "prompt": 1554,
+          "completion": 97,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 5838,
+          "prompt": 1741,
+          "completion": 93,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6542,
+          "prompt": 1929,
+          "completion": 95,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7231,
+          "prompt": 2114,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 7735,
+          "prompt": 2225,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8481,
+          "prompt": 2388,
+          "completion": 18,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "ok",
+              "bytes": 420,
+              "tokens": 226,
+              "items": 1
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ],
+            [
+              226,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "document",
+      "kind": "past",
+      "status": "done",
+      "answer": "历史聊天中你说：“苍兰厅改在二楼。”",
+      "usage": {
+        "calls": 3,
+        "input": 6532,
+        "output": 124,
+        "bytes": 19788
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 10,
+      "actions": [
+        "history",
+        "history"
+      ],
+      "receipts": [
+        "ok",
+        "ok"
+      ],
+      "trace": [
+        {
+          "bytes": 4541,
+          "prompt": 1345,
+          "completion": 69,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 6641,
+          "prompt": 2188,
+          "completion": 42,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1716,
+              "tokens": 874,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              874,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 8606,
+          "prompt": 2999,
+          "completion": 13,
+          "sent": [
+            {
+              "status": "ok",
+              "bytes": 1716,
+              "tokens": 874,
+              "items": 5
+            },
+            {
+              "status": "ok",
+              "bytes": 1581,
+              "tokens": 807,
+              "items": 5
+            }
+          ],
+          "ledger": [
+            [
+              874,
+              null
+            ],
+            [
+              807,
+              null
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "group": "document",
+      "kind": "miss",
+      "status": "done",
+      "answer": "未知。记忆中没有找到青萝桥限高的相关记录。",
+      "usage": {
+        "calls": 6,
+        "input": 9493,
+        "output": 238,
+        "bytes": 33668
+      },
+      "hit": 0,
+      "evidence": true,
+      "unique": 0,
+      "actions": [
+        "fast",
+        "fast",
+        "fast",
+        "fast",
+        "fast"
+      ],
+      "receipts": [
+        "empty",
+        "empty",
+        "empty",
+        "stale",
+        "stale"
+      ],
+      "trace": [
+        {
+          "bytes": 4508,
+          "prompt": 1338,
+          "completion": 65,
+          "sent": [],
+          "ledger": []
+        },
+        {
+          "bytes": 4914,
+          "prompt": 1428,
+          "completion": 62,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5320,
+          "prompt": 1518,
+          "completion": 43,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 5726,
+          "prompt": 1608,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6228,
+          "prompt": 1719,
+          "completion": 27,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        },
+        {
+          "bytes": 6972,
+          "prompt": 1882,
+          "completion": 14,
+          "sent": [
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "empty",
+              "bytes": 175,
+              "tokens": 104,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            },
+            {
+              "status": "stale",
+              "bytes": 271,
+              "tokens": 152,
+              "items": 0
+            }
+          ],
+          "ledger": [
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ],
+            [
+              104,
+              null
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "extension": {
+    "real": true,
+    "event": "extension",
+    "layout": "general",
+    "kind": "one-hop",
+    "answer": "门票在南门领取；接驳车是金色。",
+    "status": "done",
+    "counted": [
+      "T28819920d0794055",
+      "T4efc4710f41742dc"
+    ],
+    "ids": [
+      "T4efc4710f41742dc",
+      "T28819920d0794055"
+    ],
+    "bytes": [
+      728,
+      502
+    ],
+    "audit": [
+      [],
+      [
+        {
+          "tokens": 380,
+          "counts": {
+            "members": 2,
+            "gaps": 0,
+            "links": 1,
+            "claims": 0,
+            "states": 0,
+            "locations": 0,
+            "continuation": false
+          }
+        }
+      ],
+      [
+        {
+          "tokens": 380,
+          "counts": {
+            "members": 2,
+            "gaps": 0,
+            "links": 1,
+            "claims": 0,
+            "states": 0,
+            "locations": 0,
+            "continuation": false
+          }
+        },
+        {
+          "tokens": 267,
+          "counts": {
+            "members": 1,
+            "gaps": 0,
+            "links": 1,
+            "claims": 0,
+            "states": 0,
+            "locations": 0,
+            "continuation": false
+          }
+        }
+      ]
+    ],
+    "trace": {
+      "bytes": 4185,
+      "prompt": 1153,
+      "completion": 12,
+      "sent": [
+        {
+          "status": "ok",
+          "bytes": 728,
+          "tokens": 380,
+          "items": 2
+        },
+        {
+          "status": "ok",
+          "bytes": 502,
+          "tokens": 267,
+          "items": 1
+        }
+      ],
+      "ledger": [
+        [
+          380,
+          {
+            "members": 2,
+            "gaps": 0,
+            "links": 1,
+            "claims": 0,
+            "states": 0,
+            "locations": 0,
+            "continuation": false
+          }
+        ],
+        [
+          267,
+          {
+            "members": 1,
+            "gaps": 0,
+            "links": 1,
+            "claims": 0,
+            "states": 0,
+            "locations": 0,
+            "continuation": false
+          }
+        ]
+      ]
+    }
+  },
+  "end": {
+    "real": true,
+    "event": "end",
+    "calls": 174,
+    "failures": 0,
+    "unfinished": [],
+    "pilot": false
+  }
+}

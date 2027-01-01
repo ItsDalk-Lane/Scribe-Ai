@@ -1,0 +1,28 @@
+✖ S4-FIX1-W4：小窗口真实组装按完整证据组裁减回执并保存实际交付引用 (557.321167ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 804.562
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:263809:35
+✖ S4-FIX1-W4：小窗口真实组装按完整证据组裁减回执并保存实际交付引用 (557.321167ms)
+  AssertionError [ERR_ASSERTION]: contextWindow=12288: 模型服务请求失败（request-failed）。
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:263849:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

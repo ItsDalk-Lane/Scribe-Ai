@@ -95,7 +95,7 @@ function searchLabel(mode: string) {
 	const labels: Record<string,string> = {
 		fast:ui('Fast search','快速查询','快速查詢'), detail:ui('Details','条目详情','項目詳情'),
 		relation:ui('Related entries','关联条目','關聯項目'), timeline:ui('Timeline','时间线','時間軸'),
-		source:ui('Source','来源','來源'), deep:ui('Deep recall','深度回忆','深度回憶'),
+		history:ui('Chat originals','聊天原话','聊天原文'), source:ui('Source','来源','來源'), deep:ui('Deep recall','深度回忆','深度回憶'),
 	};
 	return labels[mode] ?? ui('Memory search','记忆查询','記憶查詢');
 }
@@ -124,10 +124,18 @@ function ReceiptList({ result, dispatch, show }: {result: DeliveryResult; dispat
 			{!audit ? <p>{ui('This older request has no per-request receipt mapping.','这次旧请求没有逐笔回执关联。','這次舊請求沒有逐筆回執關聯。')}</p>
 				: !tools.length && !audit.unresolved && <p>{ui('No receipts sent','没有发送回执','沒有傳送回執')}</p>}
 			{audit && audit.unresolved > 0 && <p>{ui('Unconfirmed receipts','无法确认的回执','無法確認的回執')} × {audit.unresolved}</p>}
-			{tools.map(({receipt,tokens},i) => <article key={i}>
+			{tools.map(({receipt,tokens,wiki},i) => <article key={i}>
 				{!receipt ? <span>{reasonLabel('source')}</span> : <>
 					<strong>{receipt.tool === 'SearchMemory' ? searchLabel(receipt.mode) : ui('Memory change','记忆变更','記憶變更')}</strong>
 					<p>{statusLabel(receipt.status)} · ≈ {tokens} Token</p>
+					{wiki&&<p>{wiki.continuation?ui('Continuation','续读','續讀'):ui('First section','首段','首段')}
+						{' · '}{ui('Members','成员','成員')} {wiki.members}
+						{' · '}{ui('Links','关系','關係')} {wiki.links}
+						{' · '}{ui('Open questions','待核问题','待核問題')} {wiki.gaps}
+						{wiki.claims!==undefined&&<> · {ui('Claims','断言','斷言')} {wiki.claims}
+							{' · '}{ui('State labels','状态标签','狀態標籤')} {wiki.states}
+							{' · '}{ui('Document locations','原文位置','原文位置')} {wiki.locations}</>}
+					</p>}
 					{receipt.tool === 'SearchMemory' ? receipt.items.map(item =>
 						<p key={item.alias}>{item.alias} · {item.recordId} v{item.version} · {ui('Sources','来源','來源')} × {item.sourceFingerprints.length}</p>)
 						: receipt.id && <p>{receipt.id} {receipt.v === null ? '' : 'v'+receipt.v}</p>}

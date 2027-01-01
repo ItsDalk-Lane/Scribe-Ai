@@ -1,0 +1,2 @@
+expired live process: old lease invalid, second connection and competing process both denied
+after release: child acquired, exited without cleanup, second took generation 3

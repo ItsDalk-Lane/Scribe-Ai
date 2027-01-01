@@ -1,0 +1,35 @@
+✖ S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐规范 2.8.0 (0.960834ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 61.879042
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:11242:35
+✖ S4-CONTRACT 1：两个工具描述与深度提示正文逐字对齐规范 2.8.0 (0.960834ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /每段条数.+limit/u. Input:
+  
+  '只读查询，遵守本轮权限和用户限制。按 origin 区分来源。\n' +
+    '有多个问题时，先用快速搜索查完整问题。从主题页只得到部分依据时，继续查缺项。逐问核对后按提问顺序回答所有部分，不把主题名或关系当答案。\n' +
+    '逐字引用记忆或已保留资料时，先快速搜索相关原句，不要先读主题。按文字匹配所问内容，再用 source 传同一条记录的 id 和 ref 核对。只抄所问原句，保留句首、句末标点和空格。不要重复核对同一位置。不能读取原文就说明无法核实。\n' +
+    '仍需核实前后变化或综合多项证据，获准时可用 {"mode":"deep","query":"对象及待核实的完整问题"}。需审批，可能产生费用，pending 不重复发起。\n' +
+    '只找一句原话、发言人或出处用 {"mode":"history","query":"独特关键词"}。只查本工作区其他会话，可按日期筛选。最早指可见命中。H_ 是临时引文编号。\n' +
+    '仅查记忆传 query。timeline 和 relation 只查记忆，需 query 或 id。detail 传记录或主题 id，按回执中的主题编号跳转。还有下一段时在同一任务用 detail 和返回的 W_ 编号续读，保留原筛选。重复编号只返回原段。列表结束仍提示正文另读时，按成员编号用 detail 核对完整条件和例外。待核实问题不能当成事实。调用历史会隐藏查询参数。详情回执为 ok 且已回答问题时直接作答，不要因历史里看不到 id 而重复查询。scope 只能缩小。空结果不证明从未发生。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:11245:25)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.start (node:internal/test_runner/test:1177:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '只读查询，遵守本轮权限和用户限制。按 origin 区分来源。\n有多个问题时，先用快速搜索查完整问题。从主题页只得到部分依据时，继续查缺项。逐问核对后按提问顺序回答所有部分，不把主题名或关系当答案。\n逐字引用记忆或已保留资料时，先快速搜索相关原句，不要先读主题。按文字匹配所问内容，再用 source 传同一条记录的 id 和 ref 核对。只抄所问原句，保留句首、句末标点和空格。不要重复核对同一位置。不能读取原文就说明无法核实。\n仍需核实前后变化或综合多项证据，获准时可用 {"mode":"deep","query":"对象及待核实的完整问题"}。需审批，可能产生费用，pending 不重复发起。\n只找一句原话、发言人或出处用 {"mode":"history","query":"独特关键词"}。只查本工作区其他会话，可按日期筛选。最早指可见命中。H_ 是临时引文编号。\n仅查记忆传 query。timeline 和 relation 只查记忆，需 query 或 id。detail 传记录或主题 id，按回执中的主题编号跳转。还有下一段时在同一任务用 detail 和返回的 W_ 编号续读，保留原筛选。重复编号只返回原段。列表结束仍提示正文另读时，按成员编号用 detail 核对完整条件和例外。待核实问题不能当成事实。调用历史会隐藏查询参数。详情回执为 ok 且已回答问题时直接作答，不要因历史里看不到 id 而重复查询。scope 只能缩小。空结果不证明从未发生。',
+    expected: /每段条数.+limit/u,
+    operator: 'match',
+    diff: 'simple'
+  }

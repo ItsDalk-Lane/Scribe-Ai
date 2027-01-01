@@ -1,0 +1,19 @@
+✖ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (751.073084ms)
+ℹ {"after":[],"pages":[["车队",["M-d9d4084e3ad76c75"],["车队"]],["运输总览",["M-c3cdadd2b91b487f","M-87c28c1a56a5251b","M-a89df185a49e8d17"],["车队","车队","车队","海运"]],["车队",["M-2ee1a6b6e7b3af53"],["车队"]]],"titles":[{"title":"运输总览","aliases":"[\"海运\",\"车队\"]"},{"title":"车队","aliases":"[\"外部\",\"车队\"]"},{"title":"车队","aliases":"[\"运输总览\",\"车队\"]"}]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 837.959708
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55133:32
+✖ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (751.073084ms)
+  TypeError: Cannot read properties of undefined (reading 'edit')
+      at TestContext.<anonymous> (<work>/suite.cjs:55153:36)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)

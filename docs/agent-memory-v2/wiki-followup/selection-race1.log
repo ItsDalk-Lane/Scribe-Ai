@@ -1,0 +1,26 @@
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history-refresh (9146.366459ms)
+ℹ {"name":"南港","connected":true,"owner":"_r_38_-list","menu":"_r_38_-list"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 9316.685
+
+✖ failing tests:
+
+test at <work>/round2/focuspanel.cjs:226628:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history-refresh (9146.366459ms)
+  Error: Unable to find an element with the text: Refresh. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+      at Object.getElementError (<work>/focuspanel.cjs:226533:62)
+      at <work>/focuspanel.cjs:53448:42
+      at <work>/focuspanel.cjs:53427:21
+      at <work>/focuspanel.cjs:53464:24
+      at timeout (<work>/focuspanel.cjs:226659:76)
+      at runWithExpensiveErrorDiagnosticsDisabled (<work>/focuspanel.cjs:44572:16)
+      at checkCallback (<work>/focuspanel.cjs:53332:82)
+      at Timeout.checkRealTimersCallback (<work>/focuspanel.cjs:53326:20)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)

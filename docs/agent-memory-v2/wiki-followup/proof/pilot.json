@@ -1,0 +1,178 @@
+{
+  "eligible": {
+    "with": {
+      "n": 2,
+      "errors": 0,
+      "ok": 2,
+      "arrived": 2,
+      "tried": 2,
+      "original": 2,
+      "characters": 2,
+      "citation": 2,
+      "refused": 0,
+      "hints": 2,
+      "tools": 4,
+      "calls": 6,
+      "in": 9585,
+      "out": 406
+    },
+    "without": {
+      "n": 2,
+      "errors": 0,
+      "ok": 0,
+      "arrived": 2,
+      "tried": 0,
+      "original": 0,
+      "characters": 2,
+      "citation": 2,
+      "refused": 0,
+      "hints": 0,
+      "tools": 2,
+      "calls": 4,
+      "in": 5866,
+      "out": 195
+    },
+    "ok": [
+      100,
+      100,
+      100
+    ],
+    "original": [
+      100,
+      100,
+      100
+    ]
+  },
+  "manual": {
+    "with": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 1,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 1,
+      "tools": 2,
+      "calls": 3,
+      "in": 4799,
+      "out": 199
+    },
+    "without": {
+      "n": 1,
+      "errors": 0,
+      "ok": 0,
+      "arrived": 1,
+      "tried": 0,
+      "original": 0,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 0,
+      "tools": 1,
+      "calls": 2,
+      "in": 2937,
+      "out": 100
+    },
+    "ok": [
+      100,
+      100,
+      100
+    ],
+    "original": [
+      100,
+      100,
+      100
+    ]
+  },
+  "document": {
+    "with": {
+      "n": 1,
+      "errors": 0,
+      "ok": 1,
+      "arrived": 1,
+      "tried": 1,
+      "original": 1,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 1,
+      "tools": 2,
+      "calls": 3,
+      "in": 4786,
+      "out": 207
+    },
+    "without": {
+      "n": 1,
+      "errors": 0,
+      "ok": 0,
+      "arrived": 1,
+      "tried": 0,
+      "original": 0,
+      "characters": 1,
+      "citation": 1,
+      "refused": 0,
+      "hints": 0,
+      "tools": 1,
+      "calls": 2,
+      "in": 2929,
+      "out": 95
+    },
+    "ok": [
+      100,
+      100,
+      100
+    ],
+    "original": [
+      100,
+      100,
+      100
+    ]
+  },
+  "denied": {
+    "with": {
+      "n": 1,
+      "errors": 0,
+      "ok": 0,
+      "arrived": 1,
+      "tried": 1,
+      "original": 0,
+      "characters": 0,
+      "citation": 0,
+      "refused": 0,
+      "hints": 1,
+      "tools": 2,
+      "calls": 3,
+      "in": 4652,
+      "out": 168
+    },
+    "without": {
+      "n": 1,
+      "errors": 0,
+      "ok": 0,
+      "arrived": 1,
+      "tried": 1,
+      "original": 0,
+      "characters": 0,
+      "citation": 0,
+      "refused": 0,
+      "hints": 0,
+      "tools": 3,
+      "calls": 4,
+      "in": 5414,
+      "out": 268
+    },
+    "ok": [
+      0,
+      0,
+      0
+    ],
+    "original": [
+      0,
+      0,
+      0
+    ]
+  }
+}

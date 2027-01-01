@@ -1,0 +1,75 @@
+Thu Dec 31 12:49:17 UTC 2026
+26c102e32fdec388b849a099f165850122a9b56db1d06403814986f3cc1688d0  ../r0.tgz
+b4afb9eb172d9ec900e14275c3eedfeaddc41a6e35078844bb502b51f7770a45  ../r0.patch
+21e71af2322f744e
+
+> scribe-ai@1.2.5 build
+> node scripts/check-release.mjs && node scripts/check-ui-style.mjs --source-build && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production
+
+Release metadata verified for 1.2.5.
+遗留总数 S1=8  S2=171  S3=69  S4=0  S5=2  S6=0  S7=0  S8=1  C1=0  C2=136  C3=0  C4=0
+src/interaction/ConfirmModal.ts  C2 -1 (2 → 1)
+src/interaction/ContextPreferences.ts  C2 -5 (8 → 3)
+src/interaction/ServiceSettings.ts  C2 -9 (9 → 0)
+src/interaction/ServiceSettings.tsx  C2 +10 (0 → 10)
+src/interaction/SettingsTab.ts  C2 +9 (5 → 14)
+src/interaction/SubagentSettings.ts  C2 +1 (14 → 15)
+src/interaction/annotationSettingsUi.ts  C2 +3 (0 → 3)
+src/interaction/annotations/orphans.tsx  C2 +1 (0 → 1)
+src/interaction/completionSettingsUi.ts  C2 +10 (0 → 10)
+src/interaction/dataDirectorySettings.ts  C2 +2 (4 → 6)
+src/interaction/quickActions/actionEditor.ts  C2 +12 (0 → 12)
+src/interaction/quickActions/result.tsx  C2 +1 (0 → 1)
+src/interaction/quickActions/settings.ts  C2 +6 (0 → 6)
+src/interaction/subagentSupervisor.ts  C2 +1 (0 → 1)
+styles.css  S1 -1 (9 → 8)  S2 -4 (175 → 171)  S3 -4 (73 → 69)  S5 -1 (3 → 2)
+
+  main.js  10.7mb ⚠️
+
+⚡ Done in 297ms
+f707490b68aeeacb34a4459ef07a568dd200686c7c0744c1b43b6c777f61ce64  main.js
+Bundling test files 1–4 of 4
+✔ Wiki W15 W19 记忆中心两个入口共享稳定编号，改名必须预览确认 (138.924583ms)
+✔ Wiki W01 逐项引用 原句 (409.181208ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W01 逐项引用 相反结论 (349.623459ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"none","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W02 空结果 原成员周期复核 (318.682791ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+ℹ wiki-trace {"versions":[[1,1],[1,1]],"published":"5","archive":"invalid","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user","assistant","tool","assistant","user"],["user","user","user","assistant","tool","assistant","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W02 空结果 新增成员对照 (319.495792ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+ℹ wiki-trace {"versions":[[1,1],[1,1,1]],"published":"6","archive":"invalid","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user","assistant","tool","assistant","user"],["user","user","user","assistant","tool","assistant","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":3,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W06 W19 同轮续读前跨窗口更正未读成员使已投递的首段失效 (248.751125ms)
+✔ Wiki W06 W19 同轮续读前原成员周期撤页使已投递的首段失效 (269.168375ms)
+✔ Wiki W03 同范围可见的另一主题作为链接目标 (185.383625ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"4","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W03 时间线、相关记录、缺口从已保存页面到模型请求 (178.372667ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,1,1,1],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":true,"gaps":1}}
+✔ Wiki W03 21 条成员的编写分包和连续读取 (308.459459ms)
+ℹ wiki-trace {"versions":[[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[1]],"published":"22","archive":"valid","body":false,"states":3,"visible":2,"parts":[2,0,0,0],"requests":[["user","user","user","assistant","tool"],["user","user","user","assistant","tool","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":20,"truncated":true,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W04 限定词、说话人、顺序、日期与数量均不能改变 (3.936125ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 true (64.661291ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 false (40.798042ms)
+✔ Wiki W11 41 条分三包，末包例外使没有保留例外的概括失效 (303.299416ms)
+✔ Wiki W22 W23 新材料只唤醒同名对象，缺口有解后不再重发，撤回后重开 (182.993666ms)
+✔ Wiki W24 唯一别名修复多页入链，未知名称不建页，手工解除后不复活 (258.607625ms)
+✔ Wiki W29 六种结构按用途排列，不增加断言和证据 (0.598084ms)
+✔ Wiki W30 固定题库摘要、独立对照，无接收方调用 (8.69825ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (37.403541ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (24.821208ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (63.826709ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (109.500875ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (64.87125ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (292.90875ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (49.864042ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (177.257959ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (25.532292ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2753.801042

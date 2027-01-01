@@ -79,10 +79,10 @@ export function residentSheet(db:Db,visible:readonly MemoryV2Record[],scopes:Mem
 		rules.push(viewCard(String(row.id),Number(row.version),rowString(row,'text'),'personal',
 			ids.map(id=>id+'@'+find(id)!.version)));
 	}
-	const members=new Map<string,string[]>(),invalid=new Set<string>();
+	const members=new Map<string,string[]>();
 	for(const m of db.prepare('SELECT * FROM '+membership(db)+' ORDER BY record_id').all()) {
 		const id=String(m.topic_id),r=byId.get(String(m.record_id));
-		if(!r || r.version!==m.version) {invalid.add(id);continue;}
+		if(!r || r.version!==m.version) continue;
 		const list=members.get(id)??[];
 		list.push(r.id+'@'+r.version);
 		members.set(id,list);
@@ -91,7 +91,7 @@ export function residentSheet(db:Db,visible:readonly MemoryV2Record[],scopes:Mem
 	for(const row of db.prepare(`SELECT d.* FROM resident.directory d JOIN topics t ON t.id=d.id AND t.version=d.version
 		WHERE t.cold=0 AND t.merged_into IS NULL ORDER BY d.tier,d.uses DESC,d.last_used DESC,d.updated DESC,d.id`).all()) {
 		const id=String(row.id),line=String(row.line);
-		if(invalid.has(id)||(!members.has(id)&&!reachable.has(id))||!canTransferText(line)||/[\r\n]/u.test(line)) continue;
+		if((!members.has(id)&&!reachable.has(id))||!canTransferText(line)||/[\r\n]/u.test(line)) continue;
 		topics.push(viewCard(id,Number(row.version),line,row.scope_type as MemoryV2ScopeType,members.get(id)));
 	}
 	if(order.length) {

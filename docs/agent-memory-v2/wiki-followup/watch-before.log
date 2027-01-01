@@ -1,0 +1,28 @@
+✖ Wiki W28 管理窗口漏通知时只按新序号重读，撤权主动通知一次，重复核对不打断编辑 (42.603458ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 128.2915
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55335:32
+✖ Wiki W28 管理窗口漏通知时只按新序号重读，撤权主动通知一次，重复核对不打断编辑 (42.603458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55359:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

@@ -1,0 +1,55 @@
+Thu Dec 31 12:53:35 UTC 2026
+19d2881d0ce2d094
+Bundling test files 1–5 of 5
+✔ Wiki W15 W19 记忆中心两个入口共享稳定编号，改名必须预览确认 (143.423ms)
+✔ Wiki W01 逐项引用 原句 (536.484084ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W01 逐项引用 相反结论 (515.485708ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"none","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W02 空结果 原成员周期复核 (375.39725ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+ℹ wiki-trace {"versions":[[1,1],[1,1]],"published":"5","archive":"invalid","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user","assistant","tool","assistant","user"],["user","user","user","assistant","tool","assistant","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W02 空结果 新增成员对照 (343.829875ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+ℹ wiki-trace {"versions":[[1,1],[1,1,1]],"published":"6","archive":"invalid","body":false,"states":0,"visible":0,"parts":null,"requests":[["user","user","user","assistant","tool","assistant","user"],["user","user","user","assistant","tool","assistant","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":3,"truncated":false,"inverse":false,"summary":false,"timeline":false,"gaps":0}}
+✔ Wiki W06 W19 同轮续读前跨窗口更正未读成员使已投递的首段失效 (273.94975ms)
+✔ Wiki W06 W19 同轮续读前原成员周期撤页使已投递的首段失效 (286.356334ms)
+✔ Wiki W03 同范围可见的另一主题作为链接目标 (193.321875ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"4","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,0,0,0],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W03 时间线、相关记录、缺口从已保存页面到模型请求 (184.553ms)
+ℹ wiki-trace {"versions":[[1,1]],"published":"3","archive":"valid","body":false,"states":3,"visible":1,"parts":[1,1,1,1],"requests":[["user","user","user"],["user","user","user","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":2,"truncated":false,"inverse":false,"summary":true,"timeline":true,"gaps":1}}
+✔ Wiki W03 21 条成员的编写分包和连续读取 (311.701875ms)
+ℹ wiki-trace {"versions":[[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[1]],"published":"22","archive":"valid","body":false,"states":0,"visible":2,"parts":[2,0,0,0],"requests":[["user","user","user","assistant","tool"],["user","user","user","assistant","tool","assistant","tool"]],"tool":{"fields":["analysis","detail","excerpt","gaps","items","job","status","truncated"],"items":20,"truncated":true,"inverse":false,"summary":true,"timeline":false,"gaps":0}}
+✔ Wiki W04 限定词、说话人、顺序、日期与数量均不能改变 (3.537917ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 true (69.847458ms)
+✔ Wiki W12 跨条归纳须另一次真实请求，原句逐一核对 false (50.692458ms)
+✔ Wiki W11 41 条分三包，末包例外使没有保留例外的概括失效 (617.211042ms)
+✔ Wiki W22 W23 新材料只唤醒同名对象，缺口有解后不再重发，撤回后重开 (423.920292ms)
+✔ Wiki W24 唯一别名修复多页入链，未知名称不建页，手工解除后不复活 (215.478916ms)
+✔ Wiki W29 六种结构按用途排列，不增加断言和证据 (0.475916ms)
+✔ Wiki W30 固定题库摘要、独立对照，无接收方调用 (8.495125ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (41.04775ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (26.264833ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (66.89175ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (171.288875ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (127.565167ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (645.453208ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (70.351917ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (162.214334ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (46.448791ms)
+✔ Wiki W04 W12 真实派发拒绝 乙方支付甲方。 (357.426958ms)
+ℹ {"source":"甲方支付乙方。","wrong":"乙方支付甲方。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 乙方向甲方付款。 (298.049875ms)
+ℹ {"source":"甲方向乙方付款。","wrong":"乙方向甲方付款。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W04 W12 真实派发拒绝 客户否决方案。 (396.2515ms)
+ℹ {"source":"客户批准方案。","wrong":"客户否决方案。","calls":1,"page":[],"requests":2,"wrongSent":false}
+✔ Wiki W11 例外驳回后通则不可重新发布 (162.246417ms)
+✔ Wiki W14 同名不同对象按标题不混编 (41.0235ms)
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3187.488791

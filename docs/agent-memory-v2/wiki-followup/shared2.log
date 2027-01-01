@@ -1,0 +1,19 @@
+✔ Wiki W27 保留文档不能被编辑、取代、借用来源或提升为铁律 (40.572125ms)
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 block (315.452708ms)
+ℹ {"cause":"block","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 expire (302.547542ms)
+ℹ {"cause":"expire","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 disable (278.694166ms)
+ℹ {"cause":"disable","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 forget (271.661667ms)
+ℹ {"cause":"forget","after":[[3,3],[3,3],[3,3]],"rebuilt":[[4,4],[4,4],[4,4]],"old":3,"requests":3}
+✔ Wiki W10 三页联动检查旧回执、动态内容、标题、关系和再编写 correct (287.425167ms)
+ℹ {"cause":"correct","after":[[4,4],[4,4],[4,4]],"rebuilt":[[5,5],[5,5],[5,5]],"old":3,"requests":3}
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1580.54425

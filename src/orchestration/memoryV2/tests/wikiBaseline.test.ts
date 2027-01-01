@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test';
 import { join } from 'node:path';
 import { RESIDENT_PATH } from '../db';
 import { WIKI_SYSTEM_PROMPT, type BackgroundCard, type WikiOutput } from '../backgroundContract';
-import { day } from '../topics';
+import { day, topicSignals } from '../topics';
 import { makeService } from './fixtures';
 import { session } from './s4MemorySession';
 import { ADDRESS, payloadOf, R } from './s5Fix2Harness';
@@ -67,9 +67,11 @@ async function scenario(t: TestContext, generate: (items: BackgroundCard[], roun
 			assert.equal(published.archive, published.resident);
 			assert.ok(db.prepare('SELECT 1 FROM resident.directory WHERE id=?').get(id));
 			const received = await read();
+			const ranking=topicSignals(db,view.members,'先列风险').get(first.id)??0;
+			const tools=h.requests.at(-1)!.messages.filter(m=>m.role==='tool').map(m=>m.content);
 			const page = row?.content ? JSON.parse(String(row.content)) as WikiOutput : null;
 			t.diagnostic('wiki-trace ' + JSON.stringify({
-				versions: calls.map(c => c.versions), published: published.archive,
+				ranking,tools:tools.length,versions: calls.map(c => c.versions), published: published.archive,
 				archive: row?.status ?? 'none', body: !!topicRow.body, states: view.states.length, visible: view.summary.length,
 				parts: page && [page.summary.length, page.timeline.length, page.links.length, page.gaps.length],
 				requests: h.requests.slice(-2).map(r => r.messages.map(m => m.role)),
@@ -77,7 +79,7 @@ async function scenario(t: TestContext, generate: (items: BackgroundCard[], roun
 					inverse: received.detail?.includes(inverse), summary: received.detail?.includes('主题概要'),
 					timeline: received.detail?.includes('时间线'), gaps: received.gaps.length },
 			}));
-			return { page, status: row?.status, view, received, topicRow };
+			return { ranking,tools,page, status: row?.status, view, received, topicRow };
 		} finally { db.close(); }
 	}
 	return { ...h, id, first, add, read, inspect, advance, calls };
@@ -86,10 +88,14 @@ async function scenario(t: TestContext, generate: (items: BackgroundCard[], roun
 for (const text of [original, inverse]) void test('Wiki W01 逐项引用 ' + (text === original ? '原句' : '相反结论'), async t => {
 	const h = await scenario(t, items => claim(items, text));
 	await h.advance(600_000);
-	const { page, view, received } = await h.inspect();
+	const { page, view, received, ranking,tools } = await h.inspect();
 	assert.equal(h.calls[0]!.packet.summary[0]!.ids[0], h.first.id);
 	assert.deepEqual(received.items.map(i => i.text).sort(), [original, second].sort());
 	const accepted = text === original;
+	assert.equal(ranking,accepted?2:0);
+	assert.equal(tools.at(-1)?.includes(inverse),false);
+	assert.equal(tools.at(-1)?.includes(original),true);
+	assert.equal(tools.at(-1)?.includes('主题概要'),accepted);
 	assert.equal(page?.summary.some(s => s.text === text) ?? false, accepted);
 	assert.equal(view.summary.includes(text), accepted);
 	assert.equal(received.detail?.includes('主题概要\n' + text), accepted);
@@ -105,6 +111,7 @@ for (const change of [false, true]) void test('Wiki W02 空结果 ' + (change ? 
 	await h.advance(1);
 	const before = await h.inspect();
 	assert.equal(before.status, 'valid');
+	assert.equal(before.ranking,2);
 	assert.ok(before.received.detail?.includes('主题概要\n' + original));
 	if (change) await h.add('周报附上日期。');
 	await h.advance(7 * day);
@@ -112,6 +119,8 @@ for (const change of [false, true]) void test('Wiki W02 空结果 ' + (change ? 
 	assert.equal(h.calls.length, 2);
 	assert.deepEqual(h.calls[1]!.packet, empty());
 	assert.equal(after.status, 'invalid');
+	assert.equal(after.ranking,0);
+	assert.equal(after.tools.at(-1)?.includes('主题概要'),false);
 	assert.equal(after.page, null);
 	const members = after.view.members.map(m => [m.id, m.version]).sort();
 	if (!change) assert.deepEqual(members, before.view.members.map(m => [m.id, m.version]).sort());
@@ -172,7 +181,14 @@ void test('Wiki W03 同范围可见的另一主题作为链接目标', async t =
 	const { page } = await h.inspect();
 	assert.equal(h.calls[0]!.packet.topics![0], other);
 	assert.equal(page?.topics?.includes(other),true);
-	assert.ok((await h.memory.libraryView(h.admin)).topics.find(v=>v.id===h.id)?.proposals.some(p=>p.edit.kind==='link'));
+	const topic=(await h.memory.libraryView(h.admin)).topics.find(v=>v.id===h.id)!;
+	const proposal=topic.proposals.find(p=>p.edit.kind==='link');
+	assert.ok(proposal);
+	const edit={id:h.id,version:topic.version,edit:proposal.edit};
+	const preview=await h.memory.editWiki(h.admin,edit);
+	await h.memory.editWiki(h.admin,{...edit,confirm:preview.confirm});
+	assert.ok((await h.read()).detail?.includes(other));
+	assert.ok(h.requests.at(-1)?.messages.some(m=>m.role==='tool'&&m.content.includes(other)));
 });
 
 void test('Wiki W03 时间线、相关记录、缺口从已保存页面到模型请求', async t => {
@@ -183,6 +199,8 @@ void test('Wiki W03 时间线、相关记录、缺口从已保存页面到模型
 	assert.deepEqual(page?.timeline, h.calls[0]!.packet.timeline);
 	assert.deepEqual(page?.links, h.calls[0]!.packet.links);
 	assert.deepEqual(page?.gaps, [gap]);
+	const tool=h.requests.at(-1)!.messages.filter(m=>m.role==='tool').at(-1)!.content;
+	for(const part of [date,event,gap,'相关记忆',page.links[0]!]) assert.ok(tool.includes(part));
 	assert.deepEqual([received.detail?.includes('时间线'), received.detail?.includes('相关记忆'), received.gaps.includes(gap)],
 		[true,true,true]);
 });
@@ -204,4 +222,9 @@ void test('Wiki W03 21 条成员的编写分包和连续读取', async t => {
 	assert.equal(received.items.length, 20);
 	assert.equal(received.truncated, true);
 	assert.deepEqual(seen,new Set(view.members.map(i=>i.id)));
+	const tools=h.requests.at(-1)!.messages.filter(m=>m.role==='tool');
+	assert.equal(tools.length,2);
+	for(const m of view.members)assert.equal(tools.filter(r=>r.content.includes(m.id)).length>=1,true);
+	const last=view.members.find(m=>!received.items.some(i=>i.id===m.id))!;
+	assert.ok(tools[1]!.content.includes(last.summary));
 });

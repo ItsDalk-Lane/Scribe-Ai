@@ -1,0 +1,298 @@
+✖ Wiki W21 入口、查询、签发与回执重验 agent (97.247625ms)
+✖ Wiki W21 入口、查询、签发与回执重验 dialog (61.144834ms)
+✖ Wiki W21 入口、查询、签发与回执重验 note (55.503417ms)
+✖ Wiki W21 入口、查询、签发与回执重验 plan (57.12575ms)
+✖ Wiki W21 入口、查询、签发与回执重验 side (58.185375ms)
+✖ Wiki W21 入口、查询、签发与回执重验 subagent (55.471125ms)
+✖ Wiki W21 入口、查询、签发与回执重验 off (55.512541ms)
+✖ Wiki W21 入口、查询、签发与回执重验 review (57.260167ms)
+✖ Wiki W21 入口、查询、签发与回执重验 selection (57.651ms)
+✖ Wiki W21 入口、查询、签发与回执重验 automation (54.986958ms)
+✖ Wiki W21 入口、查询、签发与回执重验 goal (54.299209ms)
+✖ Wiki W21 入口、查询、签发与回执重验 notice (53.294083ms)
+✖ Wiki W21 入口、查询、签发与回执重验 deep (52.668375ms)
+✖ Wiki W21 入口、查询、签发与回执重验 extract (52.620416ms)
+✖ Wiki W21 入口、查询、签发与回执重验 consolidate (55.906875ms)
+✖ Wiki W21 入口、查询、签发与回执重验 wiki (54.163417ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 0
+ℹ fail 16
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1020.567875
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 agent (97.247625ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 dialog (61.144834ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 note (55.503417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 plan (57.12575ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 side (58.185375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 subagent (55.471125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 off (55.512541ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 review (57.260167ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 selection (57.651ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 automation (54.986958ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 goal (54.299209ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 notice (53.294083ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 deep (52.668375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 extract (52.620416ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 consolidate (55.906875ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55200:34
+✖ Wiki W21 入口、查询、签发与回执重验 wiki (54.163417ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  'empty' !== 'ok'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55231:27)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'empty',
+    expected: 'ok',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

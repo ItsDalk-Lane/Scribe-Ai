@@ -1,0 +1,56 @@
+Bundling test files 1–1 of 1
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (82.645875ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (86.809959ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (148.373167ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (197.870875ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (82.491292ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (274.470916ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (74.875667ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (224.221208ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (66.411375ms)
+✔ Wiki W15 预览后独立页更正和新增不干扰撤销，拆分只移动主成员 (208.551709ms)
+✔ Wiki W21 主任务正常，跨工作区、换接收方、普通对话及计划不越权 (123.168416ms)
+✔ Wiki W27 W28 真实知识库变更订阅、暂停重验、同位置不同文件与接收方撤回 (320.136917ms)
+✔ Wiki W28 彻底清除后另一主题重选相同行也不能绕过抑制，另一条保留 (100.733958ms)
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 merge (316.577417ms)
+ℹ {"action":"merge","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 purpose (416.665542ms)
+ℹ {"action":"purpose","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 correct (638.713542ms)
+ℹ {"action":"correct","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 reapprove (498.101417ms)
+ℹ {"action":"reapprove","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 pause (380.416292ms)
+ℹ {"action":"pause","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (226.985625ms)
+✔ Wiki W27 本批行数、行长、指令、重复定位和越权输入不写不发送 (28.563083ms)
+✔ Wiki W06 W19 关系段、签发间隙、回执分组缺失和乱序、服务重开 (136.710541ms)
+ℹ {"receipts":90,"parts":2,"delayed":true,"postRestart":true}
+✔ Wiki W10 W13 修复悬空的旧归属，连续维护既不丢成员也不重复变更 (140.835916ms)
+✔ Wiki W19 W21 本机接收方走完整发送检查后仍能读到已签发回执 (383.827459ms)
+✔ Wiki W15 W24 两份独立事实才可提议综合页，拒绝、过时和撤销保留原有归属 (193.112458ms)
+✔ Wiki W20 开场行数、转义字节恰满和超出一项，提示及续读不重复 (0.742042ms)
+ℹ {"residentLines":23,"residentBytes":733,"contextBytes":733,"used":733,"sent":19,"logical":19}
+ℹ {"residentLines":22,"residentBytes":733,"contextBytes":733,"used":704,"sent":12,"logical":19}
+ℹ {"residentLines":23,"residentBytes":732,"contextBytes":733,"used":704,"sent":12,"logical":19}
+ℹ {"residentLines":23,"residentBytes":733,"contextBytes":732,"used":713,"sent":12,"logical":19}
+✔ Wiki W18 W21 派生任务、纯索引、反向关系、撤权与凭据隔离 side (192.314875ms)
+✔ Wiki W18 W21 派生任务、纯索引、反向关系、撤权与凭据隔离 subagent (159.422375ms)
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 clear (541.902084ms)
+ℹ {"mode":"clear","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 delete (367.395ms)
+ℹ {"mode":"delete","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 move (494.831125ms)
+ℹ {"mode":"move","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 exclude (408.940417ms)
+ℹ {"mode":"exclude","before":2,"unapproved":1,"ready":true}
+✔ Wiki W28 真索引发生变更后同路径同内容重建，不能沿用旧授权 revoke (223.809291ms)
+ℹ {"mode":"revoke","before":2,"unapproved":1,"ready":true}
+ℹ tests 32
+ℹ suites 0
+ℹ pass 32
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 7891.411875

@@ -1,0 +1,12 @@
+✔ Wiki W26 问题关联到用户选择的历史任务，不能换主题版本或扩大批次 (135.371417ms)
+ℹ {"history":[["success",0]],"suggested":1}
+✔ Wiki W26 仅追溯当前有权读取的历史写入，预览和重放不重复计费 (99.834916ms)
+ℹ {"suggested":2,"approved":1,"status":"success","linked":1}
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 321.324083

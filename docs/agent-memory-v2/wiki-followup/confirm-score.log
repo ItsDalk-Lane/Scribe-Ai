@@ -1,0 +1,16 @@
+{
+  received: 600,
+  scored: 600,
+  missing: 0,
+  attempts: 1735,
+  archived: true,
+  replayed: false
+}
+{
+  received: 600,
+  scored: 600,
+  missing: 0,
+  attempts: 1735,
+  archived: true,
+  replayed: true
+}

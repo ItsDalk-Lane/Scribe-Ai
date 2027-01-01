@@ -1,0 +1,14 @@
+
+> scribe-ai@1.2.5 lint
+> eslint . && npm run check:ui
+
+
+<project>/src/orchestration/memoryV2/tests/wikiMaintenance.test.ts
+  252:46  error  This assertion is unnecessary since it does not change the type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+<project>/src/orchestration/memoryV2/tests/wikiNative.ts
+  46:20  warning  Unexpected use of 'fetch'. Use the built-in `requestUrl` function instead of `fetch` for network requests in Obsidian  no-restricted-globals
+
+✖ 2 problems (1 error, 1 warning)
+  1 error and 0 warnings potentially fixable with the `--fix` option.
+

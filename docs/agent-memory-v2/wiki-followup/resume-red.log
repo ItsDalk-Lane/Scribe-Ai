@@ -1,0 +1,54 @@
+✖ Wiki W29 续读漏参只在上一段仍有效时提醒 next (929.128125ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["ok","stale"]},{"hint":false,"stop":false,"status":["ok","stale","ok"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 finished (1652.080625ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["ok","stale"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 changed (1530.069959ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["stale","stale"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 switch-mode (654.858042ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["ok","stale"]}]
+✖ Wiki W29 续读漏参只在上一段仍有效时提醒 repeat (751.183584ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["ok","stale"]},{"hint":false,"stop":true,"status":["ok","stale","stale"]}]
+ℹ tests 5
+ℹ suites 0
+ℹ pass 3
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5699.360292
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:205159:35
+✖ Wiki W29 续读漏参只在上一段仍有效时提醒 next (929.128125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:205191:30)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:205159:35
+✖ Wiki W29 续读漏参只在上一段仍有效时提醒 repeat (751.183584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  false !== true
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:205191:30)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

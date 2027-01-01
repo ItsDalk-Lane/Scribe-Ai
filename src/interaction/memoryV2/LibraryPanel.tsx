@@ -32,9 +32,11 @@ function RuleEditor({data,row,visible}:{data:CenterData;row?:RuleRow;visible?:bo
 }
 
 export function LibraryPanel({data,rules}:{data:CenterData;rules:boolean}) {
+	// 重查数据时只保留所选编号，正文、预览及许可均由当次可见列表重新生成。
+	const selection=useState('');
 	const {service,context,revision,readOnly}=data;
 	const load=useCallback(async()=>{
-		const view=await service.libraryView(context);
+		const view=await service.libraryView(context,!rules);
 		const rows=rules&&!readOnly?await service.listRules(context):[];
 		return {view,rows,revision};
 	},[service,context,revision,rules,readOnly]);
@@ -61,6 +63,6 @@ export function LibraryPanel({data,rules}:{data:CenterData;rules:boolean}) {
 			{view.candidates.map(c=><div className="mvc-source" key={c.id}><Action onClick={()=>data.showRecord(c.id)}>{c.summary}</Action>
 				<small>{t('Independent tasks','独立任务','獨立任務')} {c.supports} · {c.demoted?t('Awaiting new evidence','降级后等待新证据','降級後等待新證據'):t('Requires two independent confirmations','需要两个独立任务印证','需要兩個獨立任務印證')}</small></div>)}
 		</>:<><h3>{t('Topic directory','主题目录','主題目錄')} · {topics.length}</h3>
-			<WikiPanel data={data} topics={topics} visible={visible}/></>}
+			<WikiPanel isCurrent={view.isCurrent} selection={selection} data={data} topics={topics} visible={visible}/></>}
 	</section>;
 }

@@ -1,0 +1,11 @@
+
+> scribe-ai@1.2.5 lint
+> eslint . && npm run check:ui
+
+
+<project>/src/interaction/memoryV2/WikiPanel.tsx
+  302:33  error  Promise returned in function argument where a void return was expected  @typescript-eslint/no-misused-promises
+  304:31  error  Promise returned in function argument where a void return was expected  @typescript-eslint/no-misused-promises
+
+✖ 2 problems (2 errors, 0 warnings)
+

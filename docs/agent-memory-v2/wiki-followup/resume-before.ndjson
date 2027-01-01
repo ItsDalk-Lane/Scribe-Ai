@@ -1,0 +1,2 @@
+{"mode":"seed","apiVersion":"1.16.2","platform":"darwin","arch":"arm64","electron":"45.3.4","node":"24.22.3","sha256":"f707490b68aeeacb34a4459ef07a568dd200686c7c0744c1b43b6c777f61ce64","plugin":"1.2.5","before":null,"available":true,"first":1,"schema":8}
+{"mode":"verify","apiVersion":"1.16.2","platform":"darwin","arch":"arm64","electron":"45.3.4","node":"24.22.3","sha256":"669321dd3206b0fc805e12fca7c46075c77437ec1fadd50b0236fa522a328d2a","plugin":"1.2.5","before":8,"available":true,"error":"Error: no such table: wiki_sources"}

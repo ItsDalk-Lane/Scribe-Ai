@@ -1,0 +1,54 @@
+✔ Wiki W20 真实会话的发送边界与主题热度 index (298.732292ms)
+ℹ {"mode":"index","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17482,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[260],"recall":0,"packet":18034,"bytes":1563,"tokens":798,"dispatched":1}],"actual":["Tad27f69240b6ae96"],"expected":["Tad27f69240b6ae96"],"other":"T617ee470cdc04c20","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":146,"page":{"members":0,"gaps":0,"links":2,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 edge (439.886791ms)
+ℹ {"mode":"edge","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17482,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[454],"recall":0,"packet":18256,"bytes":1757,"tokens":895,"dispatched":1},{"turn":2,"tool":[454,677],"recall":0,"packet":19283,"bytes":2436,"tokens":1234,"dispatched":1},{"turn":3,"tool":[454,677,454],"recall":0,"packet":20057,"bytes":2892,"tokens":1462,"dispatched":1}],"actual":["Tb45e3a9f8ede44b6","Tb881b99779824bdf"],"expected":["Tb45e3a9f8ede44b6","Tb881b99779824bdf"],"other":"T1967d90cc6364e7b","attempts":4,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":243,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":243,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":355,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":243,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":355,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":243,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 trim (1053.225458ms)
+ℹ {"mode":"trim","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17456,"bytes":1278,"tokens":655,"dispatched":1}],"actual":[],"expected":[],"other":"Tf8f5c522522847af","attempts":1,"audits":[{"trim":3,"directory":29,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 cancel (510.067292ms)
+ℹ {"mode":"cancel","status":"cancelled","observed":[{"turn":0,"tool":[],"recall":114,"packet":17765,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"T852f8271578443f6","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 failure (241.22675ms)
+ℹ {"mode":"failure","status":"failed","observed":[{"turn":0,"tool":[],"recall":114,"packet":17765,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"T50735d3a8b4445bf","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 unknown (429.842375ms)
+ℹ {"mode":"unknown","status":"failed","observed":[{"turn":0,"tool":[],"recall":114,"packet":17765,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["T975881f1d9e9414b"],"expected":["T975881f1d9e9414b"],"other":"Tac3d45ea93be484f","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 retry (403.808ms)
+ℹ {"mode":"retry","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":17765,"bytes":1497,"tokens":765,"dispatched":2}],"actual":["Tcaf0968abdce4dbf"],"expected":["Tcaf0968abdce4dbf"],"other":"T3aaac694c8ba4c51","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 direct (626.746334ms)
+ℹ {"mode":"direct","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":17765,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["T5d471834c5044ffa"],"expected":["T5d471834c5044ffa"],"other":"T394ba71554734b20","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W21 最终载荷授权时再次核对 ok (388.924208ms)
+ℹ {"stage":"ok","changed":true,"blocked":false,"calls":2,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 turn-off (551.650583ms)
+ℹ {"stage":"turn-off","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 edit (515.443958ms)
+ℹ {"stage":"edit","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 route (461.699833ms)
+ℹ {"stage":"route","changed":true,"blocked":true,"calls":5,"dispatched":1,"leak":0,"status":"failed","error":"传输前记忆接收方或外发权限已变化。"}
+✔ Wiki W21 最终载荷授权时再次核对 alter (443.692417ms)
+ℹ {"stage":"alter","changed":true,"blocked":true,"calls":3,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 dynamic (465.631916ms)
+ℹ {"stage":"dynamic","changed":true,"blocked":true,"calls":2,"dispatched":1,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 doc (510.525959ms)
+ℹ {"stage":"doc","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 最终载荷授权时再次核对 history (541.620833ms)
+ℹ {"stage":"history","changed":true,"blocked":true,"calls":4,"dispatched":2,"leak":0,"status":"done"}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 agent (1590.289458ms)
+ℹ {"entry":"agent","status":"done","turn":8,"sent":[{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok"],"bytes":2021},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok"],"bytes":2376},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok"],"bytes":2826},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok"],"bytes":3091},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":3550},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok","ok"],"bytes":3922},{"channel":"agent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok","ok","ok"],"bytes":4283}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 side (601.263166ms)
+ℹ {"entry":"side","status":"done","side":"done","turn":6,"sent":[{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":2040},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok"],"bytes":2745},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok"],"bytes":3100},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok"],"bytes":3550},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok"],"bytes":3815},{"channel":"side","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":4274}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 subagent (1068.227584ms)
+ℹ {"entry":"subagent","status":"done","turn":7,"sent":[{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1504},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1474},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok"],"bytes":2179},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok"],"bytes":2534},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok"],"bytes":2984},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok"],"bytes":3249},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":3708},{"channel":"subagent","tools":["SearchMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":["ok","ok","ok","ok","ok"],"bytes":3946}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 child-off (621.698417ms)
+ℹ {"entry":"child-off","status":"done","turn":0,"sent":[{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1316},{"channel":"parent","tools":["SearchMemory","WriteMemory"],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1504},{"channel":"child-off","tools":[],"workspace":false,"sessionText":false,"note":false,"statuses":[],"bytes":1113},{"channel":"child-off","tools":[],"workspace":false,"sessionText":false,"note":false,"statuses":[],"bytes":1351}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 dialog (274.42475ms)
+ℹ {"entry":"dialog","status":"done","turn":0,"sent":[{"channel":"dialog","tools":["WriteMemory"],"workspace":false,"sessionText":true,"note":false,"statuses":[],"bytes":576}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 note (229.115709ms)
+ℹ {"entry":"note","status":"done","turn":0,"sent":[{"channel":"note","tools":["WriteMemory"],"workspace":false,"sessionText":true,"note":true,"statuses":[],"bytes":822}]}
+✔ Wiki W21 真实提交与连续页面、索引、回链、历史及资料权限 plan (401.3465ms)
+ℹ {"entry":"plan","status":"done","turn":0,"sent":[{"channel":"plan","tools":[],"workspace":true,"sessionText":true,"note":false,"statuses":[],"bytes":1528}]}
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 12843.211167

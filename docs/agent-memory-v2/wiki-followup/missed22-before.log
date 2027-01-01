@@ -1,0 +1,42 @@
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-missed (3254.69025ms)
+✔ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history-missed (2984.007125ms)
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block-missed (6110.372583ms)
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget-history-missed (6112.133541ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 18637.758375
+
+✖ failing tests:
+
+test at <work>/round2/panel.cjs:226582:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 block-missed (6110.372583ms)
+  Error: Unable to find an element with the text: Underlying memories · 3. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+      at Object.getElementError (<work>/panel.cjs:226487:62)
+      at <work>/panel.cjs:53448:42
+      at <work>/panel.cjs:53427:21
+      at <work>/panel.cjs:53464:24
+      at timeout (<work>/panel.cjs:226613:76)
+      at runWithExpensiveErrorDiagnosticsDisabled (<work>/panel.cjs:44572:16)
+      at checkCallback (<work>/panel.cjs:53332:82)
+      at Timeout.checkRealTimersCallback (<work>/panel.cjs:53326:20)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)
+
+test at <work>/round2/panel.cjs:226582:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 forget-history-missed (6112.133541ms)
+  Error: Unable to find an element with the text: Underlying memories · 3. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+      at Object.getElementError (<work>/panel.cjs:226487:62)
+      at <work>/panel.cjs:53448:42
+      at <work>/panel.cjs:53427:21
+      at <work>/panel.cjs:53464:24
+      at timeout (<work>/panel.cjs:226613:76)
+      at runWithExpensiveErrorDiagnosticsDisabled (<work>/panel.cjs:44572:16)
+      at checkCallback (<work>/panel.cjs:53332:82)
+      at Timeout.checkRealTimersCallback (<work>/panel.cjs:53326:20)
+      at listOnTimeout (node:internal/timers:605:17)
+      at process.processTimers (node:internal/timers:541:7)

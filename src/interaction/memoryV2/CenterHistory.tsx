@@ -1,3 +1,4 @@
+import type { WikiQuestionTarget } from '../../orchestration/memoryV2/types';
 import { useMemo, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { tr } from '../locales/translate';
@@ -174,6 +175,7 @@ function Changes({data}:{data:CenterData}) {
 
 export function CenterHistory({data}:{data:CenterData}) {
 	const [page,setPage]=useState('review');
+	const [wiki,setWiki]=useState<WikiQuestionTarget>();
 	// 消息账本按宿主提供的库根归组，系统真实路径可能带有额外的目录前缀。
 	const historyPath = page==='history-search' && data.workspace?.root && data.host
 		? memoryWorkspaceRoot(data.host.app) : data.workspace?.canonicalPath;
@@ -193,11 +195,11 @@ export function CenterHistory({data}:{data:CenterData}) {
 	];
 	return <div className="mvc-history">
 		<nav className="mvc-sections" aria-label={t('Organize & history','整理与历史','整理與歷程')}>
-			{pages.map(([id,label])=><Button key={id} variant="ghost" disabled={data.busy} aria-pressed={id===page} onClick={()=>setPage(id)}>{label}</Button>)}
+			{pages.map(([id,label])=><Button key={id} variant="ghost" disabled={data.busy} aria-pressed={id===page} onClick={()=>{setWiki(undefined);setPage(id);}}>{label}</Button>)}
 		</nav>
 		<div className="mvc-history-content" key={page}>
 			{page==='review' && <ReviewQueue data={data}/>}
-			{page==='topics' && <CenterTopics data={data} history={()=>setPage('extract')}/>}
+			{page==='topics' && <CenterTopics data={data} history={target=>{setWiki(target);setPage('extract');}}/>}
 			{page==='suggestions' && <CenterSuggestions data={data}/>}
 			{page==='history-search' && data.host && data.workspace && historyPath && <section className="mvc-stack">
 				<h2>{t('Chat originals','聊天原话','聊天原文')}</h2>
@@ -210,7 +212,7 @@ export function CenterHistory({data}:{data:CenterData}) {
 					'在记忆详情中选择来源，核验后定位原话。','在記憶詳情中選擇來源，驗證後定位原文。')}</small>
 				<Records data={data} records={data.records.filter(r=>r.sourceIds.length && r.status!=='forgotten' && r.status!=='purged')}/>
 			</section>}
-			{page==='extract' && <CenterExtraction data={data}/>}
+			{page==='extract' && <CenterExtraction key={JSON.stringify([data.workspace?.key,wiki])} data={data} wiki={wiki}/>}
 			{page==='jobs' && <CenterQueue data={data}/>}
 			{page==='changes' && <Changes data={data}/>}
 			{page==='removed' && <section className="mvc-stack">

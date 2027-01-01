@@ -1,0 +1,35 @@
+{
+  minimumBytes: 17571,
+  maxBytes3: 17502,
+  budget: 42,
+  overheadBytes: 17460
+}
+✖ Wiki W20 真实会话的发送边界与主题热度 trim (518.034791ms)
+ℹ {"mode":"trim","status":"failed","error":"本次指令、写作规则或工具请求超出当前模型上下文预算，请缩小范围或调大模型上下文窗口后重试。","observed":[],"actual":[],"expected":[],"other":"T6ddf86f2c61a4c8e","attempts":0,"audits":[]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 702.18875
+
+✖ failing tests:
+
+test at <work>/round2/probe-gap.cjs:204809:35
+✖ Wiki W20 真实会话的发送边界与主题热度 trim (518.034791ms)
+  AssertionError [ERR_ASSERTION]: 本次指令、写作规则或工具请求超出当前模型上下文预算，请缩小范围或调大模型上下文窗口后重试。
+  
+  'failed' !== 'done'
+  
+      at TestContext.<anonymous> (<work>/probe-gap.cjs:204900:30)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'failed',
+    expected: 'done',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

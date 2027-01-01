@@ -1,0 +1,49 @@
+✔ Wiki W15 W20 多次合并保持人工标题，旧号压平，任务去重，预览与撤销不吞并发读取 (166.455209ms)
+ℹ {"redirects":[{"merged_into":"T4348dfbc990e4d8b"},{"merged_into":"T4348dfbc990e4d8b"}],"impact":{"id":"Td342b789634948f8","protectedTitle":true,"assignments":0,"tasksBefore":1,"tasksAfter":2,"before":1,"after":2,"withdrawn":false,"removed":[],"added":[]},"conflicts":2,"independent":1}
+✔ Wiki W07 晚到的success不覆盖另一连接的rule (32.152583ms)
+ℹ {"kind":"rule","reply":"success","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的rule (27.232791ms)
+ℹ {"kind":"rule","reply":"empty","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的rule (27.192084ms)
+ℹ {"kind":"rule","reply":"failure","sends":1,"jobs":[{"status":"failed","error":"network","dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的success不覆盖另一连接的newer (30.588541ms)
+ℹ {"kind":"newer","reply":"success","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的newer (28.673042ms)
+ℹ {"kind":"newer","reply":"empty","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的newer (28.151083ms)
+ℹ {"kind":"newer","reply":"failure","sends":1,"jobs":[{"status":"failed","error":"network","dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的success不覆盖另一连接的withdraw (28.371917ms)
+ℹ {"kind":"withdraw","reply":"success","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的withdraw (28.608ms)
+ℹ {"kind":"withdraw","reply":"empty","sends":1,"jobs":[{"status":"stale","error":"version-changed","dispatch_outcome":"received"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的withdraw (28.971ms)
+ℹ {"kind":"withdraw","reply":"failure","sends":1,"jobs":[{"status":"failed","error":"network","dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的success不覆盖另一连接的lost (26.552458ms)
+ℹ {"kind":"lost","reply":"success","sends":1,"jobs":[{"status":"running","error":null,"dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的empty不覆盖另一连接的lost (28.036334ms)
+ℹ {"kind":"lost","reply":"empty","sends":1,"jobs":[{"status":"running","error":null,"dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 晚到的failure不覆盖另一连接的lost (33.536833ms)
+ℹ {"kind":"lost","reply":"failure","sends":1,"jobs":[{"status":"running","error":null,"dispatch_outcome":"unknown"}],"checkpoint":[{"seq":1,"done":0},{"seq":2,"done":0}]}
+✔ Wiki W07 合规空页不重发，更换核验规则后相同材料可以再次核验 (70.746208ms)
+✔ Wiki W24 同一问题共用同一版本才归组，移除多余导航保留唯一事实和人工选择 (239.633458ms)
+ℹ {"questions":3,"groups":2,"removed":[{"id":"T02c6dcf0b9c841f3","protectedTitle":false,"assignments":1,"tasksBefore":0,"tasksAfter":0,"before":3,"after":3,"withdrawn":false,"removed":[{"id":"Tbd5d5bd8cd02485f","kind":"related","title":"游艇","version":5,"incoming":false}],"added":[]},{"id":"Tbd5d5bd8cd02485f","protectedTitle":false,"assignments":0,"tasksBefore":0,"tasksAfter":0,"before":2,"after":2,"withdrawn":false,"removed":[{"id":"T02c6dcf0b9c841f3","kind":"related","title":"日历","version":7,"incoming":false}],"added":[]}],"manualRestored":true}
+✔ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (106.426167ms)
+✔ Wiki W27 单批核对只向已确认接收方送一次，不落地，拦截重试与成文冒充原话 (29.085542ms)
+ℹ {"tables":65,"calls":1,"selected":[1],"budget":{"input":1613,"output":1024,"wireLimit":24576,"attempts":1}}
+✔ Wiki W27 核对中断及最终载荷复验 oversize (16.69575ms)
+✔ Wiki W27 核对中断及最终载荷复验 mutate (15.629375ms)
+✔ Wiki W27 核对中断及最终载荷复验 cancel (17.22625ms)
+✔ Wiki W27 核对中断及最终载荷复验 interrupted (15.582833ms)
+✔ Wiki W27 核对中断及最终载荷复验 returned (17.408375ms)
+✔ Wiki W21 W27 W28 只读取当下获准的一行，撤权重授后搜索、原文、详情、动态旧凭据均不可恢复 (66.940834ms)
+ℹ {"tickets":3,"restored":1,"fresh":2}
+✔ Wiki W27 W28 文档向量单独授权，换模型不沿用，清除只删除关联缓存，未完成清理重启再试 (194.489417ms)
+ℹ {"vectors":[1,2,1,2,1,2,1],"calls":3,"survived":1,"recovered":true}
+ℹ tests 24
+ℹ suites 0
+ℹ pass 24
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1394.342083

@@ -1,0 +1,66 @@
+{
+  "stats": [
+    {
+      "arm": "short",
+      "n": 30,
+      "first": 30,
+      "both": 18,
+      "fast": 30,
+      "errors": 0,
+      "input": 40419,
+      "output": 2293
+    },
+    {
+      "arm": "shortDir",
+      "n": 30,
+      "first": 30,
+      "both": 5,
+      "fast": 30,
+      "errors": 0,
+      "input": 43247,
+      "output": 2083
+    },
+    {
+      "arm": "full",
+      "n": 30,
+      "first": 30,
+      "both": 21,
+      "fast": 30,
+      "errors": 0,
+      "input": 40569,
+      "output": 2336
+    },
+    {
+      "arm": "fullDir",
+      "n": 30,
+      "first": 30,
+      "both": 3,
+      "fast": 30,
+      "errors": 0,
+      "input": 43397,
+      "output": 2029
+    }
+  ],
+  "effects": {
+    "shortDir-short": [
+      -43.33,
+      -73.33,
+      -13.33
+    ],
+    "fullDir-full": [
+      -60,
+      -90,
+      -30
+    ],
+    "full-short": [
+      10,
+      0,
+      30
+    ],
+    "fullDir-shortDir": [
+      -6.67,
+      -30,
+      10
+    ]
+  }
+}

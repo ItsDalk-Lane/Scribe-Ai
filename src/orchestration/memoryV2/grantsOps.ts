@@ -2,7 +2,7 @@ import { currentRoute, routeDigest } from './recipientConsent';
 import { randomUUID } from 'node:crypto';
 import { databaseVersion, inTransaction, MEMORY_V2_SCHEMA_VERSION } from './db';
 import {
-	actorOf, libraryIdOf, readLibrarySettings, workspaceBindingFor, workspaceKeyOf,
+	actorOf, assertContextWritable, libraryIdOf, readLibrarySettings, workspaceBindingFor, workspaceKeyOf,
 } from './internal';
 import {
 	entryPolicy, evaluateGrantPure, emptyPurposeGrants, historyRunEligibility, narrowPurposes,
@@ -237,7 +237,7 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 		};
 		const parentId = input.parentGrantId ?? input.parentGrant?.id;
 		let purposes: Record<MemoryV2Purpose, MemoryV2PurposeGrant>;
-		if (input.capturedBy === 'steer' && !parentId) {
+		if ((input.capturedBy === 'steer'||effectiveEntry==='subagent') && !parentId) {
 			purposes = rejectAll('missing-parent-grant', 'missing');
 		} else if (input.capturedBy === 'steer' && input.queueGrantMissing) {
 			purposes = rejectAll('missing-queue-grant');
@@ -299,6 +299,13 @@ export async function captureGrant(rt: MemoryV2Internal, ctx: MemoryV2Context | 
 				purposes = rejectAll('missing-parent-grant', 'missing');
 			} else {
 				parentRowForNarrowing = ancestry[0];
+				if(effectiveEntry==='subagent'&&input.capturedBy!=='steer') {
+					const source=input.request.subagentMemory as {parentGrantId?:unknown;conversationId?:unknown}|undefined;
+					const parent=ancestry[0]!;
+					if(!source||source.parentGrantId!==parent.id||source.conversationId!==parent.conversationId||
+						parent.workspaceKey!==workspaceKey||parent.taskId!==input.request.subagentCallerTaskId||
+						(ctx?.scopeConversationId&&ctx.scopeConversationId!==parent.conversationId)) purposes=rejectAll('parent-mismatch');
+				}
 				// 整条父级链只允许收窄：逐级取交集并核对绑定，不能只看直接父授权。
 				for (const ancestor of ancestry) {
 					const chain = effectivePurposesOfGrant(ancestor);
@@ -672,6 +679,12 @@ export async function evaluateTaskGrant(rt: MemoryV2Internal, ctx: MemoryV2Conte
 	const storedRow = db.prepare('SELECT * FROM grants WHERE id = ?').get(grantId);
 	if (!storedRow) return applyCurrentAuthorization(missingEvaluation(entry, 'grant-not-found'));
 	const stored = mapGrantRow(storedRow);
+	if(stored.entry==='subagent'){
+		const parent=stored.parentGrantId?getGrantRow(db,stored.parentGrantId):undefined;
+		if(!parent||parent.workspaceKey!==stored.workspaceKey||
+			(ctx?.scopeConversationId&&stored.capturedBy!=='steer'&&ctx.scopeConversationId!==parent.conversationId))
+			return missingEvaluation(entry,'parent-mismatch');
+	}
 	// 目标/来源版本在调用方未提供时沿用授权记录本身；其他绑定必须来自当前可信上下文，调用方声明只用于比对。
 	const effectiveDefaults = {
 		...defaults,
@@ -698,13 +711,20 @@ export async function evaluateTaskGrant(rt: MemoryV2Internal, ctx: MemoryV2Conte
 	return allowed;
 }
 
+import { requireOpenQuestion } from './wikiQuestions';
+
 export async function previewHistoryExtraction(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined, input: MemoryV2HistoryPreviewInput): Promise<MemoryV2HistoryPreview> {
 	const actor = actorOf(rt, ctx);
 	if (!rt.conversations) throw new MemoryV2Error('unavailable', '没有可读取的已提交会话存储。');
-	const currentWorkspaceKey = await workspaceKeyOf(rt, ctx);
+	const currentWorkspaceKey = await assertContextWritable(rt, ctx);
 	if (!currentWorkspaceKey) throw new MemoryV2Error('workspace-unavailable', '历史提炼需要当前已验证的工作区。');
 	const libraryId = await libraryIdOf(rt);
 	const db = await rt.db.writeDb();
+	if(input.wiki && (ctx?.entry || ctx?.conversationKind==='dialog')) throw new MemoryV2Error('denied','仅能在记忆中心选择问题。');
+	requireOpenQuestion(db,currentWorkspaceKey,input.wiki);
+	const suggestions:NonNullable<MemoryV2HistoryPreview['suggestions']>=[];
+	const subject=input.wiki?db.prepare('SELECT title FROM topics WHERE id=?').get(input.wiki.topic)?.title:undefined;
+	const field=input.wiki?.question.split('是否')[0];
 	const conversationIds = input.conversationIds ?? [];
 	const taskFilter = input.taskIds?.length ? new Set(input.taskIds) : undefined;
 
@@ -839,6 +859,11 @@ export async function previewHistoryExtraction(rt: MemoryV2Internal, ctx: Memory
 				continue;
 			}
 			seenIdentity.add(identity);
+			// 只从已过工作区、排除、抑制和分叉检查的用户原话推荐。标题匹配不能替代确认。
+			if(typeof subject==='string'&&subject&&field&&projection.evidence.some(m=>
+				m.kind==='user'&&m.text.includes(subject)&&m.text.includes(field))) {
+				suggestions.push({conversationId,taskId:run.state.taskId,day:eventDay});
+			}
 			available.push({
 				conversationId, taskId: run.state.taskId,
 				instructionFingerprint: sha256('scribe-memory-v2-instruction\0' + instruction.trim()),
@@ -857,21 +882,29 @@ export async function previewHistoryExtraction(rt: MemoryV2Internal, ctx: Memory
 	// 费用估算只在费率可得时给出数值；缺失时明确未知，不当作零。
 	const requestCount = { extract: available.length };
 	const costEstimate = { known:false, projectedExtractBytes:estimatedInputBytes, inputTokensKnown:false };
-	const payload = { available, skipped, recipient: recipient ?? null, maxInputBytes, workspaceKey: currentWorkspaceKey, libraryId, dateRange, costEstimate, requestCount };
+	const wiki=input.wiki&&{topic:input.wiki.topic,question:input.wiki.question,version:input.wiki.version};
+	requireOpenQuestion(db,currentWorkspaceKey,wiki);
+	const payload = { wiki, available, skipped, recipient: recipient ?? null, maxInputBytes, workspaceKey: currentWorkspaceKey, libraryId, dateRange, costEstimate, requestCount };
 	inTransaction(db, () => {
 		actorOf(rt, ctx);
 		db.prepare('INSERT INTO history_previews(token, owner_context, payload_json, created_at) VALUES (?, ?, ?, ?)')
 			.run(token, actor, JSON.stringify(payload), now);
 	});
-	return { token, available, skipped, ...(recipient ? { recipient } : {}), estimatedInputBytes, maxInputBytes,
+	return { token, available, skipped, ...(wiki?{suggestions}:{}), ...(recipient ? { recipient } : {}), estimatedInputBytes, maxInputBytes,
 		workspaceKey: currentWorkspaceKey, dateRange, costEstimate, requestCount };
+}
+
+export async function cancelHistoryPreview(rt:MemoryV2Internal,ctx:MemoryV2Context|undefined,token:string) {
+	const actor=actorOf(rt,ctx);
+	const db=await rt.db.writeDb();
+	db.prepare('DELETE FROM history_previews WHERE token=? AND owner_context=? AND consumed_at IS NULL').run(token,actor);
 }
 
 export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined, input: { token: string; recipient?: MemoryV2CaptureGrantInput['recipient']; confirm: boolean }): Promise<MemoryV2TaskGrant> {
 	const actor = actorOf(rt, ctx);
 	if (input.confirm !== true) throw new MemoryV2Error('confirmation-required', '历史提炼需要先预览并单次确认。');
 	const libraryId = await libraryIdOf(rt);
-	const currentWorkspaceKey = await workspaceKeyOf(rt, ctx);
+	const currentWorkspaceKey = await assertContextWritable(rt, ctx);
 	if (!currentWorkspaceKey) throw new MemoryV2Error('workspace-unavailable', '历史提炼需要当前已验证的工作区。');
 	const db = await rt.db.writeDb();
 	const previewRow = db.prepare('SELECT * FROM history_previews WHERE token = ?').get(input.token);
@@ -880,13 +913,14 @@ export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: Memo
 	}
 	let payload: {
 		available: MemoryV2HistoryPreview['available']; skipped: MemoryV2HistoryPreview['skipped']; recipient: unknown;
-		maxInputBytes: number; workspaceKey: string | null; libraryId?: string;
+		wiki?:MemoryV2HistoryPreviewInput['wiki']; maxInputBytes: number; workspaceKey: string | null; libraryId?: string;
 	};
 	try {
 		const parsed: unknown = JSON.parse(rowString(previewRow, 'payload_json'));
 		if (!parsed || typeof parsed !== 'object') throw new Error('invalid');
 		payload = parsed as typeof payload;
 	} catch { throw new MemoryV2Error('denied', '历史提炼预览已损坏。'); }
+	if(payload.wiki&&(ctx?.entry||ctx?.conversationKind==='dialog'))throw new MemoryV2Error('denied','请在记忆中心确认问题。');
 	if (!payload.workspaceKey || payload.workspaceKey !== currentWorkspaceKey || (payload.libraryId && payload.libraryId !== libraryId)) {
 		throw new MemoryV2Error('denied', '历史提炼预览所属工作区或笔记库已变化。', { reason: 'workspace-changed' });
 	}
@@ -898,6 +932,7 @@ export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: Memo
 	}
 	const recipient = inputRecipient ?? previewRecipient;
 	if (!payload.available.length) throw new MemoryV2Error('denied', '预览没有可提炼的来源。', { reason: 'no-available-sources' });
+	const origins=new Map<typeof payload.available[number],string>();
 	// 来源版本、事件授权、排除状态与工作区绑定必须仍与预览一致。
 	if (rt.conversations) {
 		for (const item of payload.available) {
@@ -929,6 +964,9 @@ export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: Memo
 			} catch {
 				throw new MemoryV2Error('denied', '历史来源版本已变化。', { reason: 'source-changed' });
 			}
+			origins.set(item,descriptor.independenceKey);
+			if(db.prepare('SELECT 1 FROM source_blocks WHERE key=?').get(descriptor.blockKey))
+				throw new MemoryV2Error('denied','原来源已撤回。');
 			if (descriptor.fingerprint !== item.versionFingerprint) {
 				throw new MemoryV2Error('denied', '历史来源版本已变化，请重新预览。', { reason: 'source-changed' });
 			}
@@ -959,6 +997,7 @@ export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: Memo
 			throw new MemoryV2Error('denied', '历史提炼预览无效、已使用或已过期。', { reason: 'history-token' });
 		}
 		const now = rt.now();
+		requireOpenQuestion(db,currentWorkspaceKey,payload.wiki);
 		db.prepare('UPDATE history_previews SET consumed_at = ? WHERE token = ?').run(now, input.token);
 		const purposes = emptyPurposeGrants('denied', 'not-applicable');
 		purposes['auto-extract'] = { decision: 'allowed', reason: 'history-batch', recipient };
@@ -974,11 +1013,12 @@ export async function authorizeHistoryExtraction(rt: MemoryV2Internal, ctx: Memo
 			recipient,
 			purposes, capturedBy: 'history-batch', capturedAt: now,
 			batch: {
+				...(payload.wiki?{wiki:payload.wiki}:{}),
 				taskIds: payload.available.map(item => item.taskId),
 				conversationIds: [...new Set(payload.available.map(item => item.conversationId))],
 				workspaceKey,
 				maxInputBytes: payload.maxInputBytes,
-				items: payload.available.map(item => ({ conversationId: item.conversationId, taskId: item.taskId, versionFingerprint: item.versionFingerprint })),
+				items: payload.available.map(item => ({ conversationId: item.conversationId, taskId: item.taskId, versionFingerprint: item.versionFingerprint, origin: origins.get(item) })),
 			},
 		};
 		db.prepare(`INSERT OR IGNORE INTO grants(id, owner_context, library_id, workspace_key, conversation_id, conversation_kind,

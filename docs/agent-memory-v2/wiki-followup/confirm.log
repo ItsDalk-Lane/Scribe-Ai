@@ -1,0 +1,12 @@
+freeze 00eca5cd11565e5071c6a97b63e70773838b3625d0ace509e125d1dfb4984b60 600
+{"completed":60,"failures":0,"calls":177,"elapsed":144273}
+{"completed":120,"failures":0,"calls":349,"elapsed":282746}
+{"completed":180,"failures":0,"calls":526,"elapsed":428937}
+{"completed":240,"failures":0,"calls":702,"elapsed":583222}
+{"completed":300,"failures":0,"calls":881,"elapsed":726614}
+{"completed":360,"failures":0,"calls":1045,"elapsed":856668}
+{"completed":420,"failures":0,"calls":1220,"elapsed":999649}
+{"completed":480,"failures":0,"calls":1387,"elapsed":1136995}
+{"completed":540,"failures":0,"calls":1563,"elapsed":1279733}
+{"completed":600,"failures":0,"calls":1735,"elapsed":1419446}
+{ completed: 600, failures: 0, calls: 1735, elapsed: 1419450 }

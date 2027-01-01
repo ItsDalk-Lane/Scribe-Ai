@@ -1,0 +1,29 @@
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 general (201.10075ms)
+ℹ {"purpose":"general","jobs":[{"id":"bj_0a407fddd3f6409db987cc57","status":"success","error":null,"dispatched":1},{"id":"bj_6a67042327d94c53bd52c266","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"general","written":"general","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 rule (160.514625ms)
+ℹ {"purpose":"rule","jobs":[{"id":"bj_01109b98955a47acb1a76d6e","status":"success","error":null,"dispatched":1},{"id":"bj_8fa6e1065d6b49a7928a2099","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"rule","written":"rule","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 architecture (156.667375ms)
+ℹ {"purpose":"architecture","jobs":[{"id":"bj_814800ea052742a9a062a7f4","status":"success","error":null,"dispatched":1},{"id":"bj_cf76cbd83185486cbb48adc2","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"architecture","written":"architecture","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 decision (155.213208ms)
+ℹ {"purpose":"decision","jobs":[{"id":"bj_5c593a2444b8444b8a35f88e","status":"success","error":null,"dispatched":1},{"id":"bj_d0c38f27024f42d9b5c20ff1","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"decision","written":"decision","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["晴天只挂绿帆。","雨天仅用红帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 debug (162.061583ms)
+ℹ {"purpose":"debug","jobs":[{"id":"bj_80dd7756484d463ea4293f51","status":"success","error":null,"dispatched":1},{"id":"bj_d2cfce7a13d446a5a2c2296a","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"debug","written":"debug","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 progress (199.01775ms)
+ℹ {"purpose":"progress","jobs":[{"id":"bj_7859723331dc427db764129c","status":"success","error":null,"dispatched":1},{"id":"bj_90bbd53c980140f7bcab8f5e","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"progress","written":"progress","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+✔ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 document (164.351125ms)
+ℹ {"purpose":"document","jobs":[{"id":"bj_32ed0c7e72204782a60db43e","status":"success","error":null,"dispatched":1},{"id":"bj_ee2dd38174a6433884359619","status":"failed","error":"network","dispatched":0}]}
+ℹ {"purpose":"document","written":"document","states":["未决","备选方案","预计","未决"],"parts":6,"documents":["雨天仅用红帆。","晴天只挂绿帆。"],"miss":"empty"}
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1286.898542

@@ -1,0 +1,52 @@
+✔ zh-CN slash commands, aliases, arguments and chat types (1.237833ms)
+✔ zh-CN version, desktop minimum and install artifacts (0.401167ms)
+✔ zh-CN screenshots use the matching interface language (11.841209ms)
+✔ en slash commands, aliases, arguments and chat types (0.168417ms)
+✔ en version, desktop minimum and install artifacts (0.16525ms)
+✔ en screenshots use the matching interface language (7.434291ms)
+✔ guide translations link to the same pages and screenshots (11.481041ms)
+✔ both installation guides and project READMEs identify the same published tag (0.298583ms)
+✔ shared tool budgets and PDF limits agree with the product in both languages (0.289167ms)
+✔ every catalog tool has exactly one row with its repeated operation strategy (0.596791ms)
+✔ third-party notice matches the bundled skills and the pinned visualization source (0.130375ms)
+✔ guide indexes have the same page order (0.787792ms)
+✖ local Markdown links have exact paths and valid source line ranges (63.082458ms)
+✔ usage includes estimates but only reported prompt and cache pairs affect the hit rate (0.834166ms)
+✔ mini app examples exercise both manifest formats (0.84975ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 14
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 209.884375
+
+✖ failing tests:
+
+test at docs/site/verify-docs.mjs:167:1
+✖ local Markdown links have exact paths and valid source line ranges (63.082458ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'docs/agent-memory-v2/wiki-repair-results.md → ./wiki-repair/SHA256SUMS',
+  +   'docs/agent-memory-v2/wiki-repair-results.md → ./wiki-repair/checks-summary.log',
+  +   'docs/agent-memory-v2/wiki-repair-results.md → ./wiki-repair/checks-summary.log'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file://<project>/docs/site/verify-docs.mjs:192:9)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:897:18)
+      at Test.postRun (node:internal/test_runner/test:1447:19)
+      at Test.run (node:internal/test_runner/test:1372:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [Array],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }

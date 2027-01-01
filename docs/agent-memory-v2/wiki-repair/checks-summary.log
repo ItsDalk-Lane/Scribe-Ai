@@ -1,0 +1,420 @@
+Wiki checks · main 1371c072 + working changes · macOS arm64 27.3.1 · Node 24.16.0 · final 86e70635fc092d61
+Original full regression logs kept in isolated run directory. Other hashes refer to local output before redaction or indexed files.
+
+full-pre  npm test
+2026-12-31T13:17:22+00:00  exit=no exit file  sha256=9c616ecf8e9f8b975e9a9d14a23f0e75d46eb0d498b0f1fcfb4ed28ab21f3f1f
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 9707.658333
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (1485.451541ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (1728.103458ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (8.635709ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (102.422584ms)
+✖ S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限本地材料不得进入整理和主题请求 (1015.141958ms)
+✖ S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题不受影响 (1988.807292ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (470.769458ms)
+✖ S5-FIX4-D 基础集合新增成员 dream dispatch (153.044833ms)
+✖ S5-FIX4-D 基础集合新增成员 dream commit (192.133916ms)
+✖ S5-FIX4-D 基础集合新增成员 wiki dispatch (600.939ms)
+✖ S5-FIX4-D 基础集合新增成员 wiki commit (620.054083ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (90.341791ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (21.849625ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (12.989792ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (15.7005ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (28.693666ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (16.446042ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (0.9225ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (190.135041ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (15.882334ms)
+﹣ Bash without a native vault boundary requires approval before running (0.0455ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.046959ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.072667ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.055709ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.068ms) # SKIP
+ℹ tests 3802
+ℹ pass 3791
+ℹ fail 6
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 596967.340541
+✖ S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限本地材料不得进入整理和主题请求 (1015.141958ms)
+✖ S5-FIX1-C07 空集合失效只影响本范围；另一范围同主题不受影响 (1988.807292ms)
+✖ S5-FIX4-D 基础集合新增成员 dream dispatch (153.044833ms)
+✖ S5-FIX4-D 基础集合新增成员 dream commit (192.133916ms)
+✖ S5-FIX4-D 基础集合新增成员 wiki dispatch (600.939ms)
+✖ S5-FIX4-D 基础集合新增成员 wiki commit (620.054083ms)
+
+full2  npm test
+2026-12-31T13:23:41+00:00  exit=1  sha256=43ba9294798b81f1fb38ad3be8944508ba8bee8895981bfe8d50b142d27a9a44
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 5751.880375
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (56.382416ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (118.221ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (44.097708ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (67.125375ms)
+✖ S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限本地材料不得进入整理和主题请求 (1699.419958ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (635.63225ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (81.21725ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (27.347291ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (15.842ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (12.119833ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (23.064125ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (12.628708ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (1.144125ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (23.278834ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (8.435667ms)
+﹣ Bash without a native vault boundary requires approval before running (0.058792ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.048792ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.047333ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.048125ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.046916ms) # SKIP
+ℹ tests 3814
+ℹ pass 3808
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 355482.097583
+✖ S5-FIX1-C01 整理必须携带真实获准短证据；过期与仅限本地材料不得进入整理和主题请求 (1699.419958ms)
+
+full3  npm test
+2026-12-31T14:01:49+00:00  exit=0  sha256=cf899442c537951f78a4032230471b0a1cbe5bca69c18e30a91df6df6a8fa541
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 5516.18375
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (56.492583ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (97.380875ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (5.156709ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (15.339834ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (115.251916ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (88.174042ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (26.765667ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (14.219375ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (16.555875ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (21.966708ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (12.311208ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (1.041625ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (20.682417ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (17.224667ms)
+﹣ Bash without a native vault boundary requires approval before running (0.054334ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.066292ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.039833ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.034167ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.045ms) # SKIP
+ℹ tests 3864
+ℹ pass 3859
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 277592.525167
+
+full4  npm test
+2026-12-31T14:17:24+00:00  exit=0  sha256=e93c439c08ca11f66977b2fe7b97258a0188471ebc303fdd2bb0f5a187bef418
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 6233.130083
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (58.300791ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (215.876334ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (9.195041ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (61.407417ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (586.080458ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (88.007167ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (32.811459ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (15.009375ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (13.820209ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (26.3025ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (19.068083ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (1.299875ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (35.670958ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (10.200166ms)
+﹣ Bash without a native vault boundary requires approval before running (0.078ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.072292ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.063208ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.067875ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.069542ms) # SKIP
+ℹ tests 3877
+ℹ pass 3872
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 473004.52075
+
+full5  npm test
+2026-12-31T14:24:29+00:00  exit=0  sha256=6c6940489a9b3a807f739285e31bf17fd3d01ff15034d052614c860bfb085026
+Thu Dec 31 14:17:29 UTC 2026
+bfd5a6b2e258b0dc
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 7424.518209
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (93.276125ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (139.789959ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (11.019791ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (169.935ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (381.295791ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (124.516916ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (67.636ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (33.346041ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (32.655208ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (153.666167ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (137.941625ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (1.057542ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (175.304875ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (34.352875ms)
+﹣ Bash without a native vault boundary requires approval before running (0.0615ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.057ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.047208ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.038375ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.062166ms) # SKIP
+ℹ tests 3885
+ℹ pass 3880
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 403925.391917
+
+full6  npm test
+2026-12-31T14:30:42+00:00  exit=0  sha256=33a4bdf7239e5371d70bd011ffdf36ebb8981e964a7a1a7668552bae0b0b8082
+Thu Dec 31 14:25:58 UTC 2026
+c52aa01a5cdfc970
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 4915.070875
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (53.374166ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (94.667125ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (1.408792ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (19.31325ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (133.406083ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (76.425041ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (23.130083ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (17.00825ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (11.51175ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (15.300042ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (15.773ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (1.009625ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (40.553042ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (8.06425ms)
+﹣ Bash without a native vault boundary requires approval before running (0.048ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.041084ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.039833ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.034667ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.052583ms) # SKIP
+ℹ tests 3886
+ℹ pass 3881
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 271234.106917
+
+full7  npm test
+2026-12-31T14:39:08+00:00  exit=0  sha256=1607a77f1c90ccb02c3a8287333b1da127d771a44b097163f7e5b5ede3f3f2b4
+Thu Dec 31 14:34:27 UTC 2026
+86e70635fc092d61
+ℹ tests 83
+ℹ pass 83
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 4514.097708
+✔ 修复1：双实例与单实例并发首次写入不删除已提交数据库；带 WAL 迁移中断保留已提交内容 (49.785542ms)
+✔ S2-FIX2 修复1：默认回滚日志与 WAL 模式下缺库拒绝写入恢复窗口内另一连接的提交必须保留 (165.78325ms)
+✔ S5-WIRE M23：SQLite 不可用时记忆明确不可用，不假保存，其他能力独立 (4.760292ms)
+✔ S5-WIRE M23：数据库版本过新保留原库关闭写入，明确提示 (16.40975ms)
+✔ S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增条目均保留 (110.497083ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 fresh (76.751959ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 upgraded (21.519083ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 legacy (16.271791ms)
+✔ S7 A4 只读保留旧资料，旧开关不触发旧写入或新授权 rollback (11.75875ms)
+✔ S7 A4 退出阻止迟到变更和回执 forgetRecord (16.142667ms)
+✔ S7 A4 退出阻止迟到变更和回执 disableRecord (13.812458ms)
+✔ S7 A4 三种状态动态枚举，无重复注册，只保留当前会话查询和 V2 入口 (0.956708ms)
+✔ 数据库不可用、版本过新与缺少配对库：保留原库、关闭写入、不假成功也不回退旧系统 (17.327417ms)
+✔ Wiki W06 W19 同轮跨窗更正后真实压缩及后续派发均不恢复内容 (635.867042ms)
+✔ 迁移中断不会把新建的本地连接当成用户已授权连接，也不沿用旧云模型的资料授权 (14.942792ms)
+﹣ Bash without a native vault boundary requires approval before running (0.045334ms) # SKIP
+﹣ PowerShell reports both live streams and returns the approved command result (0.044541ms) # SKIP
+﹣ PowerShell background results and their read state survive reopening (0.04275ms) # SKIP
+﹣ PowerShell hands off its running process and collected output (0.041834ms) # SKIP
+﹣ PowerShell preserves both ends of long stdout and stderr on failure (0.042209ms) # SKIP
+ℹ tests 3887
+ℹ pass 3882
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 5
+ℹ duration_ms 268406.458417
+
+compact1  node scripts/test-bundle.mjs wiki
+2026-12-31T14:33:27+00:00  exit=1  sha256=48d3877b9d8b63759adce2e1b9ee83bf52fcbd7c80a0ced660b75918591d9125
+✖ Wiki W06 W19 同轮跨窗更正后真实压缩及后续派发均不恢复内容 (1152.851666ms)
+ℹ tests 127
+ℹ pass 126
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 11368.651792
+✖ Wiki W06 W19 同轮跨窗更正后真实压缩及后续派发均不恢复内容 (1152.851666ms)
+
+compact3  node scripts/test-bundle.mjs wiki
+2026-12-31T14:34:07+00:00  exit=0  sha256=bf4dead6e55ceaa056d15914d4fd3037b16faf7bac5c80ed3d13ed6e8a920a16
+✔ Wiki W06 W19 同轮跨窗更正后真实压缩及后续派发均不恢复内容 (537.221541ms)
+ℹ tests 127
+ℹ pass 127
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 11959.08775
+
+lint6  npm run lint
+2026-12-31T14:10:35+00:00  exit=1  sha256=bf91eb92eceecf769248d5b0e05e865f625627aee9b7a8c5e5df44681e506d9f
+✖ 7 problems (7 errors, 0 warnings)
+  66:16  error  This assertion is unnecessary since it does not change the type of the expression                             @typescript-eslint/no-unnecessary-type-
+  73:41  error  This assertion is unnecessary since it does not change the type of the expression                             @typescript-eslint/no-unnecessary-type-
+  74:17  error  The type arguments for this generic call may be inferred from the assertion. Specify them explicitly instead  @typescript-eslint/no-unnecessary-type-
+  90:57  error  Unnecessary escape character: \[  no-useless-escape
+  245:15  error  This assertion is unnecessary since it does not change the type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+  277:41  error  This assertion is unnecessary since it does not change the type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+  277:68  error  This assertion is unnecessary since it does not change the type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+lint7  npm run lint
+2026-12-31T14:15:14+00:00  exit=1  sha256=db83b9044f760ca74f588e814a3808de31e30cb38c4f064a8bc9ad2ea0b581ac
+✖ 1 problem (1 error, 0 warnings)
+  471:9  error  A method that is not declared with `this: void` may cause unintentional scoping of `this` when separated from its object.
+
+lint8  npm run lint
+2026-12-31T14:16:48+00:00  exit=0  sha256=ee5ad634ecce0ac5060b11261664359340d00f610b5dc234559dbbfb39c72bed
+
+lint9  npm run lint
+2026-12-31T14:19:29+00:00  exit=0  sha256=ee5ad634ecce0ac5060b11261664359340d00f610b5dc234559dbbfb39c72bed
+
+lint10  npm run lint
+2026-12-31T14:27:28+00:00  exit=0  sha256=ee5ad634ecce0ac5060b11261664359340d00f610b5dc234559dbbfb39c72bed
+
+lint11  npm run lint
+2026-12-31T14:35:41+00:00  exit=0  sha256=ee5ad634ecce0ac5060b11261664359340d00f610b5dc234559dbbfb39c72bed
+
+ts6  node_modules/.bin/tsc -noEmit -skipLibCheck
+2026-12-31T14:04:56+00:00  exit=2  sha256=c026ab69276365beef8a2de724d89d73f79a373cb2dac03fc3144331d1d25617
+src/communication/tests/effortDocumentCache.test.ts(172,36): error TS2339: Property 'keys' does not exist on type 'Headers'.
+src/communication/tests/effortDocumentCache.test.ts(187,42): error TS2345: Argument of type '{ files: { readEfforts: () => Promise<unknown>; writeEfforts: (data: unk
+src/orchestration/memoryV2/libraryView.ts(79,45): error TS2304: Cannot find name 'canTransferText'.
+
+ts7  node_modules/.bin/tsc -noEmit -skipLibCheck
+2026-12-31T14:07:04+00:00  exit=2  sha256=73f1ddedffd86518498a5399b0dc37774919d32e706eb32f80033da803ab727b
+src/communication/tests/effortDocumentCache.test.ts(172,36): error TS2339: Property 'keys' does not exist on type 'Headers'.
+src/communication/tests/effortDocumentCache.test.ts(187,42): error TS2345: Argument of type '{ files: { readEfforts: () => Promise<unknown>; writeEfforts: (data: unk
+
+ts8  node_modules/.bin/tsc -noEmit -skipLibCheck
+2026-12-31T14:13:23+00:00  exit=0  sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+ts11  node_modules/.bin/tsc -noEmit -skipLibCheck
+2026-12-31T14:34:17+00:00  exit=0  sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+
+build8  npm run build
+2026-12-31T14:19:53+00:00  exit=0  sha256=51f48c37953bc1299983d839bc9096ddd37371087f0034ce6b1464ef66984d55
+
+build9  npm run build
+2026-12-31T14:26:02+00:00  exit=0  sha256=84494ed232dcb6f68854be630fe1a50093b3062620f8d377391a2b9630d0c909
+Thu Dec 31 14:25:40 UTC 2026
+
+build10  npm run build
+2026-12-31T14:32:51+00:00  exit=0  sha256=46f806bb23c59e4c725f0a4fc193be6456bd70f940f7c084cafc73a86320df60
+Thu Dec 31 14:32:30 UTC 2026
+86e70635fc092d61
+
+inventory3  node scripts/wiki-repair/inventory.cjs "$WORK/s0" "$OLD"
+2026-12-31T14:31:17+00:00  exit=0  sha256=1e9d436e3813baf041bc2984be3fb3ff07d19288651215748611bc59394722b8
+
+replay3  node scripts/wiki-repair/replay.cjs
+2026-12-31T14:36:18+00:00  exit=0  sha256=b8b97718dde085a62ee0e63a7145ee184948eb9d1786c6c6537d16791e3592f4
+
+helpers  ESLint @eslint/js recommended + globals.node on scripts/wiki-repair
+2026-12-31T14:36:33+00:00  exit=0  sha256=46df6fc4f768fd991aa33ccec4475eae16730596043c5e8a08e13436b433ad64
+
+migrate10  node scripts/wiki-repair/migrate.mjs "$WORK/s0" "$OLD"
+2026-12-31T14:32:51+00:00  exit=0  sha256=570dd794cd3389c327154be77897dbe7af8bec1f825dcbc228d8d06053fbe635
+
+restart10  node scripts/wiki-repair/restart.mjs
+2026-12-31T14:32:58+00:00  exit=0  sha256=d2485f5eec8503b51f7747d04c0b09e060eee7855ff0b6c5fcde984d2d648400
+
+executor10  node scripts/wiki-repair/executor.mjs
+2026-12-31T14:32:58+00:00  exit=0  sha256=c2d438413422e1106f3a8e4822c609aba55eaadbf67f71bf9e1354d9db2d0f53
+
+journey10  node scripts/wiki-repair/journey.mjs
+2026-12-31T14:32:58+00:00  exit=0  sha256=fac79cdb560c428c999ed16debeffe82d0cb20584af354bf2cb2a23693d9a102
+
+live9  node scripts/test-bundle.mjs wiki-live
+2026-12-31T14:26:22+00:00  exit=0  sha256=4410c473e2e1858d7120f61afe745beca5c90fad5194abd2d378a5bfd38abd64
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 19362.265458
+
+host10  SEVEN=<build-7> node "$ROOT/scripts/wiki-repair/host.mjs" fresh knowledge 8 7
+2026-12-31T14:34:00+00:00  exit=0  sha256=3972ba204eb9082e49b04f1d73e1816f9392511e0facc246e026adf96c637ec4
+Thu Dec 31 14:32:51 UTC 2026
+Thu Dec 31 14:34:00 UTC 2026
+
+answers  node scripts/wiki-repair/answer.mjs heldout
+2026-12-31T14:25:38+00:00  exit=0  sha256=416eca6ae5efe5e96f84755362ddad14a9b8c5bda2361676b082981ff312a056
+
+score  node scripts/wiki-repair/score.mjs + --replay
+2026-12-31T14:25:47+00:00  exit=0  sha256=3bfdf6573d158c814ad74fd50497c9be59773cb419a6132656a1ec43f0e7748c
+
+repeat10  node scripts/wiki-repair/score.mjs --replay
+2026-12-31T14:37:57+00:00  exit=0  sha256=e4ce5b093044560fd6ceaff4aac826282a15461990d371e98ecc74e8df171be8
+
+scale3  WORK=<new> node scripts/wiki-repair/prepare.mjs && WORK=<new> node scripts/wiki-repair/scale.mjs
+2026-12-31T14:28:27+00:00  exit=0  sha256=f8fa715adb9136558d0dac918dde564426dc061bc10d86ae4f9e208d94dd7550
+
+bench10  node scripts/test-bundle.mjs wiki-benchmark
+2026-12-31T14:35:52+00:00  exit=0  sha256=98194dca7097d1826209ef17c7950fe86dc85500c07bef3bb27b21225f57fefb
+ℹ tests 1
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 10358.173791
+
+prompts10  node docs/agent-memory-v2/prompts/check.mjs
+2026-12-31T14:37:55+00:00  exit=0  sha256=50e199ef4f2e98aba1d87399435ae9e9f4f0fcb2723dcc0d64d57e240a2e5ba5
+
+site10  npm --prefix docs/site test
+2026-12-31T14:37:55+00:00  exit=0  sha256=e7fdcc75415804ae2fb2690399627ca7fe5019574735cd93dc5c88f7812c36cb
+ℹ tests 2
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 71.14625
+
+verify10  node docs/site/verify-docs.mjs
+2026-12-31T14:40:25+00:00  exit=0  sha256=33c1cb495a80e4b0cf632760a5b7525a8b6fab9cd2dafa3ace97afcfd89a3d28
+ℹ tests 15
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ duration_ms 186.853
+
+sync  npm run build:sync
+2026-12-31T14:39:41+00:00  exit=0  sha256=a698ebbd26aa73838ecd22c610f28039a68c6da049601301961a7604c4a5778e
+Thu Dec 31 14:39:20 UTC 2026

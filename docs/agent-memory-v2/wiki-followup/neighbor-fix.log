@@ -1,0 +1,16 @@
+✔ Wiki W10 W21 邻页成员有效期与编写派发 active (117.899709ms)
+ℹ {"phase":"active","neighbours":1,"jobs":[{"status":"success","error":null,"dispatched":1}]}
+✔ Wiki W10 W21 邻页成员有效期与编写派发 expired (80.248875ms)
+ℹ {"phase":"expired","neighbours":1,"jobs":[{"status":"success","error":null,"dispatched":1}]}
+✔ Wiki W10 W21 邻页成员有效期与编写派发 future (81.976375ms)
+ℹ {"phase":"future","neighbours":1,"jobs":[{"status":"success","error":null,"dispatched":1}]}
+✔ Wiki W10 W21 邻页成员有效期与编写派发 during (56.878792ms)
+ℹ {"phase":"during","neighbours":0,"jobs":[{"status":"stale","error":"version-changed","dispatched":0}]}
+ℹ tests 4
+ℹ suites 0
+ℹ pass 4
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 425.027291

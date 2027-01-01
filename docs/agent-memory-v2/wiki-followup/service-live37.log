@@ -1,0 +1,11 @@
+Bundling test files 1–1 of 1
+wiki-live {"metrics":[{"stage":"wiki","input":871,"output":194,"ms":7942},{"stage":"answer","input":396,"output":6,"ms":1484},{"stage":"wiki","input":888,"output":194,"ms":7734},{"stage":"answer","input":394,"output":6,"ms":1483}],"results":[{"revision":1,"verifiedClaims":2,"members":2,"answerSupported":true},{"revision":2,"verifiedClaims":2,"members":2,"answerSupported":true}],"revocation":true}
+✔ Wiki W32 实际索引、确认保留、真实编写、主动查询、模型作答和撤权 (18974.917209ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 19153.084583

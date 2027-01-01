@@ -1,0 +1,19 @@
+
+> test
+> npm run build && node --test check.mjs
+
+
+> build
+> node build.mjs
+
+Built 44 guide pages in 2 languages.
+✔ all guides build, with working navigation, anchors, localized screenshots and language switches (18.000625ms)
+✔ each language searches the full text of its own guides and links to the correct section (13.116042ms)
+ℹ tests 2
+ℹ suites 0
+ℹ pass 2
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 92.404708

@@ -1,0 +1,18 @@
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 next (394.207208ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":true,"stop":false,"status":["ok","stale"]},{"hint":false,"stop":false,"status":["ok","stale","ok"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 finished (228.73375ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["ok","stale"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 changed (248.829292ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["stale","stale"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 switch-mode (225.905792ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":false,"stop":false,"status":["ok","stale"]}]
+✔ Wiki W29 续读漏参只在上一段仍有效时提醒 repeat (273.232875ms)
+ℹ [{"hint":false,"stop":false,"status":[]},{"hint":false,"stop":false,"status":["ok"]},{"hint":true,"stop":false,"status":["ok","stale"]},{"hint":false,"stop":true,"status":["ok","stale","stale"]}]
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1551.859208

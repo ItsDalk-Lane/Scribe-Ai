@@ -1,0 +1,37 @@
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history-refresh (4145.9225ms)
+ℹ {"name":"南港","connected":true,"owner":"_r_38_-list","menu":"_r_38_-list"}
+ℹ 旧菜单已卸载，选择目标 北港
+ℹ {"name":"北港","connected":false,"owner":"_r_3q_-list","menu":"_r_3q_-list"}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 4314.966
+
+✖ failing tests:
+
+test at <work>/round2/focuspanel.cjs:226628:38
+✖ Wiki W10 两处管理页在共享依据变化后逐页核对独立材料 expire-history-refresh (4145.9225ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    ok(selected.parentElement?.textContent?.includes(name2 + "\u72EC\u6709\u5E95\u7A3F3"))
+  
+      at <work>/focuspanel.cjs:226720:33
+      at runWithExpensiveErrorDiagnosticsDisabled (<work>/focuspanel.cjs:44572:16)
+      at checkCallback (<work>/focuspanel.cjs:53332:82)
+      at MutationObserver3.checkRealTimersCallback (<work>/focuspanel.cjs:53326:20)
+      at <work>/focuspanel.cjs:185880:23
+      at <work>/focuspanel.cjs:203191:23
+      at node:internal/process/task_queues:151:7
+      at AsyncResource.runInAsyncScope (node:async_hooks:227:14)
+      at AsyncResource.runMicrotask (node:internal/process/task_queues:148:8) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { ownerContext, makeService, tempVault, workspaceObject } from './fixtures';
 import { promptMessage, promptText } from '../../context/promptXml';
 import {
-	MAIN_RULE_TEXT, MEMORY_V2_BUDGET_VERSION, MEMORY_V2_PROMPT_VERSION, RECALL_TEMPLATE_VERSION, RESIDENT_TEMPLATE_VERSION,
+	MAIN_RULE_TEXT, MEMORY_DETAIL_RETRY_HINT, MEMORY_QUERY_STOP_HINT, MEMORY_SOURCE_STOP_HINT, MEMORY_V2_BUDGET_VERSION, MEMORY_V2_PROMPT_VERSION, RECALL_TEMPLATE_VERSION, RESIDENT_TEMPLATE_VERSION,
 	appendMainRule, mainRuleFor, memoryQueryGuide,
 } from '../prompt';
 import {
@@ -43,7 +43,11 @@ function card(overrides: Partial<BudgetCard> = {}): BudgetCard {
 }
 
 void test('S3-PROMPT 1：主模型固定规则、两个模板与规范导出一致且版本固化', () => {
-	assert.equal(MEMORY_V2_PROMPT_VERSION, '2.2.2');
+	assert.equal(MEMORY_V2_PROMPT_VERSION, '2.2.6');
+	for (const hint of [MEMORY_DETAIL_RETRY_HINT, MEMORY_QUERY_STOP_HINT, MEMORY_SOURCE_STOP_HINT]) {
+		assert.ok(specText.includes('「' + hint + '」'));
+	}
+	assert.match(MAIN_RULE_TEXT,/提案.+采纳.+预计.+完成.+复验/u);
 	assert.equal(RESIDENT_TEMPLATE_VERSION, '2.2.2');
 	assert.equal(RECALL_TEMPLATE_VERSION, '2.0.0');
 	assert.equal(MEMORY_V2_BUDGET_VERSION, 'resident-lines-utf8-v1');

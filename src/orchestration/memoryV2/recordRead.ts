@@ -1,3 +1,4 @@
+import { documentVisible } from './wikiDocuments';
 import { currentWiki } from './wikiStore';
 import { assertStorable } from './materialPolicy';
 import type { SqliteDatabase } from '../knowledge/sqlite';
@@ -45,7 +46,7 @@ export async function listRecords(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 	for (const row of rows) {
 		const record = loadRecord(db, rowString(row, 'id'), { includeForgotten: filter.includeForgotten, includePurged: filter.includePurged });
 		if (!record) continue;
-		if (!canReadRecord(db, ctx, record, currentWorkspaceKey)) continue;
+		if (!canReadRecord(db, ctx, record, currentWorkspaceKey)||(rt&&!documentVisible(rt,db,record.id))) continue;
 		if (filter.pinned === true && !record.pinned) continue;
 		if (filter.pinned === false && record.pinned) continue;
 		if (filter.status && record.status !== filter.status) continue;
@@ -72,7 +73,7 @@ export async function getRecord(rt: MemoryV2Internal, ctx: MemoryV2Context | und
 	const row = db.prepare('SELECT scope_type, scope_key FROM records WHERE id = ?').get(id);
 	if (!row) return undefined;
 	if (!canReadRecord(db, ctx, { scope: { type: rowString(row, 'scope_type') as MemoryV2ScopeType, key: rowString(row, 'scope_key') } }, currentWorkspaceKey)) return undefined;
-	return loadRecord(db, id, options);
+	return documentVisible(rt,db,id)?loadRecord(db, id, options):undefined;
 }
 
 export async function getVersions(rt: MemoryV2Internal, ctx: MemoryV2Context | undefined, id: string): Promise<MemoryV2RecordVersion[]> {
@@ -84,7 +85,7 @@ export async function getVersions(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 	const row = db.prepare('SELECT scope_type, scope_key FROM records WHERE id = ?').get(id);
 	if (!row) return [];
 	if (!canReadRecord(db, ctx, { scope: { type: rowString(row, 'scope_type') as MemoryV2ScopeType, key: rowString(row, 'scope_key') } }, currentWorkspaceKey)) return [];
-	return loadAllVersions(db, id);
+	return documentVisible(rt,db,id)?loadAllVersions(db, id):[];
 }
 
 /** 预览占位编号与实际落盘编号长度一致：记录号 18 字符、手工来源号 27 字符。 */
@@ -110,7 +111,7 @@ function candidateCard(
 	};
 }
 
-function visibleForContext(db: SqliteDatabase, ctx: MemoryV2Context | undefined, currentWorkspaceKey: string | null, now: number): MemoryV2Record[] {
+function visibleForContext(db: SqliteDatabase, ctx: MemoryV2Context | undefined, currentWorkspaceKey: string | null, now: number,rt?:MemoryV2Internal): MemoryV2Record[] {
 	if (!ctx) return [];
 	const rows = db.prepare("SELECT id FROM records WHERE status = 'active' AND verification = 'ok' ORDER BY id").all() as Row[];
 	const result: MemoryV2Record[] = [];
@@ -119,7 +120,7 @@ function visibleForContext(db: SqliteDatabase, ctx: MemoryV2Context | undefined,
 		if (!record || !isEffectiveRecord(record, now)) continue;
 		if (!directSourcesReady(db, record.id, record.version, record.evidenceKind)) continue;
 		if (!dependenciesReady(db, record.id, now)) continue;
-		if (!canReadRecord(db, ctx, record, currentWorkspaceKey)) continue;
+		if (!canReadRecord(db, ctx, record, currentWorkspaceKey)||(rt&&!documentVisible(rt,db,record.id))) continue;
 		result.push(record);
 	}
 	return result;
@@ -167,7 +168,7 @@ export async function previewForm(rt: MemoryV2Internal, ctx: MemoryV2Context | u
 	const db = await rt.db.readDb();
 	const settings = settingsViewFor(rt, db, ctx?.conversationKind === 'dialog' ? null : currentWorkspaceKey);
 	const effective = settings.effective;
-	const existing = db ? visibleForContext(db, ctx, currentWorkspaceKey, now) : [];
+	const existing = db ? visibleForContext(db, ctx, currentWorkspaceKey, now,rt) : [];
 	// 编辑时也要识别尚未通过核验、直接来源失效或依赖失效的原记录，才能共用前提判定并正确替换预算候选。
 	const editingRecord = db && draft.recordId ? loadRecord(db, draft.recordId, { includeForgotten: true, includePurged: true }) : undefined;
 	const editingWritable = editingRecord && db && recordScopeAccess(db, ctx, editingRecord, currentWorkspaceKey, 'write').allowed

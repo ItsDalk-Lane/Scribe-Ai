@@ -1,0 +1,293 @@
+✖ Wiki W29 未命中提示不覆盖截断、权限和已有说明 (1.146042ms)
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 general (170.178375ms)
+ℹ {"purpose":"general","jobs":[{"id":"bj_c7e2971165b04522b39894b5","status":"success","error":null,"dispatched":1},{"id":"bj_5b3f6041a29c4ed1b18d427b","status":"failed","error":"network","dispatched":0}]}
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 rule (137.754041ms)
+ℹ {"purpose":"rule","jobs":[{"id":"bj_9792c1c12486440096d95624","status":"success","error":null,"dispatched":1},{"id":"bj_5bf448a1ca8c4261a827385a","status":"failed","error":"network","dispatched":0}]}
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 architecture (134.911875ms)
+ℹ {"purpose":"architecture","jobs":[{"id":"bj_94b5c44e6af04a1f8dc95ca8","status":"success","error":null,"dispatched":1},{"id":"bj_164ff1ac87f34d45b4b2842a","status":"failed","error":"network","dispatched":0}]}
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 decision (134.297333ms)
+ℹ {"purpose":"decision","jobs":[{"id":"bj_0dda44d61dd243c4a6f0d7f9","status":"success","error":null,"dispatched":1},{"id":"bj_2644537512af44069cfac9cf","status":"failed","error":"network","dispatched":0}]}
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 debug (131.294333ms)
+ℹ {"purpose":"debug","jobs":[{"id":"bj_11803b7d726c4d92b0a9ccd5","status":"success","error":null,"dispatched":1},{"id":"bj_719eaf0154f847c7bb9de975","status":"failed","error":"network","dispatched":0}]}
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 progress (132.98675ms)
+ℹ {"purpose":"progress","jobs":[{"id":"bj_55bd403212fe4cedae8b9af3","status":"success","error":null,"dispatched":1},{"id":"bj_1701497732384d3da103cc96","status":"failed","error":"network","dispatched":0}]}
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 document (130.260209ms)
+ℹ {"purpose":"document","jobs":[{"id":"bj_defba0c032d04c6db896b5ea","status":"success","error":null,"dispatched":1},{"id":"bj_b70aecdb2c3a4c45a0d5258e","status":"failed","error":"network","dispatched":0}]}
+ℹ tests 8
+ℹ suites 0
+ℹ pass 0
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1051.463584
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:54948:32
+✖ Wiki W29 未命中提示不覆盖截断、权限和已有说明 (1.146042ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + []
+  - [
+  -   '无匹配记录。换词仍无依据请直接回答未知。'
+  - ]
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:54949:25)
+      at Test.runInAsyncScope (node:async_hooks:227:14)
+      at Test.run (node:internal/test_runner/test:1306:25)
+      at Test.start (node:internal/test_runner/test:1177:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [],
+    expected: [ '无匹配记录。换词仍无依据请直接回答未知。' ],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 general (170.178375ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 T2270b62a56a24b7a 的详情。\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-4c0af4b2971a2cb6）\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-b8802e61a0004c6f）\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-cbe2a00f0af636e3）\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-d57ee2d5085c212e）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-d5a117b1dfc9e5db）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-f2a7b7aa32c8d926）\n' +
+    '下一段参数 {"mode":"detail","id":"W_577fc026edfa421dae38999a","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_089ae3b0997942769ca9699c","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_b5d8bbb4fc9244dfafa5fc9a","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_aa7ef17a611641bc958ffebe","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_35a84bf93c8d40d28ce54da2","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 T2270b62a56a24b7a 的详情。\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-4c0af4b2971a2cb6）\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-b8802e61a0004c6f）\n未决 · 主题概要\n未决定执行日期。（M-cbe2a00f0af636e3）\n备选方案 · 主题概要\n提案选用白色。（M-d57ee2d5085c212e）\n预计 · 主题概要\n预计周五交付。（M-d5a117b1dfc9e5db）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-f2a7b7aa32c8d926）\n下一段参数 {"mode":"detail","id":"W_577fc026edfa421dae38999a","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n下一段参数 {"mode":"detail","id":"W_089ae3b0997942769ca9699c","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n下一段参数 {"mode":"detail","id":"W_b5d8bbb4fc9244dfafa5fc9a","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n下一段参数 {"mode":"detail","id":"W_aa7ef17a611641bc958ffebe","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n下一段参数 {"mode":"detail","id":"W_35a84bf93c8d40d28ce54da2","limit":1}已核实主题编号 T2270b62a56a24b7a 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 rule (137.754041ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 T59d6aefc30be4f3c 的详情。\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-3aec34563d38faa7）\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-aa64839e4f7fd3a7）\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-fda6747ae37105fb）\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-f7d92330d697aad1）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-1bfbd5297b32660d）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-fcef6d9ac5294322）\n' +
+    '下一段参数 {"mode":"detail","id":"W_3f20cb81b7bd49f5953191da","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_3648e85798b64d13a4a4d445","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_11b0afefae42411e9a12ac17","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_2b59785f3d5f4e23beef0049","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_343b6ee174704b9fb71539fb","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 T59d6aefc30be4f3c 的详情。\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-3aec34563d38faa7）\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-aa64839e4f7fd3a7）\n未决 · 主题概要\n未决定执行日期。（M-fda6747ae37105fb）\n备选方案 · 主题概要\n提案选用白色。（M-f7d92330d697aad1）\n预计 · 主题概要\n预计周五交付。（M-1bfbd5297b32660d）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-fcef6d9ac5294322）\n下一段参数 {"mode":"detail","id":"W_3f20cb81b7bd49f5953191da","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n下一段参数 {"mode":"detail","id":"W_3648e85798b64d13a4a4d445","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n下一段参数 {"mode":"detail","id":"W_11b0afefae42411e9a12ac17","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n下一段参数 {"mode":"detail","id":"W_2b59785f3d5f4e23beef0049","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n下一段参数 {"mode":"detail","id":"W_343b6ee174704b9fb71539fb","limit":1}已核实主题编号 T59d6aefc30be4f3c 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 architecture (134.911875ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 T5f8cb25d78ad4936 的详情。\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-c6df0e4c17429dee）\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-c796ffbbc6387fe0）\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-061f90f42f49fed9）\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-5016e7d444dcf95e）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-208be4abcce5a512）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-b84079668217bb9e）\n' +
+    '下一段参数 {"mode":"detail","id":"W_6c98c47561064aff8e3f718d","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_15d45818512841cfb62f6085","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_d5d3ee739bdc4c36952de34d","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_d7c2244fef694b0098b7dd6e","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_0207d151bef94ad4affcb8b3","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 T5f8cb25d78ad4936 的详情。\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-c6df0e4c17429dee）\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-c796ffbbc6387fe0）\n未决 · 主题概要\n未决定执行日期。（M-061f90f42f49fed9）\n备选方案 · 主题概要\n提案选用白色。（M-5016e7d444dcf95e）\n预计 · 主题概要\n预计周五交付。（M-208be4abcce5a512）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-b84079668217bb9e）\n下一段参数 {"mode":"detail","id":"W_6c98c47561064aff8e3f718d","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n下一段参数 {"mode":"detail","id":"W_15d45818512841cfb62f6085","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n下一段参数 {"mode":"detail","id":"W_d5d3ee739bdc4c36952de34d","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n下一段参数 {"mode":"detail","id":"W_d7c2244fef694b0098b7dd6e","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n下一段参数 {"mode":"detail","id":"W_0207d151bef94ad4affcb8b3","limit":1}已核实主题编号 T5f8cb25d78ad4936 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 decision (134.297333ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 T1823071633a54058 的详情。\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-f70da27cd895148c）\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-062d0d3382b2f154）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-37a2c4c09feb6787）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-27244c71409b92a0）\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-845a308f80fd0a84）\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-d8fef2bb402986e8）\n' +
+    '下一段参数 {"mode":"detail","id":"W_7efa1962706a4749a45cf2bd","limit":1}已核实主题编号 T1823071633a54058 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_1aa0f60cf76147529ff00460","limit":1}已核实主题编号 T1823071633a54058 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_d51b2a54c08c4d5191c0b12c","limit":1}已核实主题编号 T1823071633a54058 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_31842aa2a2b748518dbb77a7","limit":1}已核实主题编号 T1823071633a54058 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_e08279d75d594b5c8ef11876","limit":1}已核实主题编号 T1823071633a54058 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 T1823071633a54058 的详情。\n备选方案 · 主题概要\n提案选用白色。（M-f70da27cd895148c）\n未决 · 主题概要\n未决定执行日期。（M-062d0d3382b2f154）\n预计 · 主题概要\n预计周五交付。（M-37a2c4c09feb6787）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-27244c71409b92a0）\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-845a308f80fd0a84）\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-d8fef2bb402986e8）\n下一段参数 {"mode":"detail","id":"W_7efa1962706a4749a45cf2bd","limit":1}已核实主题编号 T1823071633a54058 的详情。\n下一段参数 {"mode":"detail","id":"W_1aa0f60cf76147529ff00460","limit":1}已核实主题编号 T1823071633a54058 的详情。\n下一段参数 {"mode":"detail","id":"W_d51b2a54c08c4d5191c0b12c","limit":1}已核实主题编号 T1823071633a54058 的详情。\n下一段参数 {"mode":"detail","id":"W_31842aa2a2b748518dbb77a7","limit":1}已核实主题编号 T1823071633a54058 的详情。\n下一段参数 {"mode":"detail","id":"W_e08279d75d594b5c8ef11876","limit":1}已核实主题编号 T1823071633a54058 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 debug (131.294333ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 T622ec5defd6f4f91 的详情。\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-a8d43754a5c1db42）\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-21dff053cfaa9f26）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-3d40401be69c555d）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-0cf374ac51640763）\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-05705a3831f6924f）\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-a029aa2093e547f2）\n' +
+    '下一段参数 {"mode":"detail","id":"W_6cdea7848b0a45f590c7376c","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_5ea6b54f58e64fbfb2fe0f88","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_aacb129b794647ceb9d62fbc","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_ea8765230ae54a488bc7d077","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_2fa54fc03b804a16afe70a2b","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 T622ec5defd6f4f91 的详情。\n未决 · 主题概要\n未决定执行日期。（M-a8d43754a5c1db42）\n备选方案 · 主题概要\n提案选用白色。（M-21dff053cfaa9f26）\n预计 · 主题概要\n预计周五交付。（M-3d40401be69c555d）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-0cf374ac51640763）\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-05705a3831f6924f）\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-a029aa2093e547f2）\n下一段参数 {"mode":"detail","id":"W_6cdea7848b0a45f590c7376c","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n下一段参数 {"mode":"detail","id":"W_5ea6b54f58e64fbfb2fe0f88","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n下一段参数 {"mode":"detail","id":"W_aacb129b794647ceb9d62fbc","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n下一段参数 {"mode":"detail","id":"W_ea8765230ae54a488bc7d077","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n下一段参数 {"mode":"detail","id":"W_2fa54fc03b804a16afe70a2b","limit":1}已核实主题编号 T622ec5defd6f4f91 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 progress (132.98675ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 Te1893d774c7c4f8e 的详情。\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-1c4b36adba2f37d8）\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-b178ab96f52a57de）\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-3cc6d98a13278e07）\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-81c6ae7bf6917666）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-e7598644fdf7db3e）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-ce3ee199c5c328ee）\n' +
+    '下一段参数 {"mode":"detail","id":"W_7b3e2b5d198f491eb3e82425","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_e581110c038542af9dbc4a80","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_8a89dabf9dea44a681e691cf","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_c0ba7e8c1f764629bfdfba52","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_79cd1c4ba15e46edbe4f3983","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 Te1893d774c7c4f8e 的详情。\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-1c4b36adba2f37d8）\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-b178ab96f52a57de）\n未决 · 主题概要\n未决定执行日期。（M-3cc6d98a13278e07）\n备选方案 · 主题概要\n提案选用白色。（M-81c6ae7bf6917666）\n预计 · 主题概要\n预计周五交付。（M-e7598644fdf7db3e）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-ce3ee199c5c328ee）\n下一段参数 {"mode":"detail","id":"W_7b3e2b5d198f491eb3e82425","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n下一段参数 {"mode":"detail","id":"W_e581110c038542af9dbc4a80","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n下一段参数 {"mode":"detail","id":"W_8a89dabf9dea44a681e691cf","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n下一段参数 {"mode":"detail","id":"W_c0ba7e8c1f764629bfdfba52","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n下一段参数 {"mode":"detail","id":"W_79cd1c4ba15e46edbe4f3983","limit":1}已核实主题编号 Te1893d774c7c4f8e 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:55874:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 document (130.260209ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /已有依据请直接作答/u. Input:
+  
+  '已核实主题编号 Tdf4f26268a1f4485 的详情。\n' +
+    '依据\n' +
+    '资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-7520e6a293794c57）\n' +
+    '依据\n' +
+    '资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-aeaa4633e9b6473c）\n' +
+    '未决 · 主题概要\n' +
+    '未决定执行日期。（M-b212be37e5ecf888）\n' +
+    '备选方案 · 主题概要\n' +
+    '提案选用白色。（M-2d465595a6aa4b10）\n' +
+    '预计 · 主题概要\n' +
+    '预计周五交付。（M-a99c908ca1f23fc0）\n' +
+    '未决 · 主题概要\n' +
+    '尝试更换纸盒后尚未复验。（M-83cbabb151c9d618）\n' +
+    '下一段参数 {"mode":"detail","id":"W_2dd1bce5f34e4d97a350a2af","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_d93c31e85a974f5e858fc971","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_2e2520ab1da4470297c1a881","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_48bd92ebb7b541ff949b4342","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n' +
+    '下一段参数 {"mode":"detail","id":"W_f5b02526bb044d499ab1c535","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n' +
+    '主题已读完。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55961:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '已核实主题编号 Tdf4f26268a1f4485 的详情。\n依据\n资料 06dbce040b9d · 片段 1 · 第 1 行 · 引用前核对原文（M-7520e6a293794c57）\n依据\n资料 f534fc6dab40 · 片段 1 · 第 1 行 · 引用前核对原文（M-aeaa4633e9b6473c）\n未决 · 主题概要\n未决定执行日期。（M-b212be37e5ecf888）\n备选方案 · 主题概要\n提案选用白色。（M-2d465595a6aa4b10）\n预计 · 主题概要\n预计周五交付。（M-a99c908ca1f23fc0）\n未决 · 主题概要\n尝试更换纸盒后尚未复验。（M-83cbabb151c9d618）\n下一段参数 {"mode":"detail","id":"W_2dd1bce5f34e4d97a350a2af","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n下一段参数 {"mode":"detail","id":"W_d93c31e85a974f5e858fc971","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n下一段参数 {"mode":"detail","id":"W_2e2520ab1da4470297c1a881","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n下一段参数 {"mode":"detail","id":"W_48bd92ebb7b541ff949b4342","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n下一段参数 {"mode":"detail","id":"W_f5b02526bb044d499ab1c535","limit":1}已核实主题编号 Tdf4f26268a1f4485 的详情。\n主题已读完。',
+    expected: /已有依据请直接作答/u,
+    operator: 'match',
+    diff: 'simple'
+  }

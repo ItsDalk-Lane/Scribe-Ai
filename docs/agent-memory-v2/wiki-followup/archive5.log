@@ -1,0 +1,11 @@
+✔ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (291.500459ms)
+ℹ {"gap":[{"topic":"T0249fa27a45f4270","question":"日期是否已经确认？","state":"waiting","solution":null}],"pages":[["T0249fa27a45f4270","灯展",3,1],["T2e6c21fb95f64e07","灯展",1,0]],"jobs":[{"kind":"wiki","status":"success","error":null},{"kind":"index","status":"success","error":null},{"kind":"extract","status":"success","error":null},{"kind":"wiki","status":"success","error":null},{"kind":"wiki","status":"success","error":null},{"kind":"index","status":"success","error":null}]}
+ℹ {"day":"2026-06-11","accepted":1,"skipped":["duplicate-source","source-excluded"],"jobs":1,"added":0,"sends":1,"status":"success","linked":["M-9fee2ffd64c6a370"],"solution":"M-9fee2ffd64c6a370","gaps":[],"records":[["灯展日期为周五。","active",1],["会场开放。","active",1],["日期待核实。","active",1]]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 376.922709

@@ -1,0 +1,18 @@
+Thu Dec 31 13:11:23 UTC 2026
+699e5e887a4e50d2
+Bundling test files 1–6 of 6
+<project>/node_modules/esbuild/lib/main.js:1463
+  let error = new Error(text);
+              ^
+
+Error: Build failed with 1 error:
+src/orchestration/memoryV2/wikiDocuments.ts:174:3: ERROR: Expected ")" but found "tx"
+    at failureErrorWithLog (<project>/node_modules/esbuild/lib/main.js:1463:15)
+    at <project>/node_modules/esbuild/lib/main.js:924:25
+    at <project>/node_modules/esbuild/lib/main.js:1341:9
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  errors: [Getter/Setter],
+  warnings: [Getter/Setter]
+}
+
+Node.js v24.16.0

@@ -5,7 +5,7 @@ import type { SqliteDatabase } from '../knowledge/sqlite';
 import type { MemoryV2Internal } from './internal';
 import { rowNumber, rowString, loadRecord } from './rows';
 import { readLibrarySettings, recordScopeAccess } from './internal';
-import { searchResult, type SearchEngine } from './searchOps';
+import { documentCardSources, HISTORY_NOTE, SOURCE_NOTE, searchResult, summaryNote, unavailableSource, type SearchEngine } from './searchOps';
 import { safeCardAlias } from './quickSelect';
 import { normalizeRecipientBinding, evaluateGrantPure } from './grants';
 import { sha256 } from './scope';
@@ -23,6 +23,8 @@ type Db = SqliteDatabase;
 export const MEMORY_V2_RECEIPT_VERSION = 1;
 export { memoryV2ReceiptMarker, parseMemoryV2ReceiptMarker } from './receiptMarker';
 const tokenPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
+// 调用号由模型服务提供。它可以是纯数字，仍须与真实调用、内外两层回执逐字匹配。
+const callIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u;
 const safeIdPattern = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/u;
 const hashPattern = /^[a-f0-9]{64}$/u;
 const searchStatuses = ['ok', 'empty', 'pending', 'unavailable', 'denied', 'timeout', 'cancelled', 'budget', 'stale', 'invalid'] as const;
@@ -118,7 +120,7 @@ function validBinding(value: unknown): value is MemoryV2ReceiptBinding {
 		&& (item.grantId === undefined || typeof item.grantId === 'string' && item.grantId.length <= 128)
 		&& (item.recipientKey === undefined || (typeof item.recipientKey === 'string' && hashPattern.test(item.recipientKey)))
 		&& (item.templateVersion === undefined || typeof item.templateVersion === 'string' && item.templateVersion.length <= 64)
-		&& (item.callId === undefined || typeof item.callId === 'string' && safeIdPattern.test(item.callId));
+		&& (item.callId === undefined || typeof item.callId === 'string' && callIdPattern.test(item.callId));
 }
 
 function validFragment(value: unknown): value is ReceiptFragment {
@@ -144,7 +146,7 @@ export function isSavedMemoryV2Receipt(value: unknown): value is SavedMemoryV2Re
 	const item = value as Record<string, unknown>;
 	if (item.version !== 1 || typeof item.token !== 'string' || !tokenPattern.test(item.token)) return false;
 	if (item.binding !== undefined && !validBinding(item.binding)) return false;
-	if (item.callId !== undefined && (typeof item.callId !== 'string' || !safeIdPattern.test(item.callId))) return false;
+	if (item.callId !== undefined && (typeof item.callId !== 'string' || !callIdPattern.test(item.callId))) return false;
 	if (item.fragment !== undefined && !validFragment(item.fragment)) return false;
 	if (item.tool === 'SearchMemory') {
 		const allowed = new Set(['version', 'tool', 'token', 'mode', 'status', 'items','topicId','topicVersion','wiki', 'detailTruncated', 'truncated', 'excerptRef', 'job', 'callId', 'fragment', 'binding']);
@@ -305,7 +307,7 @@ function validateGroup(parts: SavedMemoryV2ReceiptsDelivery[], positions: number
 			continue;
 		}
 		const fragments = list.filter(item => item.fragment);
-		if (fragments.length !== list.length) return false;
+		if (fragments.length !== list.length || fragments.some((f,i)=>f.fragment!.index!==i)) return false;
 		if (fragments.some(item => item.tool !== 'SearchMemory')) return false;
 		const expected = list[0]!.fragment!.count;
 		if (expected < 2 || fragments.length !== expected) return false;
@@ -492,6 +494,11 @@ function staleWriteJson(): string {
 	return JSON.stringify({ status: 'stale', id: null, v: null, undo: null, reason: 'stale' });
 }
 
+function unsuccessfulSearch(receipt: SavedMemoryV2SearchReceipt): MemoryV2SearchResult {
+	if (receipt.mode === 'source' && receipt.status === 'unavailable') return unavailableSource();
+	return searchResult(receipt.status, { truncated: receipt.truncated === true });
+}
+
 function emptySearch(status: MemoryV2SearchResult['status'], extra: Partial<MemoryV2SearchResult> = {}): MemoryV2SearchResult {
 	return searchResult(status, extra);
 }
@@ -504,7 +511,8 @@ function bindingMatchesContext(ctx: MemoryV2Context, binding: MemoryV2ReceiptBin
 	if ((ctx.conversationId ?? '') !== binding.conversationId) return false;
 	if ((workspaceKey ?? null) !== (binding.workspaceKey ?? null)) return false;
 	if ((binding.recipientKey ?? '') !== recipientKeyOf(ctx)) return false;
-	if (binding.templateVersion !== MEMORY_V2_TOOL_PROMPT_VERSION) return false;
+	// 旧普通回执仍按当前权限从记录重建。主题片段在恢复时还须通过当版摘要和位置校验。
+	if (!binding.templateVersion || ![MEMORY_V2_TOOL_PROMPT_VERSION, '2.3.0', '2.6.0', '2.7.0'].includes(binding.templateVersion)) return false;
 	if (grant?.id) {
 		if (binding.grantId !== grant.id) return false;
 	} else if (binding.grantId) return false;
@@ -662,7 +670,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 				ref.alias === item.alias && item.alias === item.recordId && item.sourceFingerprints[0] === ref.fingerprint));
 			if (refs.length !== descriptor.items.length) return { ok: false };
 			const cards = await readHistoryRefs(rt, info, ctx, refs).catch(() => undefined);
-			return cards ? { ok: true, result: searchResult('ok', { items: cards, truncated: !!descriptor.truncated }) } : { ok: false };
+			return cards ? { ok: true, result: searchResult('ok', { items: cards, truncated: !!descriptor.truncated, detail: HISTORY_NOTE }) } : { ok: false };
 		}
 		if (descriptor.mode === 'deep') {
 			if (!options.allowDeepAnalysis) return { ok: false };
@@ -677,10 +685,12 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 		}
 		const search = getSearch();
 		if (descriptor.topicId) {
-			if(!descriptor.wiki || !validWikiProof(descriptor.wiki)) return {ok:false};
+			if(descriptor.binding?.templateVersion!==MEMORY_V2_TOOL_PROMPT_VERSION || !descriptor.wiki || !validWikiProof(descriptor.wiki)) return {ok:false};
 			const result=await search.replayWiki(ctx,descriptor.wiki,options);
-			if(result.status!=='ok'||result.items.length!==descriptor.items.length ||
-				!descriptor.items.every((i,n)=>result.items[n]?.id===i.alias && i.alias===i.recordId && result.items[n]?.v===i.version)) return {ok:false};
+			const db=await rt.db.readDb();
+			if(!db || result.status!=='ok'||result.items.length!==descriptor.items.length ||
+				!descriptor.items.every((i,n)=>result.items[n]?.id===i.alias && i.alias===i.recordId && result.items[n]?.v===i.version &&
+					result.items[n]?.scope===i.scope && JSON.stringify(search.sourceFingerprints(db,i.recordId,i.version))===JSON.stringify(i.sourceFingerprints))) return {ok:false};
 			return {ok:true,result};
 		}
 		if (!descriptor.items.length && (descriptor.mode === 'detail' || descriptor.mode === 'source')) return { ok: false };
@@ -746,7 +756,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 		return true;
 	}
 
-	function buildSearchFromRecords(descriptor: SavedMemoryV2SearchReceipt, records: readonly MemoryV2RecordLike[]): MemoryV2SearchResult {
+	function buildSearchFromRecords(descriptor: SavedMemoryV2SearchReceipt, records: readonly MemoryV2RecordLike[], instruction?: string): MemoryV2SearchResult {
 		const items = records.map(item => ({ ...getSearch().cardFor(item.db, item.record), id: item.alias }));
 
 		if (descriptor.mode === 'detail') {
@@ -754,7 +764,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 			return emptySearch('ok', { items: [items[0]!], detail: detail.detail, truncated: detail.truncated });
 		}
 		if (!items.length) return emptySearch('empty');
-		return emptySearch('ok', { items });
+		return emptySearch('ok', { items, detail: descriptor.mode === 'fast' ? summaryNote(instruction) : null });
 	}
 
 	interface MemoryV2RecordLike { alias: string; record: import('./types').MemoryV2Record; db: Db }
@@ -797,10 +807,17 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 						continue;
 					}
 					const record = getSearch().recordForAlias(db, card.id);
-					if (!record) continue;
+					if (!record || record.version!==card.v || record.scope.type!==card.scope) continue;
+					const sourceFingerprints=getSearch().sourceFingerprints(db,record.id,card.v);
+					if(record.documentBound) {
+						const captured=meta.deepSent?.records.find(r=>r.recordId===record.id&&r.version===card.v)?.fingerprints??documentCardSources.get(card);
+						if(!captured||JSON.stringify(captured)!==JSON.stringify(sourceFingerprints)) {
+							return {version:1,tool:'SearchMemory',token,mode:meta.mode,status:'stale',items:[],callId:meta.callId};
+						}
+					}
 					items.push({
-						alias: card.id, recordId: record.id, version: record.version, scope: record.scope.type,
-						sourceFingerprints: getSearch().sourceFingerprints(db, record.id, record.version),
+						alias: card.id, recordId: record.id, version: card.v, scope: card.scope,
+						sourceFingerprints,
 					});
 				}
 			}
@@ -898,7 +915,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 							: { content: staleSearchJson(), descriptor, stale: true };
 					}
 					if (descriptor.status === 'pending') return { content: JSON.stringify(emptySearch('pending', { job: descriptor.job })), descriptor, stale: false };
-					if (descriptor.status !== 'ok') return { content: JSON.stringify(emptySearch(descriptor.status)), descriptor, stale: false };
+					if (descriptor.status !== 'ok') return { content: JSON.stringify(unsuccessfulSearch(descriptor)), descriptor, stale: false };
 					const records: MemoryV2RecordLike[] = [];
 					for (const item of descriptor.items) {
 						const record = loadRecord(db, item.recordId);
@@ -906,11 +923,12 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 						records.push({ alias: item.alias, record, db });
 					}
 					if (!records.length) return { content: JSON.stringify(emptySearch('empty')), descriptor, stale: false };
-					const rebuilt = buildSearchFromRecords(descriptor, records);
+					const rebuilt = buildSearchFromRecords(descriptor, records, input.instruction);
 					if (descriptor.mode === 'source') {
 						const excerpt = descriptor.excerptRef ? await getSearch().excerptFor(ctx, records[0]!.record.id, descriptor.excerptRef, { grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts }) : undefined;
 						if (!excerpt) return { content: staleSearchJson(), descriptor, stale: true };
 						rebuilt.excerpt = excerpt;
+						rebuilt.detail = SOURCE_NOTE;
 					}
 					if (descriptor.truncated) rebuilt.truncated = true;
 					return { content: JSON.stringify(rebuilt), descriptor, stale: false };
@@ -939,8 +957,7 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 					}
 					return { content: staleSearchJson(), descriptor: saved, stale: true };
 				}
-				if (saved.status === 'empty') return { content: JSON.stringify(emptySearch('empty')), descriptor: saved, stale: false };
-				if (saved.status !== 'ok') return { content: JSON.stringify(emptySearch(saved.status)), descriptor: saved, stale: false };
+				if (saved.status !== 'ok') return { content: JSON.stringify(unsuccessfulSearch(saved)), descriptor: saved, stale: false };
 				const validated = await validateSearchDescriptor(ctx, saved, {
 					grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts, allowDeepAnalysis: false,
 				});
@@ -952,11 +969,12 @@ export function createReceiptRuntime(rt: MemoryV2Internal, getSearch: () => Sear
 					if (!record || record.version !== item.version) return { content: staleSearchJson(), descriptor: saved, stale: true };
 					records.push({ alias: item.alias, record, db });
 				}
-				const result = buildSearchFromRecords(saved, records);
+				const result = buildSearchFromRecords(saved, records, input.instruction);
 				if (saved.mode === 'source') {
 					const excerpt = saved.excerptRef && records[0] ? await getSearch().excerptFor(ctx, records[0].record.id, saved.excerptRef, { grant: input.grant, instruction: input.instruction, steeringTexts: input.steeringTexts }) : undefined;
 					if (!excerpt) return { content: staleSearchJson(), descriptor: saved, stale: true };
 					result.excerpt = excerpt;
+					result.detail = SOURCE_NOTE;
 				}
 				if (saved.mode === 'detail' && !saved.topicId && result.items[0]) {
 					const detail = getSearch().detailFor(records[0]!.record);

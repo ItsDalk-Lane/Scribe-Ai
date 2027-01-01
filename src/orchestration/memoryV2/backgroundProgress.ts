@@ -39,6 +39,8 @@ export interface PacketCursor {
 	invalid: boolean;
 	accepted: number;
 	outputIds?: string[];
+	/** 只含未公开复核草稿的身份与已核实到哪一项，正文跟随依赖失效。 */
+	review?: { digest:string; checked:boolean[] };
 	proposals: number;
 	uncovered: number;
 }
@@ -94,8 +96,11 @@ export function resolveCursor(cursor: ExtractCursor, evidence: BackgroundEvidenc
 export function packetCursor(stage: 'wiki' | 'dream', cards: unknown, serialized: string): PacketCursor | undefined {
 	const input = sha256(JSON.stringify(cards));
 	if (!serialized) return { stage, input, next: 0, invalid: false, proposals: 0, accepted: 0, uncovered: 0 };
-	const parsed = JSON.parse(serialized) as PacketCursor;
-	return parsed.stage === stage && parsed.input === input && Number.isSafeInteger(parsed.next) && parsed.next >= 0 ? parsed : undefined;
+	try {
+		const parsed = JSON.parse(serialized) as PacketCursor;
+		return parsed?.stage === stage && parsed.input === input && typeof parsed.invalid === 'boolean' &&
+			[parsed.next,parsed.accepted,parsed.proposals,parsed.uncovered].every(n=>Number.isSafeInteger(n)&&n>=0) ? parsed : undefined;
+	} catch { return undefined; }
 }
 
 // 每个子主题的模型输出独立遵守契约上限。最终视图按结论及日期合并引用，不截断后一包。

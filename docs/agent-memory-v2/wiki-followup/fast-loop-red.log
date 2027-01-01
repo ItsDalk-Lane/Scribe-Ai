@@ -1,0 +1,37 @@
+✔ Wiki W20 W29 查询多次未签发时提醒作答 repeated (304.891375ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["assistant ","tool SearchMemory","assistant ","tool SearchMemory","user "],1,["stale","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","stale","ok"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 empty (204.218708ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["empty"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["empty","empty"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 recovered (245.915541ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 mixed (227.277709ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty","stale"]]]
+✖ Wiki W20 W29 查询多次未签发时提醒作答 retry-loop (297.498375ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok","stale","ok"]]]
+ℹ tests 5
+ℹ suites 0
+ℹ pass 4
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1446.048792
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:205097:35
+✖ Wiki W20 W29 查询多次未签发时提醒作答 retry-loop (297.498375ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:205122:30)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

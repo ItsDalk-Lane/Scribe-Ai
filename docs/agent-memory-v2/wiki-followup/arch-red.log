@@ -1,0 +1,29 @@
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 architecture (857.096791ms)
+ℹ {"purpose":"architecture","jobs":[{"id":"bj_cd938830aaa94ca8acc5e044","status":"success","error":null,"dispatched":1},{"id":"bj_d3a56b0c773f4ef29dfd977a","status":"failed","error":"network","dispatched":0}]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 944.04375
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55894:70
+✖ Wiki W29 七种用途逐一打断、重建、翻页及同位置原文 architecture (857.096791ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /没有.+依赖.+原句/u. Input:
+  
+  '定义、别名依据、职责、边界及有方向的依赖。共现或同名不足以认定依赖。'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55953:57)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '定义、别名依据、职责、边界及有方向的依赖。共现或同名不足以认定依赖。',
+    expected: /没有.+依赖.+原句/u,
+    operator: 'match',
+    diff: 'simple'
+  }

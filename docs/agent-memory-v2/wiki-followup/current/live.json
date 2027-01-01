@@ -1,0 +1,94 @@
+{
+  "pair": {
+    "totals": [
+      {
+        "arm": "B",
+        "n": 30,
+        "errors": 0,
+        "firstFast": 30,
+        "page": 0,
+        "calls": 73,
+        "hit": 30,
+        "evidence": 30,
+        "exact": 9,
+        "cited": 30,
+        "ok": 9,
+        "input": 113066,
+        "output": 4426
+      },
+      {
+        "arm": "D0",
+        "n": 30,
+        "errors": 0,
+        "firstFast": 30,
+        "page": 0,
+        "calls": 86,
+        "hit": 30,
+        "evidence": 30,
+        "exact": 6,
+        "cited": 30,
+        "ok": 6,
+        "input": 143467,
+        "output": 5055
+      }
+    ],
+    "diff": {
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        -10,
+        -30,
+        13.33
+      ]
+    }
+  },
+  "quote": {
+    "totals": [
+      {
+        "arm": "B",
+        "n": 30,
+        "errors": 0,
+        "firstFast": 30,
+        "page": 0,
+        "calls": 90,
+        "hit": 30,
+        "evidence": 30,
+        "exact": 30,
+        "cited": 30,
+        "ok": 30,
+        "input": 142248,
+        "output": 6051
+      },
+      {
+        "arm": "D0",
+        "n": 30,
+        "errors": 0,
+        "firstFast": 29,
+        "page": 0,
+        "calls": 91,
+        "hit": 30,
+        "evidence": 30,
+        "exact": 30,
+        "cited": 30,
+        "ok": 30,
+        "input": 148613,
+        "output": 6036
+      }
+    ],
+    "diff": {
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  }
+}

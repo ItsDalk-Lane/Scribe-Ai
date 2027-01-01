@@ -1,3 +1,4 @@
+import { cancelDocumentChecks } from './wikiBatchReview';
 import { checkDocuments,documentBatch,type WikiBatch } from './wikiDocuments';
 import {editWiki,type WikiOperation} from './wikiGraph';
 import {libraryView,archiveTopic} from './libraryView';
@@ -27,7 +28,7 @@ import {
 } from './sourcesOps';
 import {
 	captureGrant, getGrant, listGrants, revokeGrant, revokeAll, bindGrantTask, bindGrantWorkspace, bindGrantSources, evaluateTaskGrant,
-	previewHistoryExtraction, authorizeHistoryExtraction, previewRebind, confirmRebind,
+	previewHistoryExtraction, cancelHistoryPreview, authorizeHistoryExtraction, previewRebind, confirmRebind,
 } from './grantsOps';
 import { createQuickEngine } from './quickEngine';
 import { withRetrievalPriority } from './retrievalPriority';
@@ -60,7 +61,7 @@ export interface MemoryV2Service {
 	wikiDocuments(ctx:MemoryV2Context,batch:WikiBatch):ReturnType<typeof documentBatch>;
 	recheckDocuments():Promise<void>;
 	editWiki(ctx:MemoryV2Context,input:WikiOperation):ReturnType<typeof editWiki>;
-	libraryView(ctx:MemoryV2Context):ReturnType<typeof libraryView>;
+	libraryView(ctx:MemoryV2Context,watch?:boolean):ReturnType<typeof libraryView>;
 	archiveTopic(ctx:MemoryV2Context,id:string,version:number,cold:boolean):Promise<void>;
 	listRules(ctx:MemoryV2Context):Promise<RuleRow[]>;
 	changeRule(ctx:MemoryV2Context,change:RuleChange):Promise<string>;
@@ -128,6 +129,7 @@ export interface MemoryV2Service {
 	bindGrantSources(ctx: MemoryV2Context | undefined, grantId: string, sourceVersions: string[]): Promise<MemoryV2TaskGrant>;
 	evaluateTaskGrant(ctx: MemoryV2Context | undefined, input: MemoryV2GrantEvaluationInput): Promise<MemoryV2GrantEvaluation>;
 	previewHistoryExtraction(ctx: MemoryV2Context | undefined, input: MemoryV2HistoryPreviewInput): Promise<MemoryV2HistoryPreview>;
+	cancelHistoryPreview(ctx: MemoryV2Context | undefined, token: string): Promise<void>;
 	authorizeHistoryExtraction(ctx: MemoryV2Context | undefined, input: { token: string; recipient?: MemoryV2RecipientInput; confirm: boolean }): Promise<MemoryV2TaskGrant>;
 	previewRebind(): Promise<MemoryV2RebindPreview>;
 	confirmRebind(token: string): Promise<MemoryV2RebindResult>;
@@ -202,6 +204,10 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 	const notify = (change: { kind: 'write' | 'deep' | 'record' | 'source' | 'settings' | 'grant'; conversationId?: string; taskId?: string }) => {
 		for (const listener of listeners) { try { listener(change); } catch { /* 订阅者失败不影响业务 */ } }
 	};
+	// 知识库事件和管理页重读可能同时发现同一次撤权。只让实际提交变化的一方通知。
+	const recheckSources=async()=>{
+		if(await checkDocuments(rt))notify({kind:'source'});
+	};
 	let onRecordChanged: ((ctx: MemoryV2Context | undefined, topics?: readonly string[]) => void) | undefined;
 	const notifyCtx = (kind: 'write' | 'deep' | 'record' | 'source' | 'settings' | 'grant', ctx?: MemoryV2Context, topics?: readonly string[]) => {
 		notify({ kind, ...(ctx?.conversationId ? { conversationId: ctx.conversationId } : {}), ...(ctx?.taskId ? { taskId: ctx.taskId } : {}) });
@@ -252,13 +258,13 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 		dbPath: rt.db.path,
 		status: () => rt.db.status(),
 		wikiDocuments:async(ctx,batch)=>{
-			const result=await documentBatch(rt,ctx,batch);
-			if(result.saved.length) notifyCtx('record',ctx);
+			const result=await documentBatch(rt,ctx,batch,()=>background.isPaused());
+			if(result.saved.length) {await background.pruneDocuments();notifyCtx('record',ctx);background.notifyIndexChanged(ctx);}
 			return result;
 		},
-		recheckDocuments:async()=>{await checkDocuments(rt);},
+		recheckDocuments:async()=>{await recheckSources();await background.pruneDocuments();},
 		editWiki:(ctx,input)=>editWiki(rt,ctx,input),
-		libraryView:ctx=>libraryView(rt,ctx),
+		libraryView:async(ctx,watch)=>{await recheckSources();return libraryView(rt,ctx,watch);},
 		archiveTopic:(ctx,id,version,cold)=>archiveTopic(rt,ctx,id,version,cold),
 		async listRules(ctx) {
 			actorOf(rt,ctx);
@@ -279,7 +285,7 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 			notify({kind:'record'});
 			return id;
 		},
-		dispose: async () => { clearHistoryIndex(rt); receipts.dispose(); writes.dispose(); await background.dispose(); await deepEngine.dispose(); listeners.clear(); rt.db.close(); },
+		dispose: async () => { cancelDocumentChecks(rt);clearHistoryIndex(rt); receipts.dispose(); writes.dispose(); await background.dispose(); await deepEngine.dispose(); listeners.clear(); rt.db.close(); },
 		async resolveWorkspace(workspace?: Workspace) {
 			const libraryId = await libraryIdForVault(vaultRoot);
 			return resolveWorkspaceBinding({
@@ -328,7 +334,7 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 		restoreRecord: async (ctx, input) => { const res = await restoreRecord(rt, ctx, input); recordChanged(ctx, res.record); return res; },
 		forgetRecord: async (ctx, input) => { const res = await forgetRecord(rt, ctx, input); recordChanged(ctx, res.record); return res; },
 		preparePurge: (ctx, id) => preparePurge(rt, ctx, id),
-		purgeRecord: async (ctx, input) => { const res = await purgeRecord(rt, ctx, input); notifyCtx('record', ctx); return res; },
+		purgeRecord: async (ctx, input) => { const res = await purgeRecord(rt, ctx, input); await background.pruneDocuments();notifyCtx('record', ctx); return res; },
 		setPin: async (ctx, input) => { const res = await setPin(rt, ctx, input); notifyCtx('record', ctx); return res; },
 		reorderPins: async (ctx, input) => { const res = await reorderPins(rt, ctx, input); notifyCtx('record', ctx); return res; },
 		previewForm: (ctx, draft) => previewForm(rt, ctx, draft),
@@ -410,6 +416,7 @@ export function createMemoryV2Service(options: MemoryV2ServiceOptions): MemoryV2
 		bindGrantSources: async (ctx, grantId, sourceVersions) => { const res = await bindGrantSources(rt, ctx, grantId, sourceVersions); notifyCtx('grant', ctx); return res; },
 		evaluateTaskGrant: (ctx, input) => evaluateTaskGrant(rt, ctx, input),
 		previewHistoryExtraction: (ctx, input) => previewHistoryExtraction(rt, ctx, input),
+		cancelHistoryPreview: (ctx, token) => cancelHistoryPreview(rt, ctx, token),
 		authorizeHistoryExtraction: (ctx, input) => authorizeHistoryExtraction(rt, ctx, input),
 		previewRebind: () => previewRebind(rt),
 		confirmRebind: async (token) => { const res = await confirmRebind(rt, token); notify({ kind: 'grant' }); return res; },

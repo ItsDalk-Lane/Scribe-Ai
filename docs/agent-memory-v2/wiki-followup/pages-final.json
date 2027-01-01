@@ -1,0 +1,548 @@
+{
+  "rows": [
+    {
+      "layout": "general",
+      "written": "general",
+      "serial": 1,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "rule",
+      "written": "rule",
+      "serial": 2,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "architecture",
+      "written": "architecture",
+      "serial": 3,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "decision",
+      "written": "decision",
+      "serial": 4,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "debug",
+      "written": "debug",
+      "serial": 5,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "progress",
+      "written": "progress",
+      "serial": 6,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    },
+    {
+      "layout": "document",
+      "written": "document",
+      "serial": 7,
+      "state": "受控结束",
+      "continuation": {
+        "matched": 2,
+        "distinct": 6,
+        "lengths": [
+          2,
+          2,
+          2
+        ],
+        "explicit": true,
+        "complete": true,
+        "answer": "受控结束"
+      },
+      "original": {
+        "proof": true,
+        "contains": false,
+        "onlySentences": false,
+        "answer": "受控结束"
+      },
+      "history": "受控结束",
+      "miss": {
+        "empty": true,
+        "answer": "受控结束"
+      },
+      "usage": {
+        "state": {
+          "hits": 1,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "continue": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "source": {
+          "hits": 1,
+          "requests": 4,
+          "actions": 3,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "miss": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        },
+        "past": {
+          "hits": 0,
+          "requests": 2,
+          "actions": 1,
+          "reminders": 0,
+          "continuationHint": 0,
+          "missing": 0,
+          "toolMarkup": false
+        }
+      }
+    }
+  ],
+  "changed": {
+    "answer": "受控结束",
+    "usage": {
+      "hits": 1,
+      "requests": 2,
+      "actions": 1,
+      "reminders": 0,
+      "continuationHint": 0,
+      "missing": 0,
+      "toolMarkup": false
+    }
+  }
+}

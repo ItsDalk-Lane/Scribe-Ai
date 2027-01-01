@@ -1,0 +1,34 @@
+Bundling test files 1–1 of 1
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 main (55.884416ms)
+✔ Wiki W06 W08 W09 成对升级、写入故障和重开 resident (34.459833ms)
+✔ Wiki W10 W13 同一条依据供三页阅读，更正与撤回同时生效 (76.959625ms)
+✔ Wiki W14 W15 层级环、预览漂移、拆分合并与撤销 (110.685625ms)
+✔ Wiki W16 W17 纯索引没有成员，按授权阅读子页，最后一条路径失效即撤下 (41.686292ms)
+✔ Wiki W17 W18 W20 41 条可达，重试、伪造、换任务和依据变化 (160.9075ms)
+✔ Wiki W27 W28 指定行仅预览、授权、换接收方、重启与撤权 (29.960209ms)
+✔ Wiki W27 W28 真实索引回查不触发嵌入查询，越区、移动和删除立即失效 (76.709042ms)
+✔ Wiki W27 确认后第二条失效，首条写入回滚，重试原批次只保留一次 (20.724708ms)
+✔ Wiki W15 预览后独立页更正和新增不干扰撤销，拆分只移动主成员 (76.476375ms)
+✔ Wiki W21 主任务正常，跨工作区、换接收方、普通对话及计划不越权 (36.782459ms)
+✔ Wiki W27 W28 真实知识库变更订阅、暂停重验、同位置不同文件与接收方撤回 (164.36175ms)
+✔ Wiki W28 彻底清除后另一主题重选相同行也不能绕过抑制，另一条保留 (29.829958ms)
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 merge (86.402292ms)
+ℹ {"action":"merge","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 purpose (84.5375ms)
+ℹ {"action":"purpose","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 correct (71.388625ms)
+ℹ {"action":"correct","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 reapprove (86.868167ms)
+ℹ {"action":"reapprove","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W18 W28 14 条同号并发重试与凭据失效 pause (79.269792ms)
+ℹ {"action":"pause","first":2,"second":3,"larger":3,"old":"stale"}
+✔ Wiki W14 双向合法关联、普通共现、自环、越区、未知与非法编号 (71.65625ms)
+✔ Wiki W27 本批行数、行长、指令、重复定位和越权输入不写不发送 (14.442667ms)
+ℹ tests 20
+ℹ suites 0
+ℹ pass 20
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1504.663458

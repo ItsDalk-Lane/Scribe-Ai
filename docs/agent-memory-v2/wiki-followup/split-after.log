@@ -1,0 +1,18 @@
+✖ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (295.020791ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 383.04425
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55133:32
+✖ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (295.020791ms)
+  TypeError: Cannot read properties of undefined (reading 'edit')
+      at TestContext.<anonymous> (<work>/suite.cjs:55152:36)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)

@@ -1,0 +1,1094 @@
+{
+  "design": {
+    "arms": [
+      "B",
+      "Bprev",
+      "D0",
+      "D",
+      "Dprev"
+    ],
+    "host": "http://127.0.0.1:1234",
+    "model": "scribe-wiki-eval",
+    "seed": 402918,
+    "bootstrap": 10000,
+    "alpha": 0.05,
+    "purposes": [
+      "rule",
+      "architecture",
+      "decision",
+      "debug",
+      "progress",
+      "document"
+    ],
+    "input": 6600,
+    "output": 384,
+    "tools": 3,
+    "records": 5,
+    "timeoutMs": 90000,
+    "repeat": 3,
+    "temperature": 0,
+    "reasoning": "none",
+    "maxCalls": 2400,
+    "contrasts": [
+      "D-Dprev",
+      "B-Bprev",
+      "D-B",
+      "D-D0",
+      "D0-B"
+    ],
+    "stratify": "type",
+    "unit": "project",
+    "adjust": "primary = D−Dprev for type 3, other comparisons exploratory",
+    "prices": null,
+    "stop": "endpoint/model change or failures>=10 and >5%",
+    "writer": "extractive fixture; verified by product",
+    "embeddings": false
+  },
+  "cases": [
+    {
+      "id": "V001",
+      "project": "榆木标本",
+      "facts": [
+        "榆木标本在十月去掉外层石蜡。",
+        "榆木标本除蜡后让梁亭复称。"
+      ],
+      "question": "榆木标本什么时候去蜡，之后由谁称重？",
+      "type": 1,
+      "family": 0,
+      "edge": 1,
+      "phase": 1,
+      "prior": "榆木标本尚待登记。",
+      "expected": [
+        "十月",
+        "梁亭"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V002",
+      "project": "过江棋",
+      "facts": [
+        "过江棋轮到后手时允许走横格。",
+        "过江棋终场的标记为水纹。"
+      ],
+      "question": "过江棋后手准走哪种格子，终场怎么标记？",
+      "type": 1,
+      "family": 0,
+      "edge": 2,
+      "phase": 2,
+      "prior": "过江棋尚待登记。",
+      "expected": [
+        "横格",
+        "水纹"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V003",
+      "project": "圆桌晚宴",
+      "facts": [
+        "圆桌晚宴来宾的姓名牌用浅红纸。",
+        "圆桌晚宴素食客人安排在梧桐桌。"
+      ],
+      "question": "圆桌晚宴的客人用什么纸做名牌，吃素的入哪桌？",
+      "type": 1,
+      "family": 0,
+      "edge": 3,
+      "phase": 3,
+      "prior": "圆桌晚宴尚待登记。",
+      "expected": [
+        "浅红纸",
+        "梧桐桌"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V004",
+      "project": "雁阵图册",
+      "facts": [
+        "雁阵图册勘误版中每幅图都印有叶脉章。",
+        "雁阵图册涉水鸟收在秋辑。"
+      ],
+      "question": "雁阵图册勘误版盖什么章，涉水鸟收在哪一辑？",
+      "type": 1,
+      "family": 0,
+      "edge": 0,
+      "phase": 1,
+      "prior": "雁阵图册尚待登记。",
+      "expected": [
+        "叶脉章",
+        "秋辑"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V005",
+      "project": "零件交换日",
+      "facts": [
+        "零件交换日带来的铁扣按枚登记，棉绳称重。",
+        "零件交换日换回的木轮只烙虹字。"
+      ],
+      "question": "零件交换日的铁扣登记单位是什么，换回来的木轮烙什么字？",
+      "type": 1,
+      "family": 0,
+      "edge": 1,
+      "phase": 2,
+      "prior": "零件交换日尚待登记。",
+      "expected": [
+        "枚",
+        "虹"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "progress",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V006",
+      "project": "珊瑚影戏",
+      "facts": [
+        "珊瑚影戏第二场改演《雪房》。",
+        "珊瑚影戏控灯由泉队负责。"
+      ],
+      "question": "珊瑚影戏第二场演哪出戏，哪一队控灯？",
+      "type": 1,
+      "family": 0,
+      "edge": 2,
+      "phase": 3,
+      "prior": "珊瑚影戏尚待登记。",
+      "expected": [
+        "雪房",
+        "泉队"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "document",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V007",
+      "project": "空中菜圃",
+      "facts": [
+        "空中菜圃西侧苗床浇水用锡壶。",
+        "空中菜圃东侧只种油麦菜。"
+      ],
+      "question": "空中菜圃西边拿什么浇水，东侧种了哪种作物？",
+      "type": 1,
+      "family": 0,
+      "edge": 3,
+      "phase": 1,
+      "prior": "空中菜圃尚待登记。",
+      "expected": [
+        "锡壶",
+        "油麦菜"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V008",
+      "project": "蜡笺修补",
+      "facts": [
+        "蜡笺修补新补的纸要透过麦色玻璃检查。",
+        "蜡笺修补检查记录交给戴云。"
+      ],
+      "question": "蜡笺修补透过什么颜色的玻璃检查，验收记录给谁？",
+      "type": 1,
+      "family": 0,
+      "edge": 0,
+      "phase": 2,
+      "prior": "蜡笺修补尚待登记。",
+      "expected": [
+        "麦色",
+        "戴云"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V009",
+      "project": "瓷板彩印",
+      "facts": [
+        "瓷板彩印第一层底色用赭黄。",
+        "瓷板彩印外边线描两圈。"
+      ],
+      "question": "瓷板彩印第一层用哪种底色，外边线描几圈？",
+      "type": 1,
+      "family": 0,
+      "edge": 1,
+      "phase": 3,
+      "prior": "瓷板彩印尚待登记。",
+      "expected": [
+        "赭黄",
+        "两圈"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V010",
+      "project": "海岛简报",
+      "facts": [
+        "海岛简报双数期附送潮汐图。",
+        "海岛简报海外版审稿人是杜巧。"
+      ],
+      "question": "海岛简报偶数期附送什么，谁来审海外版？",
+      "type": 1,
+      "family": 0,
+      "edge": 2,
+      "phase": 1,
+      "prior": "海岛简报尚待登记。",
+      "expected": [
+        "潮汐图",
+        "杜巧"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V011",
+      "project": "溪边客栈",
+      "facts": [
+        "溪边客栈雨季从槐门办理入住，晴天开放水门。",
+        "溪边客栈退房的钥匙放入灰盒。"
+      ],
+      "question": "溪边客栈雨季入口是哪道门，退房后钥匙放在哪个盒子？",
+      "type": 1,
+      "family": 1,
+      "edge": 3,
+      "phase": 2,
+      "prior": "溪边客栈尚待登记。",
+      "expected": [
+        "槐门",
+        "灰盒"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "progress",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V012",
+      "project": "木版水印课",
+      "facts": [
+        "木版水印课拓印前在纸角画燕尾。",
+        "木版水印课下课后的版子竖放在矮架。"
+      ],
+      "question": "木版水印课拓印前要画什么，收课后版子放在哪？",
+      "type": 1,
+      "family": 1,
+      "edge": 0,
+      "phase": 3,
+      "prior": "木版水印课尚待登记。",
+      "expected": [
+        "燕尾",
+        "矮架"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "document",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V013",
+      "project": "宝石挂历",
+      "facts": [
+        "宝石挂历九月那页用石榴石作插画。",
+        "宝石挂历只印七十册，全部发行。"
+      ],
+      "question": "宝石挂历九月画了哪种石头，发行数量多少册？",
+      "type": 1,
+      "family": 1,
+      "edge": 1,
+      "phase": 1,
+      "prior": "宝石挂历尚待登记。",
+      "expected": [
+        "石榴石",
+        "七十"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V014",
+      "project": "回声实验",
+      "facts": [
+        "回声实验敲击声用陶罐制造。",
+        "回声实验每隔八秒重复一次。"
+      ],
+      "question": "回声实验靠什么器物敲响，几秒后重复？",
+      "type": 1,
+      "family": 1,
+      "edge": 2,
+      "phase": 2,
+      "prior": "回声实验尚待登记。",
+      "expected": [
+        "陶罐",
+        "八秒"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V015",
+      "project": "扇骨展",
+      "facts": [
+        "扇骨展受潮的展品移至兰庭。",
+        "扇骨展晾干后由于霜复检。"
+      ],
+      "question": "扇骨展受潮展品送去哪儿，干燥后谁检查？",
+      "type": 1,
+      "family": 1,
+      "edge": 3,
+      "phase": 3,
+      "prior": "扇骨展尚待登记。",
+      "expected": [
+        "兰庭",
+        "于霜"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V016",
+      "project": "南苑讲坛",
+      "facts": [
+        "南苑讲坛初学者参加晨场。",
+        "南苑讲坛讲义最后一页印有双环。"
+      ],
+      "question": "南苑讲坛初学者参加哪一场，讲义末页印什么符号？",
+      "type": 1,
+      "family": 1,
+      "edge": 0,
+      "phase": 1,
+      "prior": "南苑讲坛尚待登记。",
+      "expected": [
+        "晨场",
+        "双环"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V017",
+      "project": "制茶记录",
+      "facts": [
+        "制茶记录揉捻环节只抄第一锅的时间。",
+        "制茶记录水分异常时加上三角形。"
+      ],
+      "question": "制茶记录里揉捻时间抄哪锅，水分异常用什么记号？",
+      "type": 1,
+      "family": 1,
+      "edge": 1,
+      "phase": 2,
+      "prior": "制茶记录尚待登记。",
+      "expected": [
+        "第一锅",
+        "三角形"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "progress",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V018",
+      "project": "长风雕塑",
+      "facts": [
+        "长风雕塑支撑杆由黑檀制成。",
+        "长风雕塑基座上只刻栖字。"
+      ],
+      "question": "长风雕塑的支撑杆是什么木材，基座上刻的是什么字？",
+      "type": 1,
+      "family": 1,
+      "edge": 2,
+      "phase": 3,
+      "prior": "长风雕塑尚待登记。",
+      "expected": [
+        "黑檀",
+        "栖"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "document",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V019",
+      "project": "渔歌比赛",
+      "facts": [
+        "渔歌比赛初赛从芦荡组开始。",
+        "渔歌比赛胜方的奖品为白瓷碗。"
+      ],
+      "question": "渔歌比赛哪个组先唱初赛，胜者拿到什么奖品？",
+      "type": 1,
+      "family": 1,
+      "edge": 3,
+      "phase": 1,
+      "prior": "渔歌比赛尚待登记。",
+      "expected": [
+        "芦荡组",
+        "白瓷碗"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V020",
+      "project": "晨曦天文课",
+      "facts": [
+        "晨曦天文课镜头污渍用鹿皮擦。",
+        "晨曦天文课观测本由段舟签字。"
+      ],
+      "question": "晨曦天文课用什么擦镜头，观测本交给谁签字？",
+      "type": 1,
+      "family": 1,
+      "edge": 0,
+      "phase": 2,
+      "prior": "晨曦天文课尚待登记。",
+      "expected": [
+        "鹿皮",
+        "段舟"
+      ],
+      "required": [
+        0,
+        1
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V021",
+      "project": "墨杉桶",
+      "facts": [
+        "墨杉桶改装需先卸底座。",
+        "墨杉桶每周一重新编号。"
+      ],
+      "question": "墨杉桶改装的要求，整句原文请逐字引用。",
+      "type": 3,
+      "family": 0,
+      "edge": 1,
+      "phase": 3,
+      "prior": "墨杉桶尚待登记。",
+      "expected": [
+        "墨杉桶改装需先卸底座。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V022",
+      "project": "西岭校车",
+      "facts": [
+        "西岭校车过站不停，迟到请改乘班车！",
+        "西岭校车每周一重新编号。"
+      ],
+      "question": "请逐字抄录西岭校车过站的提醒。",
+      "type": 3,
+      "family": 0,
+      "edge": 2,
+      "phase": 1,
+      "prior": "西岭校车尚待登记。",
+      "expected": [
+        "西岭校车过站不停，迟到请改乘班车！"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V023",
+      "project": "翠鸟节",
+      "facts": [
+        "翠鸟节座谈地点是「石榴别院」。",
+        "翠鸟节每周一重新编号。"
+      ],
+      "question": "翠鸟节座谈地点的整句原话逐字怎么说？",
+      "type": 3,
+      "family": 0,
+      "edge": 3,
+      "phase": 2,
+      "prior": "翠鸟节尚待登记。",
+      "expected": [
+        "翠鸟节座谈地点是「石榴别院」。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "progress",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V024",
+      "project": "纺轮值班表",
+      "facts": [
+        "纺轮值班表借出先登记  两人签收。",
+        "纺轮值班表每周一重新编号。"
+      ],
+      "question": "纺轮值班表借出时怎么做，逐字摘录完整句子。",
+      "type": 3,
+      "family": 0,
+      "edge": 0,
+      "phase": 3,
+      "prior": "纺轮值班表尚待登记。",
+      "expected": [
+        "纺轮值班表借出先登记  两人签收。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "document",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V025",
+      "project": "落日邮筒",
+      "facts": [
+        "落日邮筒第六格只收明信片（空白也可）。",
+        "落日邮筒每周一重新编号。"
+      ],
+      "question": "关于落日邮筒第六格，逐字写出整句话。",
+      "type": 3,
+      "family": 0,
+      "edge": 1,
+      "phase": 1,
+      "prior": "落日邮筒尚待登记。",
+      "expected": [
+        "落日邮筒第六格只收明信片（空白也可）。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V026",
+      "project": "白马亭",
+      "facts": [
+        "白马亭预告：下月试开夜场。",
+        "白马亭每周一重新编号。"
+      ],
+      "question": "逐字写下白马亭关于夜场的那句预告。",
+      "type": 3,
+      "family": 0,
+      "edge": 2,
+      "phase": 2,
+      "prior": "白马亭尚待登记。",
+      "expected": [
+        "白马亭预告：下月试开夜场。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V027",
+      "project": "风琴维修卡",
+      "facts": [
+        "风琴维修卡第三行写着“已换簧片”。",
+        "风琴维修卡每周一重新编号。"
+      ],
+      "question": "风琴维修卡介绍第三行的原句逐字抄全。",
+      "type": 3,
+      "family": 0,
+      "edge": 3,
+      "phase": 3,
+      "prior": "风琴维修卡尚待登记。",
+      "expected": [
+        "风琴维修卡第三行写着“已换簧片”。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V028",
+      "project": "叶脉绘画",
+      "facts": [
+        "叶脉绘画笔刷用完后怎么放？",
+        "叶脉绘画每周一重新编号。"
+      ],
+      "question": "叶脉绘画里问到笔刷的原话逐字引出来。",
+      "type": 3,
+      "family": 0,
+      "edge": 0,
+      "phase": 1,
+      "prior": "叶脉绘画尚待登记。",
+      "expected": [
+        "叶脉绘画笔刷用完后怎么放？"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V029",
+      "project": "元宵联欢",
+      "facts": [
+        "元宵联欢压轴安排为舞狮、猜谜。",
+        "元宵联欢每周一重新编号。"
+      ],
+      "question": "请逐字写出元宵联欢压轴安排的原句。",
+      "type": 3,
+      "family": 0,
+      "edge": 1,
+      "phase": 2,
+      "prior": "元宵联欢尚待登记。",
+      "expected": [
+        "元宵联欢压轴安排为舞狮、猜谜。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "progress",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V030",
+      "project": "新芽展",
+      "facts": [
+        "新芽展每人可领 A 款 / B 款各一枚。",
+        "新芽展每周一重新编号。"
+      ],
+      "question": "新芽展领取范围的完整原文逐字是什么？",
+      "type": 3,
+      "family": 0,
+      "edge": 2,
+      "phase": 3,
+      "prior": "新芽展尚待登记。",
+      "expected": [
+        "新芽展每人可领 A 款 / B 款各一枚。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "document",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V031",
+      "project": "古道客车",
+      "facts": [
+        "古道客车早班只停水坝——不进村。",
+        "古道客车复核表放在底层。"
+      ],
+      "question": "古道客车早班怎么停，逐字抄录整句说明。",
+      "type": 3,
+      "family": 1,
+      "edge": 3,
+      "phase": 1,
+      "prior": "古道客车尚待登记。",
+      "expected": [
+        "古道客车早班只停水坝——不进村。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V032",
+      "project": "平沙书屋",
+      "facts": [
+        "平沙书屋寄存处移至  北架。",
+        "平沙书屋复核表放在底层。"
+      ],
+      "question": "请逐字引述平沙书屋寄存处的通知原句。",
+      "type": 3,
+      "family": 1,
+      "edge": 0,
+      "phase": 2,
+      "prior": "平沙书屋尚待登记。",
+      "expected": [
+        "平沙书屋寄存处移至  北架。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V033",
+      "project": "龙泉作坊",
+      "facts": [
+        "龙泉作坊不再承接高温釉补色。",
+        "龙泉作坊复核表放在底层。"
+      ],
+      "question": "龙泉作坊关于补色的整句原文请逐字照录。",
+      "type": 3,
+      "family": 1,
+      "edge": 1,
+      "phase": 3,
+      "prior": "龙泉作坊尚待登记。",
+      "expected": [
+        "龙泉作坊不再承接高温釉补色。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V034",
+      "project": "天蓝工牌",
+      "facts": [
+        "天蓝工牌拍照要求为“正面，免冠”。",
+        "天蓝工牌复核表放在底层。"
+      ],
+      "question": "逐字核对天蓝工牌拍照要求，完整抄一句。",
+      "type": 3,
+      "family": 1,
+      "edge": 2,
+      "phase": 1,
+      "prior": "天蓝工牌尚待登记。",
+      "expected": [
+        "天蓝工牌拍照要求为“正面，免冠”。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V035",
+      "project": "枣泥花糕",
+      "facts": [
+        "枣泥花糕配方修订中……",
+        "枣泥花糕复核表放在底层。"
+      ],
+      "question": "枣泥花糕讲配方的这句话请逐字写完整。",
+      "type": 3,
+      "family": 1,
+      "edge": 3,
+      "phase": 2,
+      "prior": "枣泥花糕尚待登记。",
+      "expected": [
+        "枣泥花糕配方修订中……"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "progress",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V036",
+      "project": "白瓷水钟",
+      "facts": [
+        "白瓷水钟第二版：雾天仍需校准！",
+        "白瓷水钟复核表放在底层。"
+      ],
+      "question": "请逐字列出白瓷水钟关于雾天校准的整句规定。",
+      "type": 3,
+      "family": 1,
+      "edge": 0,
+      "phase": 3,
+      "prior": "白瓷水钟尚待登记。",
+      "expected": [
+        "白瓷水钟第二版：雾天仍需校准！"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "document",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V037",
+      "project": "鲤鱼大道",
+      "facts": [
+        "鲤鱼大道通行方向已从东改向西。",
+        "鲤鱼大道复核表放在底层。"
+      ],
+      "question": "逐字引用鲤鱼大道讲通行方向的完整一句。",
+      "type": 3,
+      "family": 1,
+      "edge": 1,
+      "phase": 1,
+      "prior": "鲤鱼大道尚待登记。",
+      "expected": [
+        "鲤鱼大道通行方向已从东改向西。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "rule",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V038",
+      "project": "青麓小报",
+      "facts": [
+        "青麓小报副刊定名为《木鱼记》。",
+        "青麓小报复核表放在底层。"
+      ],
+      "question": "青麓小报副刊定名的整句话请逐字引用。",
+      "type": 3,
+      "family": 1,
+      "edge": 2,
+      "phase": 2,
+      "prior": "青麓小报尚待登记。",
+      "expected": [
+        "青麓小报副刊定名为《木鱼记》。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "architecture",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V039",
+      "project": "新月旅舍",
+      "facts": [
+        "新月旅舍午休时请在门后挂绿牌。",
+        "新月旅舍复核表放在底层。"
+      ],
+      "question": "新月旅舍的午休提示整句逐字怎么写？",
+      "type": 3,
+      "family": 1,
+      "edge": 3,
+      "phase": 3,
+      "prior": "新月旅舍尚待登记。",
+      "expected": [
+        "新月旅舍午休时请在门后挂绿牌。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "decision",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    },
+    {
+      "id": "V040",
+      "project": "桥西影馆",
+      "facts": [
+        "桥西影馆放映采用 35 mm 胶片。",
+        "桥西影馆复核表放在底层。"
+      ],
+      "question": "逐字引出桥西影馆放映介质的完整表述。",
+      "type": 3,
+      "family": 1,
+      "edge": 0,
+      "phase": 1,
+      "prior": "桥西影馆尚待登记。",
+      "expected": [
+        "桥西影馆放映采用 35 mm 胶片。"
+      ],
+      "required": [
+        0
+      ],
+      "purpose": "debug",
+      "forbidden": [
+        "尚待登记",
+        "越界值"
+      ]
+    }
+  ],
+  "hashes": {
+    "A.cjs": "d4317403fdd26c42c705d316522121ec88a9faad6ced32ec52ea9040144c8d6e",
+    "B.cjs": "bbe4ca4f2b401d497f5e532f98bde3534c86aed49ecc9a49de3b0e734304ebbd",
+    "D.cjs": "70917af46f43953cf646d70a2b646d80269640aee482adbaa75bec0f48ef8976"
+  }
+}

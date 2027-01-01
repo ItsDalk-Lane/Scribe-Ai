@@ -1,4 +1,4 @@
-import { liveDocument } from './wikiDocuments';
+import { liveDocument, documentRecipient, documentVectorAllowed } from './wikiDocuments';
 import { ruleSupportIds } from './habits';
 import { personalProofs,fitResident, residentSheet, rebuildResident, logicalOrder, type ResidentSheet } from './resident';
 import { inTransaction } from './db';
@@ -30,7 +30,7 @@ import {
 	memoryV2VectorCachePath, memoryV2VectorContentHash, memoryV2VectorKey,
 } from './quickVectors';
 import { mapLimit, SOURCE_CONCURRENCY } from './sourceConcurrency';
-import { fixedRead, getSourceRow, loadRecord, mapRelation, rowNumber, rowString, sourceIdsForVersion, versionDependencies } from './rows';
+import { fixedRead, loadRecord, mapRelation, rowNumber, rowString, sourceFingerprintsFor, versionDependencies } from './rows';
 import { isEffectiveRecord } from './rules';
 import { sha256 } from './scope';
 import {
@@ -105,15 +105,6 @@ function hash(text: string): string {
 
 function queryHashOf(instruction: string, steeringTexts: readonly string[]): string {
 	return hash('scribe-memory-v2-query\0' + JSON.stringify([instruction.trim(), steeringTexts.map(text => text.trim())]));
-}
-
-function sourceFingerprintsFor(db: Db, recordId: string, version: number): string[] {
-	const ids = sourceIdsForVersion(db, recordId, version);
-	return ids.map((sourceId) => {
-		const row = getSourceRow(db, sourceId);
-		const fingerprint = rowString(row, 'fingerprint');
-		return fingerprint || sha256('scribe-memory-v2-missing-source\0' + sourceId + '\0' + rowString(row, 'identity_key'));
-	});
 }
 
 /** 卡片展示事件日期；生效时间起点不是事件日期，没有明确事件日期时保持为空。 */
@@ -598,7 +589,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 
 	function recordScopeAllowed(db: Db, ctx: MemoryV2Context | undefined, record: MemoryV2Record, workspaceKey: string | null): boolean {
 		try {
-			return recordScopeAccess(db, ctx, record, workspaceKey, 'read').allowed;
+			return !!ctx&&documentRecipient(rt,db,record.id,ctx)&&recordScopeAccess(db, ctx, record, workspaceKey, 'read').allowed;
 		} catch {
 			return false;
 		}
@@ -665,7 +656,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 		for (const row of sources) {
 			// 文档与已提交会话各自复核，不能用会话权限代替资料授权。
 			if(row.kind==='document') {
-				if(!liveDocument(rt,info.db,rowString(row,'id'))) return false;
+				if(!documentRecipient(rt,info.db,record.id,ctx)||!liveDocument(rt,info.db,rowString(row,'id'))) return false;
 				continue;
 			}
 			if (rowString(row, 'kind') !== 'manual' && (!rt.conversations || !rt.authorizeSource)) return false;
@@ -940,7 +931,7 @@ export function createQuickEngine(rt: MemoryV2Internal, options: MemoryV2QuickOp
 					recordId: record.id, version: record.version, contentHash,
 					identity: load.identity, dimensions: load.dimensions,
 				});
-				if (load.vectors.has(key)) keys.set(record.id, key);
+				if (load.vectors.has(key)&&documentVectorAllowed(info.db,record.id,load.identity,load.dimensions)) keys.set(record.id, key);
 			}
 			if (!keys.size) return { status: 'no-store', scores };
 			if (!embedder) return { status: 'missing', scores };

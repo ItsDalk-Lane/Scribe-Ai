@@ -154,6 +154,9 @@ export function reasonText(reason?: string) {
 		case 'daily-limit': case 'monthly-limit': return t('Call limit reached.','已达到调用限额。','已達呼叫限額。');
 		case 'unknown-dispatch': return t('Delivery is uncertain. Automatic retries are blocked.','派发结果不明，已阻止自动重发。','傳送結果不明，已阻止自動重送。');
 		case 'candidate-unrecoverable': return t('Some conclusions could not be recovered from the source.','部分结论无法根据原文还原。','部分結論無法根據原文還原。');
+		case 'document-check-limit': return t('The one-time check reached its output limit. No result was saved. Try fewer lines or review the model settings, then preview again.',
+			'本批核对达到输出上限，未保存结果。请减少选中行数或检查模型设置，再重新预览。',
+			'本批核對達到輸出上限，未儲存結果。請減少選取行數或檢查模型設定，再重新預覽。');
 		case 'unavailable': return t('Service unavailable','服务不可用','服務無法使用');
 		case 'confirmation-required': return t('Preview and confirm first.','请先预览并确认。','請先預覽並確認。');
 		case 'workspace-unmapped': return t('Map the original workspace first.','需先映射旧工作区。','需先對應舊工作區。');

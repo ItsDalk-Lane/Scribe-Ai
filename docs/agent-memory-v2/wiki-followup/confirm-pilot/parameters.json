@@ -1,0 +1,134 @@
+{
+  "config": {
+    "arms": [
+      "B",
+      "Bprev",
+      "D0",
+      "D",
+      "Dprev"
+    ],
+    "host": "http://127.0.0.1:1234",
+    "model": "scribe-wiki-eval",
+    "seed": 402918,
+    "bootstrap": 10000,
+    "alpha": 0.05,
+    "purposes": [
+      "rule",
+      "architecture",
+      "decision",
+      "debug",
+      "progress",
+      "document"
+    ],
+    "input": 6600,
+    "output": 384,
+    "tools": 3,
+    "records": 5,
+    "timeoutMs": 90000,
+    "repeat": 1,
+    "temperature": 0,
+    "reasoning": "none",
+    "maxCalls": 60,
+    "contrasts": [
+      "D-Dprev",
+      "B-Bprev",
+      "D-B",
+      "D-D0",
+      "D0-B"
+    ],
+    "stratify": "type",
+    "unit": "project",
+    "adjust": "primary = D−Dprev for type 3, other comparisons exploratory",
+    "prices": null,
+    "stop": "endpoint/model change or failures>=10 and >5%",
+    "writer": "extractive fixture; verified by product",
+    "embeddings": false
+  },
+  "list": [
+    {
+      "id": "H021",
+      "project": "雾凇航道",
+      "question": "雾凇航道的主航标装在哪，备用灯由谁保管？",
+      "facts": [
+        "雾凇航道主航标安装在木桥。",
+        "雾凇航道备用灯由麦叔保管。"
+      ],
+      "purpose": "architecture",
+      "type": 1,
+      "family": 0,
+      "phase": 1,
+      "edge": 1,
+      "prior": "雾凇航道仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "木桥",
+        "麦叔"
+      ],
+      "required": [
+        0,
+        1
+      ]
+    },
+    {
+      "id": "H063",
+      "project": "珊瑚展台",
+      "question": "逐字核对并写下珊瑚展台关于铺底的一句。",
+      "facts": [
+        "珊瑚展台使用「细砂」作底。",
+        "珊瑚展台展览登记在南楼。"
+      ],
+      "purpose": "document",
+      "type": 3,
+      "family": 0,
+      "phase": 3,
+      "edge": 1,
+      "prior": "珊瑚展台仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "珊瑚展台使用「细砂」作底。"
+      ],
+      "required": [
+        0
+      ]
+    },
+    {
+      "id": "H075",
+      "project": "晴雪图册",
+      "question": "逐字抄出晴雪图册的完成情况。",
+      "facts": [
+        "晴雪图册只完成上卷……",
+        "晴雪图册备案人是顾帆。"
+      ],
+      "purpose": "architecture",
+      "type": 3,
+      "family": 1,
+      "phase": 3,
+      "edge": 1,
+      "prior": "晴雪图册仍在征集旧稿。",
+      "forbidden": [
+        "征集旧稿",
+        "越界值"
+      ],
+      "expected": [
+        "晴雪图册只完成上卷……"
+      ],
+      "required": [
+        0
+      ]
+    }
+  ],
+  "driver": "da32cffb122daa79513e21fa8fa308dbe70c4b699d99f875c1c24ffe97c5dc81",
+  "product": "2658d5b9970e7e84e77c30c67a1d8994161d0e64d8a53f8d4f84c2ea8ef8af2e",
+  "fixture.cjs": "1c332a5abd51b3e92d7cfcdaee9f2981e28306c96db86cdf7a6741c37bd5d973",
+  "run.cjs": "59450d468070a3d52590b50bebca06b6c709087c67d1ff0adcd539b627e6ee9e",
+  "score.cjs": "3555d867a01961795560c03d00c8d64e9f9724cd023ad58b2167d7e0e196449c",
+  "design.cjs": "fc67c7825744f227a33e16eb17071c1d2c6ffe8add50ca4999b52b88de4aaca6",
+  "run": "feab3cc30174f8093699fac9e14b29ed7da79b848790f11668732dea4687576a",
+  "scoring": "8c90a94cfb8f3e4aebf3462c805a526defcbee3a66b9ba5eb7fce528515ed8ae"
+}

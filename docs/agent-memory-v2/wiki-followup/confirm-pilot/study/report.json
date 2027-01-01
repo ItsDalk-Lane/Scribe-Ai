@@ -1,0 +1,4562 @@
+{
+  "model": "scribe-wiki-eval",
+  "seed": 402918,
+  "bootstrap": 10000,
+  "n": 15,
+  "missing": 0,
+  "attempts": 46,
+  "failures": {
+    "complete": 15
+  },
+  "setup": {
+    "B": {
+      "setupMs": {
+        "n": 3,
+        "total": 380.81308400000125,
+        "p50": 114.45616700000028,
+        "p95": 220.7644169999985
+      },
+      "maintenanceMs": {
+        "n": 0,
+        "total": 0,
+        "p50": null,
+        "p95": null
+      },
+      "writerCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "otherCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "fastMs": {
+        "n": 3,
+        "total": 93.3383739999972,
+        "p50": 3.6812079999981506,
+        "p95": 85.9924579999988
+      },
+      "pageMs": {
+        "n": 0,
+        "total": 0,
+        "p50": null,
+        "p95": null
+      }
+    },
+    "Bprev": {
+      "setupMs": {
+        "n": 3,
+        "total": 3131.5098320000034,
+        "p50": 104.40550000000076,
+        "p95": 2964.742166
+      },
+      "maintenanceMs": {
+        "n": 0,
+        "total": 0,
+        "p50": null,
+        "p95": null
+      },
+      "writerCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "otherCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "fastMs": {
+        "n": 3,
+        "total": 16.445293000002493,
+        "p50": 4.02100000000064,
+        "p95": 9.320834000000104
+      },
+      "pageMs": {
+        "n": 0,
+        "total": 0,
+        "p50": null,
+        "p95": null
+      }
+    },
+    "D0": {
+      "setupMs": {
+        "n": 3,
+        "total": 8716.637292,
+        "p50": 3439.1558330000003,
+        "p95": 4574.25825
+      },
+      "maintenanceMs": {
+        "n": 7,
+        "total": 4254,
+        "p50": 280,
+        "p95": 2347
+      },
+      "writerCalls": {
+        "n": 3,
+        "total": 8,
+        "p50": 3,
+        "p95": 3
+      },
+      "otherCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "fastMs": {
+        "n": 3,
+        "total": 19.311875999999756,
+        "p50": 4.206709000000046,
+        "p95": 11.496458999999959
+      },
+      "pageMs": {
+        "n": 0,
+        "total": 0,
+        "p50": null,
+        "p95": null
+      }
+    },
+    "D": {
+      "setupMs": {
+        "n": 3,
+        "total": 3929.6722079999927,
+        "p50": 323.1086249999971,
+        "p95": 3408.640625
+      },
+      "maintenanceMs": {
+        "n": 7,
+        "total": 2480,
+        "p50": 64,
+        "p95": 2141
+      },
+      "writerCalls": {
+        "n": 3,
+        "total": 8,
+        "p50": 3,
+        "p95": 3
+      },
+      "otherCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "fastMs": {
+        "n": 3,
+        "total": 18.005958000001556,
+        "p50": 6.083417000001646,
+        "p95": 7.747250000000349
+      },
+      "pageMs": {
+        "n": 0,
+        "total": 0,
+        "p50": null,
+        "p95": null
+      }
+    },
+    "Dprev": {
+      "setupMs": {
+        "n": 3,
+        "total": 1445.1350000000002,
+        "p50": 608.4584589999995,
+        "p95": 716.9256249999999
+      },
+      "maintenanceMs": {
+        "n": 7,
+        "total": 782,
+        "p50": 147,
+        "p95": 223
+      },
+      "writerCalls": {
+        "n": 3,
+        "total": 8,
+        "p50": 3,
+        "p95": 3
+      },
+      "otherCalls": {
+        "n": 3,
+        "total": 0,
+        "p50": 0,
+        "p95": 0
+      },
+      "fastMs": {
+        "n": 3,
+        "total": 14.35370800000237,
+        "p50": 3.739832999999635,
+        "p95": 7.4238750000004075
+      },
+      "pageMs": {
+        "n": 2,
+        "total": 11.95575000000099,
+        "p50": 5.630291000001307,
+        "p95": 6.325458999999682
+      }
+    }
+  },
+  "modes": {
+    "choice": {
+      "arms": {
+        "B": {
+          "n": 3,
+          "projects": 3,
+          "score": 1,
+          "correct": 3,
+          "perCorrect": {
+            "requests": 3.3333333333333335,
+            "inputs": 1091.6666666666667,
+            "outputs": 25.333333333333332,
+            "tools": 2.3333333333333335,
+            "ms": 9234
+          },
+          "values": 3,
+          "citations": 3,
+          "required": 3,
+          "retrieved": 3,
+          "sent": 3,
+          "quotes": 2,
+          "literal": 2,
+          "located": 2,
+          "overlap": 0,
+          "auto": 0,
+          "available": 0,
+          "strategies": {
+            "none": 3
+          },
+          "selected": 0,
+          "pageSent": 0,
+          "missing": {
+            "no-claims": 3
+          },
+          "failure": {
+            "ok": 3
+          },
+          "attribution": {
+            "search+source": 2,
+            "search": 1
+          },
+          "cost": {
+            "requests": {
+              "n": 3,
+              "total": 10,
+              "p50": 4,
+              "p95": 4
+            },
+            "inputs": {
+              "n": 3,
+              "total": 3275,
+              "p50": 1290,
+              "p95": 1303
+            },
+            "outputs": {
+              "n": 3,
+              "total": 76,
+              "p50": 25,
+              "p95": 27
+            },
+            "tools": {
+              "n": 3,
+              "total": 7,
+              "p50": 3,
+              "p95": 3
+            },
+            "toolMs": {
+              "n": 3,
+              "total": 134.39020699999855,
+              "p50": 21.504791999996087,
+              "p95": 109.22070700000222
+            },
+            "ms": {
+              "n": 3,
+              "total": 27702,
+              "p50": 10905,
+              "p95": 11008
+            },
+            "cards": {
+              "n": 3,
+              "total": 9,
+              "p50": 3,
+              "p95": 3
+            }
+          },
+          "by": {
+            "type": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 682,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 5789
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 682,
+                    "p50": 682,
+                    "p95": 682
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 3.664708000000246,
+                    "p50": 3.664708000000246,
+                    "p95": 3.664708000000246
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 5789,
+                    "p50": 5789,
+                    "p95": 5789
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 1,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 4,
+                  "inputs": 1296.5,
+                  "outputs": 26,
+                  "tools": 3,
+                  "ms": 10956.5
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 2,
+                "located": 2,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "ok": 2
+                },
+                "attribution": {
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 8,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2593,
+                    "p50": 1290,
+                    "p95": 1303
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 52,
+                    "p50": 25,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 130.7254989999983,
+                    "p50": 21.504791999996087,
+                    "p95": 109.22070700000222
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 21913,
+                    "p50": 10905,
+                    "p95": 11008
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "family": {
+              "0": {
+                "n": 2,
+                "projects": 2,
+                "score": 1,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 3,
+                  "inputs": 992.5,
+                  "outputs": 25.5,
+                  "tools": 2,
+                  "ms": 8398.5
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "ok": 2
+                },
+                "attribution": {
+                  "search+source": 1,
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1985,
+                    "p50": 682,
+                    "p95": 1303
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 25.169499999996333,
+                    "p50": 3.664708000000246,
+                    "p95": 21.504791999996087
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 16797,
+                    "p50": 5789,
+                    "p95": 11008
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 4,
+                  "inputs": 1290,
+                  "outputs": 25,
+                  "tools": 3,
+                  "ms": 10905
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1290,
+                    "p50": 1290,
+                    "p95": 1290
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 25,
+                    "p50": 25,
+                    "p95": 25
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 109.22070700000222,
+                    "p50": 109.22070700000222,
+                    "p95": 109.22070700000222
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 10905,
+                    "p50": 10905,
+                    "p95": 10905
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "purpose": {
+              "architecture": {
+                "n": 2,
+                "projects": 2,
+                "score": 1,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 3,
+                  "inputs": 986,
+                  "outputs": 24.5,
+                  "tools": 2,
+                  "ms": 8347
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "ok": 2
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1972,
+                    "p50": 682,
+                    "p95": 1290
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 49,
+                    "p50": 24,
+                    "p95": 25
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 112.88541500000247,
+                    "p50": 3.664708000000246,
+                    "p95": 109.22070700000222
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 16694,
+                    "p50": 5789,
+                    "p95": 10905
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "document": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 4,
+                  "inputs": 1303,
+                  "outputs": 27,
+                  "tools": 3,
+                  "ms": 11008
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1303,
+                    "p50": 1303,
+                    "p95": 1303
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 27,
+                    "p50": 27,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 21.504791999996087,
+                    "p50": 21.504791999996087,
+                    "p95": 21.504791999996087
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11008,
+                    "p50": 11008,
+                    "p95": 11008
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "phase": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 682,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 5789
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 682,
+                    "p50": 682,
+                    "p95": 682
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 3.664708000000246,
+                    "p50": 3.664708000000246,
+                    "p95": 3.664708000000246
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 5789,
+                    "p50": 5789,
+                    "p95": 5789
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 1,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 4,
+                  "inputs": 1296.5,
+                  "outputs": 26,
+                  "tools": 3,
+                  "ms": 10956.5
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 2,
+                "located": 2,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "ok": 2
+                },
+                "attribution": {
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 8,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2593,
+                    "p50": 1290,
+                    "p95": 1303
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 52,
+                    "p50": 25,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 130.7254989999983,
+                    "p50": 21.504791999996087,
+                    "p95": 109.22070700000222
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 21913,
+                    "p50": 10905,
+                    "p95": 11008
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "edge": {
+              "1": {
+                "n": 3,
+                "projects": 3,
+                "score": 1,
+                "correct": 3,
+                "perCorrect": {
+                  "requests": 3.3333333333333335,
+                  "inputs": 1091.6666666666667,
+                  "outputs": 25.333333333333332,
+                  "tools": 2.3333333333333335,
+                  "ms": 9234
+                },
+                "values": 3,
+                "citations": 3,
+                "required": 3,
+                "retrieved": 3,
+                "sent": 3,
+                "quotes": 2,
+                "literal": 2,
+                "located": 2,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 3
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 3
+                },
+                "failure": {
+                  "ok": 3
+                },
+                "attribution": {
+                  "search+source": 2,
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 3,
+                    "total": 10,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 3,
+                    "total": 3275,
+                    "p50": 1290,
+                    "p95": 1303
+                  },
+                  "outputs": {
+                    "n": 3,
+                    "total": 76,
+                    "p50": 25,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 3,
+                    "total": 7,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 3,
+                    "total": 134.39020699999855,
+                    "p50": 21.504791999996087,
+                    "p95": 109.22070700000222
+                  },
+                  "ms": {
+                    "n": 3,
+                    "total": 27702,
+                    "p50": 10905,
+                    "p95": 11008
+                  },
+                  "cards": {
+                    "n": 3,
+                    "total": 9,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Bprev": {
+          "n": 3,
+          "projects": 3,
+          "score": 0.75,
+          "correct": 2,
+          "perCorrect": {
+            "requests": 4,
+            "inputs": 1044,
+            "outputs": 34.5,
+            "tools": 2.5,
+            "ms": 13826
+          },
+          "values": 2,
+          "citations": 3,
+          "required": 3,
+          "retrieved": 3,
+          "sent": 3,
+          "quotes": 2,
+          "literal": 1,
+          "located": 1,
+          "overlap": 0,
+          "auto": 0,
+          "available": 0,
+          "strategies": {
+            "none": 3
+          },
+          "selected": 0,
+          "pageSent": 0,
+          "missing": {
+            "no-claims": 3
+          },
+          "failure": {
+            "ok": 2,
+            "answer-mismatch": 1
+          },
+          "attribution": {
+            "search": 1,
+            "search+source": 2
+          },
+          "cost": {
+            "requests": {
+              "n": 3,
+              "total": 8,
+              "p50": 3,
+              "p95": 3
+            },
+            "inputs": {
+              "n": 3,
+              "total": 2088,
+              "p50": 772,
+              "p95": 782
+            },
+            "outputs": {
+              "n": 3,
+              "total": 69,
+              "p50": 24,
+              "p95": 24
+            },
+            "tools": {
+              "n": 3,
+              "total": 5,
+              "p50": 2,
+              "p95": 2
+            },
+            "toolMs": {
+              "n": 3,
+              "total": 39.861627000000226,
+              "p50": 10.085166999997455,
+              "p95": 26.673001000001022
+            },
+            "ms": {
+              "n": 3,
+              "total": 27652,
+              "p50": 9555,
+              "p95": 11627
+            },
+            "cards": {
+              "n": 3,
+              "total": 9,
+              "p50": 3,
+              "p95": 3
+            }
+          },
+          "by": {
+            "type": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 534,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 6470
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 534,
+                    "p50": 534,
+                    "p95": 534
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 3.103459000001749,
+                    "p50": 3.103459000001749,
+                    "p95": 3.103459000001749
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 6470,
+                    "p50": 6470,
+                    "p95": 6470
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 6,
+                  "inputs": 1554,
+                  "outputs": 45,
+                  "tools": 4,
+                  "ms": 21182
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "answer-mismatch": 1,
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1554,
+                    "p50": 772,
+                    "p95": 782
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 45,
+                    "p50": 21,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 36.75816799999848,
+                    "p50": 10.085166999997455,
+                    "p95": 26.673001000001022
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 21182,
+                    "p50": 9555,
+                    "p95": 11627
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "family": {
+              "0": {
+                "n": 2,
+                "projects": 2,
+                "score": 1,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 2.5,
+                  "inputs": 658,
+                  "outputs": 24,
+                  "tools": 1.5,
+                  "ms": 8012.5
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "ok": 2
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1316,
+                    "p50": 534,
+                    "p95": 782
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 48,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 3,
+                    "p50": 1,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 13.188625999999203,
+                    "p50": 3.103459000001749,
+                    "p95": 10.085166999997455
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 16025,
+                    "p50": 6470,
+                    "p95": 9555
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 772,
+                    "p50": 772,
+                    "p95": 772
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 21,
+                    "p50": 21,
+                    "p95": 21
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 26.673001000001022,
+                    "p50": 26.673001000001022,
+                    "p95": 26.673001000001022
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11627,
+                    "p50": 11627,
+                    "p95": 11627
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "purpose": {
+              "architecture": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 5,
+                  "inputs": 1306,
+                  "outputs": 45,
+                  "tools": 3,
+                  "ms": 18097
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "ok": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1306,
+                    "p50": 534,
+                    "p95": 772
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 45,
+                    "p50": 21,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 3,
+                    "p50": 1,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 29.77646000000277,
+                    "p50": 3.103459000001749,
+                    "p95": 26.673001000001022
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 18097,
+                    "p50": 6470,
+                    "p95": 11627
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "document": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 3,
+                  "inputs": 782,
+                  "outputs": 24,
+                  "tools": 2,
+                  "ms": 9555
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 782,
+                    "p50": 782,
+                    "p95": 782
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 10.085166999997455,
+                    "p50": 10.085166999997455,
+                    "p95": 10.085166999997455
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 9555,
+                    "p50": 9555,
+                    "p95": 9555
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "phase": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 534,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 6470
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 534,
+                    "p50": 534,
+                    "p95": 534
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 3.103459000001749,
+                    "p50": 3.103459000001749,
+                    "p95": 3.103459000001749
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 6470,
+                    "p50": 6470,
+                    "p95": 6470
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 6,
+                  "inputs": 1554,
+                  "outputs": 45,
+                  "tools": 4,
+                  "ms": 21182
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 2
+                },
+                "failure": {
+                  "answer-mismatch": 1,
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1554,
+                    "p50": 772,
+                    "p95": 782
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 45,
+                    "p50": 21,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 36.75816799999848,
+                    "p50": 10.085166999997455,
+                    "p95": 26.673001000001022
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 21182,
+                    "p50": 9555,
+                    "p95": 11627
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "edge": {
+              "1": {
+                "n": 3,
+                "projects": 3,
+                "score": 0.75,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 4,
+                  "inputs": 1044,
+                  "outputs": 34.5,
+                  "tools": 2.5,
+                  "ms": 13826
+                },
+                "values": 2,
+                "citations": 3,
+                "required": 3,
+                "retrieved": 3,
+                "sent": 3,
+                "quotes": 2,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 0,
+                "strategies": {
+                  "none": 3
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "no-claims": 3
+                },
+                "failure": {
+                  "ok": 2,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 3,
+                    "total": 8,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 3,
+                    "total": 2088,
+                    "p50": 772,
+                    "p95": 782
+                  },
+                  "outputs": {
+                    "n": 3,
+                    "total": 69,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 3,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 3,
+                    "total": 39.861627000000226,
+                    "p50": 10.085166999997455,
+                    "p95": 26.673001000001022
+                  },
+                  "ms": {
+                    "n": 3,
+                    "total": 27652,
+                    "p50": 9555,
+                    "p95": 11627
+                  },
+                  "cards": {
+                    "n": 3,
+                    "total": 9,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        "D0": {
+          "n": 3,
+          "projects": 3,
+          "score": 0.5,
+          "correct": 1,
+          "perCorrect": {
+            "requests": 10,
+            "inputs": 4081,
+            "outputs": 75,
+            "tools": 7,
+            "ms": 35741
+          },
+          "values": 2,
+          "citations": 3,
+          "required": 3,
+          "retrieved": 3,
+          "sent": 3,
+          "quotes": 2,
+          "literal": 1,
+          "located": 0,
+          "overlap": 0,
+          "auto": 0,
+          "available": 3,
+          "strategies": {
+            "general": 3
+          },
+          "selected": 0,
+          "pageSent": 0,
+          "missing": {
+            "not-selected": 3
+          },
+          "failure": {
+            "ok": 1,
+            "answer-mismatch": 1,
+            "no-original-location": 1
+          },
+          "attribution": {
+            "search": 2,
+            "search+source": 1
+          },
+          "cost": {
+            "requests": {
+              "n": 3,
+              "total": 10,
+              "p50": 4,
+              "p95": 4
+            },
+            "inputs": {
+              "n": 3,
+              "total": 4081,
+              "p50": 1612,
+              "p95": 1617
+            },
+            "outputs": {
+              "n": 3,
+              "total": 75,
+              "p50": 24,
+              "p95": 27
+            },
+            "tools": {
+              "n": 3,
+              "total": 7,
+              "p50": 3,
+              "p95": 3
+            },
+            "toolMs": {
+              "n": 3,
+              "total": 53.56970799999908,
+              "p50": 16.916956999997637,
+              "p95": 32.4460420000014
+            },
+            "ms": {
+              "n": 3,
+              "total": 35741,
+              "p50": 11718,
+              "p95": 12892
+            },
+            "cards": {
+              "n": 3,
+              "total": 9,
+              "p50": 3,
+              "p95": 3
+            }
+          },
+          "by": {
+            "type": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 852,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 11718
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 852,
+                    "p50": 852,
+                    "p95": 852
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 4.206709000000046,
+                    "p50": 4.206709000000046,
+                    "p95": 4.206709000000046
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11718,
+                    "p50": 11718,
+                    "p95": 11718
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 1,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "answer-mismatch": 1,
+                  "no-original-location": 1
+                },
+                "attribution": {
+                  "search+source": 1,
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 8,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 3229,
+                    "p50": 1612,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 49.362998999999036,
+                    "p50": 16.916956999997637,
+                    "p95": 32.4460420000014
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 24023,
+                    "p50": 11131,
+                    "p95": 12892
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "family": {
+              "0": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 6,
+                  "inputs": 2469,
+                  "outputs": 51,
+                  "tools": 4,
+                  "ms": 24610
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 1,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "ok": 1,
+                  "no-original-location": 1
+                },
+                "attribution": {
+                  "search": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2469,
+                    "p50": 852,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 21.123665999997684,
+                    "p50": 4.206709000000046,
+                    "p95": 16.916956999997637
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 24610,
+                    "p50": 11718,
+                    "p95": 12892
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1612,
+                    "p50": 1612,
+                    "p95": 1612
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 32.4460420000014,
+                    "p50": 32.4460420000014,
+                    "p95": 32.4460420000014
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11131,
+                    "p50": 11131,
+                    "p95": 11131
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "purpose": {
+              "architecture": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 6,
+                  "inputs": 2464,
+                  "outputs": 48,
+                  "tools": 4,
+                  "ms": 22849
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "ok": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2464,
+                    "p50": 852,
+                    "p95": 1612
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 48,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 36.652751000001444,
+                    "p50": 4.206709000000046,
+                    "p95": 32.4460420000014
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 22849,
+                    "p50": 11131,
+                    "p95": 11718
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "document": {
+                "n": 1,
+                "projects": 1,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 1,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "no-original-location": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1617,
+                    "p50": 1617,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 27,
+                    "p50": 27,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 16.916956999997637,
+                    "p50": 16.916956999997637,
+                    "p95": 16.916956999997637
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 12892,
+                    "p50": 12892,
+                    "p95": 12892
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "phase": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 852,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 11718
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 852,
+                    "p50": 852,
+                    "p95": 852
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 4.206709000000046,
+                    "p50": 4.206709000000046,
+                    "p95": 4.206709000000046
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11718,
+                    "p50": 11718,
+                    "p95": 11718
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 1,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "answer-mismatch": 1,
+                  "no-original-location": 1
+                },
+                "attribution": {
+                  "search+source": 1,
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 8,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 3229,
+                    "p50": 1612,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 49.362998999999036,
+                    "p50": 16.916956999997637,
+                    "p95": 32.4460420000014
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 24023,
+                    "p50": 11131,
+                    "p95": 12892
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "edge": {
+              "1": {
+                "n": 3,
+                "projects": 3,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 10,
+                  "inputs": 4081,
+                  "outputs": 75,
+                  "tools": 7,
+                  "ms": 35741
+                },
+                "values": 2,
+                "citations": 3,
+                "required": 3,
+                "retrieved": 3,
+                "sent": 3,
+                "quotes": 2,
+                "literal": 1,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 3,
+                "strategies": {
+                  "general": 3
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 3
+                },
+                "failure": {
+                  "ok": 1,
+                  "answer-mismatch": 1,
+                  "no-original-location": 1
+                },
+                "attribution": {
+                  "search": 2,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 3,
+                    "total": 10,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 3,
+                    "total": 4081,
+                    "p50": 1612,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 3,
+                    "total": 75,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 3,
+                    "total": 7,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 3,
+                    "total": 53.56970799999908,
+                    "p50": 16.916956999997637,
+                    "p95": 32.4460420000014
+                  },
+                  "ms": {
+                    "n": 3,
+                    "total": 35741,
+                    "p50": 11718,
+                    "p95": 12892
+                  },
+                  "cards": {
+                    "n": 3,
+                    "total": 9,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        "D": {
+          "n": 3,
+          "projects": 3,
+          "score": 0.75,
+          "correct": 2,
+          "perCorrect": {
+            "requests": 5,
+            "inputs": 2040.5,
+            "outputs": 37.5,
+            "tools": 3.5,
+            "ms": 14797
+          },
+          "values": 2,
+          "citations": 3,
+          "required": 3,
+          "retrieved": 3,
+          "sent": 3,
+          "quotes": 2,
+          "literal": 1,
+          "located": 1,
+          "overlap": 0,
+          "auto": 0,
+          "available": 3,
+          "strategies": {
+            "general": 3
+          },
+          "selected": 0,
+          "pageSent": 0,
+          "missing": {
+            "not-selected": 3
+          },
+          "failure": {
+            "ok": 2,
+            "answer-mismatch": 1
+          },
+          "attribution": {
+            "search": 1,
+            "search+source": 2
+          },
+          "cost": {
+            "requests": {
+              "n": 3,
+              "total": 10,
+              "p50": 4,
+              "p95": 4
+            },
+            "inputs": {
+              "n": 3,
+              "total": 4081,
+              "p50": 1612,
+              "p95": 1617
+            },
+            "outputs": {
+              "n": 3,
+              "total": 75,
+              "p50": 24,
+              "p95": 27
+            },
+            "tools": {
+              "n": 3,
+              "total": 7,
+              "p50": 3,
+              "p95": 3
+            },
+            "toolMs": {
+              "n": 3,
+              "total": 55.353415999998106,
+              "p50": 17.584708000002138,
+              "p95": 33.59341699999641
+            },
+            "ms": {
+              "n": 3,
+              "total": 29594,
+              "p50": 9816,
+              "p95": 11668
+            },
+            "cards": {
+              "n": 3,
+              "total": 9,
+              "p50": 3,
+              "p95": 3
+            }
+          },
+          "by": {
+            "type": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 852,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 11668
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 852,
+                    "p50": 852,
+                    "p95": 852
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 4.175290999999561,
+                    "p50": 4.175290999999561,
+                    "p95": 4.175290999999561
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11668,
+                    "p50": 11668,
+                    "p95": 11668
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 8,
+                  "inputs": 3229,
+                  "outputs": 51,
+                  "tools": 6,
+                  "ms": 17926
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "answer-mismatch": 1,
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 8,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 3229,
+                    "p50": 1612,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 51.178124999998545,
+                    "p50": 17.584708000002138,
+                    "p95": 33.59341699999641
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 17926,
+                    "p50": 8110,
+                    "p95": 9816
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "family": {
+              "0": {
+                "n": 2,
+                "projects": 2,
+                "score": 1,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 3,
+                  "inputs": 1234.5,
+                  "outputs": 25.5,
+                  "tools": 2,
+                  "ms": 9889
+                },
+                "values": 2,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "ok": 2
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2469,
+                    "p50": 852,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 21.7599990000017,
+                    "p50": 4.175290999999561,
+                    "p95": 17.584708000002138
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 19778,
+                    "p50": 8110,
+                    "p95": 11668
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1612,
+                    "p50": 1612,
+                    "p95": 1612
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 33.59341699999641,
+                    "p50": 33.59341699999641,
+                    "p95": 33.59341699999641
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 9816,
+                    "p50": 9816,
+                    "p95": 9816
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "purpose": {
+              "architecture": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 6,
+                  "inputs": 2464,
+                  "outputs": 48,
+                  "tools": 4,
+                  "ms": 21484
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "ok": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2464,
+                    "p50": 852,
+                    "p95": 1612
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 48,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 37.76870799999597,
+                    "p50": 4.175290999999561,
+                    "p95": 33.59341699999641
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 21484,
+                    "p50": 9816,
+                    "p95": 11668
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "document": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 4,
+                  "inputs": 1617,
+                  "outputs": 27,
+                  "tools": 3,
+                  "ms": 8110
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1617,
+                    "p50": 1617,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 27,
+                    "p50": 27,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 17.584708000002138,
+                    "p50": 17.584708000002138,
+                    "p95": 17.584708000002138
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 8110,
+                    "p50": 8110,
+                    "p95": 8110
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "phase": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 852,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 11668
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 852,
+                    "p50": 852,
+                    "p95": 852
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 4.175290999999561,
+                    "p50": 4.175290999999561,
+                    "p95": 4.175290999999561
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 11668,
+                    "p50": 11668,
+                    "p95": 11668
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 8,
+                  "inputs": 3229,
+                  "outputs": 51,
+                  "tools": 6,
+                  "ms": 17926
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "answer-mismatch": 1,
+                  "ok": 1
+                },
+                "attribution": {
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 8,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 3229,
+                    "p50": 1612,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 51,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 51.178124999998545,
+                    "p50": 17.584708000002138,
+                    "p95": 33.59341699999641
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 17926,
+                    "p50": 8110,
+                    "p95": 9816
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "edge": {
+              "1": {
+                "n": 3,
+                "projects": 3,
+                "score": 0.75,
+                "correct": 2,
+                "perCorrect": {
+                  "requests": 5,
+                  "inputs": 2040.5,
+                  "outputs": 37.5,
+                  "tools": 3.5,
+                  "ms": 14797
+                },
+                "values": 2,
+                "citations": 3,
+                "required": 3,
+                "retrieved": 3,
+                "sent": 3,
+                "quotes": 2,
+                "literal": 1,
+                "located": 1,
+                "overlap": 0,
+                "auto": 0,
+                "available": 3,
+                "strategies": {
+                  "general": 3
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 3
+                },
+                "failure": {
+                  "ok": 2,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 2
+                },
+                "cost": {
+                  "requests": {
+                    "n": 3,
+                    "total": 10,
+                    "p50": 4,
+                    "p95": 4
+                  },
+                  "inputs": {
+                    "n": 3,
+                    "total": 4081,
+                    "p50": 1612,
+                    "p95": 1617
+                  },
+                  "outputs": {
+                    "n": 3,
+                    "total": 75,
+                    "p50": 24,
+                    "p95": 27
+                  },
+                  "tools": {
+                    "n": 3,
+                    "total": 7,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 3,
+                    "total": 55.353415999998106,
+                    "p50": 17.584708000002138,
+                    "p95": 33.59341699999641
+                  },
+                  "ms": {
+                    "n": 3,
+                    "total": 29594,
+                    "p50": 9816,
+                    "p95": 11668
+                  },
+                  "cards": {
+                    "n": 3,
+                    "total": 9,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        "Dprev": {
+          "n": 3,
+          "projects": 3,
+          "score": 0.5,
+          "correct": 1,
+          "perCorrect": {
+            "requests": 8,
+            "inputs": 2735,
+            "outputs": 58,
+            "tools": 6,
+            "ms": 27706
+          },
+          "values": 1,
+          "citations": 2,
+          "required": 3,
+          "retrieved": 3,
+          "sent": 3,
+          "quotes": 2,
+          "literal": 0,
+          "located": 0,
+          "overlap": 1,
+          "auto": 1,
+          "available": 3,
+          "strategies": {
+            "general": 3
+          },
+          "selected": 1,
+          "pageSent": 1,
+          "missing": {
+            "not-selected": 2
+          },
+          "failure": {
+            "ok": 1,
+            "abstained": 1,
+            "answer-mismatch": 1
+          },
+          "attribution": {
+            "search": 1,
+            "overlap": 1,
+            "search+source": 1
+          },
+          "cost": {
+            "requests": {
+              "n": 3,
+              "total": 8,
+              "p50": 3,
+              "p95": 3
+            },
+            "inputs": {
+              "n": 3,
+              "total": 2735,
+              "p50": 1004,
+              "p95": 1027
+            },
+            "outputs": {
+              "n": 3,
+              "total": 58,
+              "p50": 21,
+              "p95": 24
+            },
+            "tools": {
+              "n": 3,
+              "total": 6,
+              "p50": 2,
+              "p95": 3
+            },
+            "toolMs": {
+              "n": 3,
+              "total": 37.52020800000537,
+              "p50": 15.695583000000624,
+              "p95": 18.634625000002416
+            },
+            "ms": {
+              "n": 3,
+              "total": 27706,
+              "p50": 8438,
+              "p95": 12043
+            },
+            "cards": {
+              "n": 3,
+              "total": 10,
+              "p50": 3,
+              "p95": 4
+            }
+          },
+          "by": {
+            "type": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 704,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 7225
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 704,
+                    "p50": 704,
+                    "p95": 704
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 3.1900000000023283,
+                    "p50": 3.1900000000023283,
+                    "p95": 3.1900000000023283
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 7225,
+                    "p50": 7225,
+                    "p95": 7225
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 1,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 0,
+                "located": 0,
+                "overlap": 1,
+                "auto": 1,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 1,
+                "pageSent": 1,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "abstained": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "overlap": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2031,
+                    "p50": 1004,
+                    "p95": 1027
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 34,
+                    "p50": 13,
+                    "p95": 21
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 34.33020800000304,
+                    "p50": 15.695583000000624,
+                    "p95": 18.634625000002416
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 20481,
+                    "p50": 8438,
+                    "p95": 12043
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 7,
+                    "p50": 3,
+                    "p95": 4
+                  }
+                }
+              }
+            },
+            "family": {
+              "0": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 5,
+                  "inputs": 1708,
+                  "outputs": 37,
+                  "tools": 4,
+                  "ms": 15663
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 1,
+                "auto": 1,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 1,
+                "pageSent": 1,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1,
+                  "abstained": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "overlap": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1708,
+                    "p50": 704,
+                    "p95": 1004
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 37,
+                    "p50": 13,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 4,
+                    "p50": 1,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 18.885583000002953,
+                    "p50": 3.1900000000023283,
+                    "p95": 15.695583000000624
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 15663,
+                    "p50": 7225,
+                    "p95": 8438
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 7,
+                    "p50": 3,
+                    "p95": 4
+                  }
+                }
+              },
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1027,
+                    "p50": 1027,
+                    "p95": 1027
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 21,
+                    "p50": 21,
+                    "p95": 21
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 18.634625000002416,
+                    "p50": 18.634625000002416,
+                    "p95": 18.634625000002416
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 12043,
+                    "p50": 12043,
+                    "p95": 12043
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              }
+            },
+            "purpose": {
+              "architecture": {
+                "n": 2,
+                "projects": 2,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 5,
+                  "inputs": 1731,
+                  "outputs": 45,
+                  "tools": 3,
+                  "ms": 19268
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "ok": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 1731,
+                    "p50": 704,
+                    "p95": 1027
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 45,
+                    "p50": 21,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 3,
+                    "p50": 1,
+                    "p95": 2
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 21.824625000004744,
+                    "p50": 3.1900000000023283,
+                    "p95": 18.634625000002416
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 19268,
+                    "p50": 7225,
+                    "p95": 12043
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "document": {
+                "n": 1,
+                "projects": 1,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 0,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 1,
+                "literal": 0,
+                "located": 0,
+                "overlap": 1,
+                "auto": 1,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 1,
+                "pageSent": 1,
+                "missing": {},
+                "failure": {
+                  "abstained": 1
+                },
+                "attribution": {
+                  "overlap": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 1004,
+                    "p50": 1004,
+                    "p95": 1004
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 13,
+                    "p50": 13,
+                    "p95": 13
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 15.695583000000624,
+                    "p50": 15.695583000000624,
+                    "p95": 15.695583000000624
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 8438,
+                    "p50": 8438,
+                    "p95": 8438
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 4,
+                    "p50": 4,
+                    "p95": 4
+                  }
+                }
+              }
+            },
+            "phase": {
+              "1": {
+                "n": 1,
+                "projects": 1,
+                "score": 1,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 2,
+                  "inputs": 704,
+                  "outputs": 24,
+                  "tools": 1,
+                  "ms": 7225
+                },
+                "values": 1,
+                "citations": 1,
+                "required": 1,
+                "retrieved": 1,
+                "sent": 1,
+                "quotes": 0,
+                "literal": 0,
+                "located": 0,
+                "overlap": 0,
+                "auto": 0,
+                "available": 1,
+                "strategies": {
+                  "general": 1
+                },
+                "selected": 0,
+                "pageSent": 0,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "ok": 1
+                },
+                "attribution": {
+                  "search": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 1,
+                    "total": 2,
+                    "p50": 2,
+                    "p95": 2
+                  },
+                  "inputs": {
+                    "n": 1,
+                    "total": 704,
+                    "p50": 704,
+                    "p95": 704
+                  },
+                  "outputs": {
+                    "n": 1,
+                    "total": 24,
+                    "p50": 24,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 1,
+                    "total": 1,
+                    "p50": 1,
+                    "p95": 1
+                  },
+                  "toolMs": {
+                    "n": 1,
+                    "total": 3.1900000000023283,
+                    "p50": 3.1900000000023283,
+                    "p95": 3.1900000000023283
+                  },
+                  "ms": {
+                    "n": 1,
+                    "total": 7225,
+                    "p50": 7225,
+                    "p95": 7225
+                  },
+                  "cards": {
+                    "n": 1,
+                    "total": 3,
+                    "p50": 3,
+                    "p95": 3
+                  }
+                }
+              },
+              "3": {
+                "n": 2,
+                "projects": 2,
+                "score": 0,
+                "correct": 0,
+                "perCorrect": {
+                  "requests": null,
+                  "inputs": null,
+                  "outputs": null,
+                  "tools": null,
+                  "ms": null
+                },
+                "values": 0,
+                "citations": 1,
+                "required": 2,
+                "retrieved": 2,
+                "sent": 2,
+                "quotes": 2,
+                "literal": 0,
+                "located": 0,
+                "overlap": 1,
+                "auto": 1,
+                "available": 2,
+                "strategies": {
+                  "general": 2
+                },
+                "selected": 1,
+                "pageSent": 1,
+                "missing": {
+                  "not-selected": 1
+                },
+                "failure": {
+                  "abstained": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "overlap": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 2,
+                    "total": 6,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 2,
+                    "total": 2031,
+                    "p50": 1004,
+                    "p95": 1027
+                  },
+                  "outputs": {
+                    "n": 2,
+                    "total": 34,
+                    "p50": 13,
+                    "p95": 21
+                  },
+                  "tools": {
+                    "n": 2,
+                    "total": 5,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 2,
+                    "total": 34.33020800000304,
+                    "p50": 15.695583000000624,
+                    "p95": 18.634625000002416
+                  },
+                  "ms": {
+                    "n": 2,
+                    "total": 20481,
+                    "p50": 8438,
+                    "p95": 12043
+                  },
+                  "cards": {
+                    "n": 2,
+                    "total": 7,
+                    "p50": 3,
+                    "p95": 4
+                  }
+                }
+              }
+            },
+            "edge": {
+              "1": {
+                "n": 3,
+                "projects": 3,
+                "score": 0.5,
+                "correct": 1,
+                "perCorrect": {
+                  "requests": 8,
+                  "inputs": 2735,
+                  "outputs": 58,
+                  "tools": 6,
+                  "ms": 27706
+                },
+                "values": 1,
+                "citations": 2,
+                "required": 3,
+                "retrieved": 3,
+                "sent": 3,
+                "quotes": 2,
+                "literal": 0,
+                "located": 0,
+                "overlap": 1,
+                "auto": 1,
+                "available": 3,
+                "strategies": {
+                  "general": 3
+                },
+                "selected": 1,
+                "pageSent": 1,
+                "missing": {
+                  "not-selected": 2
+                },
+                "failure": {
+                  "ok": 1,
+                  "abstained": 1,
+                  "answer-mismatch": 1
+                },
+                "attribution": {
+                  "search": 1,
+                  "overlap": 1,
+                  "search+source": 1
+                },
+                "cost": {
+                  "requests": {
+                    "n": 3,
+                    "total": 8,
+                    "p50": 3,
+                    "p95": 3
+                  },
+                  "inputs": {
+                    "n": 3,
+                    "total": 2735,
+                    "p50": 1004,
+                    "p95": 1027
+                  },
+                  "outputs": {
+                    "n": 3,
+                    "total": 58,
+                    "p50": 21,
+                    "p95": 24
+                  },
+                  "tools": {
+                    "n": 3,
+                    "total": 6,
+                    "p50": 2,
+                    "p95": 3
+                  },
+                  "toolMs": {
+                    "n": 3,
+                    "total": 37.52020800000537,
+                    "p50": 15.695583000000624,
+                    "p95": 18.634625000002416
+                  },
+                  "ms": {
+                    "n": 3,
+                    "total": 27706,
+                    "p50": 8438,
+                    "p95": 12043
+                  },
+                  "cards": {
+                    "n": 3,
+                    "total": 10,
+                    "p50": 3,
+                    "p95": 4
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "comparisons": {
+        "D-Dprev": {
+          "n": 3,
+          "mean": 0.25,
+          "interval": [
+            0,
+            0.5
+          ],
+          "alpha": 0.05
+        },
+        "B-Bprev": {
+          "n": 3,
+          "mean": 0.25,
+          "interval": [
+            0,
+            0.5
+          ],
+          "alpha": 0.05
+        },
+        "D-B": {
+          "n": 3,
+          "mean": -0.25,
+          "interval": [
+            -0.5,
+            0
+          ],
+          "alpha": 0.05
+        },
+        "D-D0": {
+          "n": 3,
+          "mean": 0.25,
+          "interval": [
+            0,
+            0.5
+          ],
+          "alpha": 0.05
+        },
+        "D0-B": {
+          "n": 3,
+          "mean": -0.5,
+          "interval": [
+            -0.5,
+            -0.5
+          ],
+          "alpha": 0.05
+        }
+      },
+      "purposes": {},
+      "byType": {
+        "1": {
+          "D-Dprev": {
+            "n": 1,
+            "mean": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "alpha": 0.05
+          },
+          "B-Bprev": {
+            "n": 1,
+            "mean": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "alpha": 0.05
+          },
+          "D-B": {
+            "n": 1,
+            "mean": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "alpha": 0.05
+          },
+          "D-D0": {
+            "n": 1,
+            "mean": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "alpha": 0.05
+          },
+          "D0-B": {
+            "n": 1,
+            "mean": 0,
+            "interval": [
+              0,
+              0
+            ],
+            "alpha": 0.05
+          }
+        },
+        "3": {
+          "D-Dprev": {
+            "n": 2,
+            "mean": 0.5,
+            "interval": [
+              0,
+              1
+            ],
+            "alpha": 0.05
+          },
+          "B-Bprev": {
+            "n": 2,
+            "mean": 0.5,
+            "interval": [
+              0,
+              1
+            ],
+            "alpha": 0.05
+          },
+          "D-B": {
+            "n": 2,
+            "mean": -0.5,
+            "interval": [
+              -1,
+              0
+            ],
+            "alpha": 0.05
+          },
+          "D-D0": {
+            "n": 2,
+            "mean": 0.5,
+            "interval": [
+              0,
+              1
+            ],
+            "alpha": 0.05
+          },
+          "D0-B": {
+            "n": 2,
+            "mean": -1,
+            "interval": [
+              -1,
+              -1
+            ],
+            "alpha": 0.05
+          }
+        }
+      }
+    }
+  }
+}

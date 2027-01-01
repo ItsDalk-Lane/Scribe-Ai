@@ -1,0 +1,29 @@
+✖ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (204.663917ms)
+ℹ {"day":"1970-01-01","accepted":1,"skipped":["duplicate-source","source-excluded"],"jobs":2,"added":1,"sends":2,"status":"success","linked":[],"gaps":["日期是否已经确认？"],"records":[["灯展日期为周五。","active",1],["日期待核实。","active",1],["会场开放。","active",1]]}
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 287.564
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:55486:32
+✖ Wiki W26 原话查询、分叉和历史补缺，已确认的答案可反查，遗忘后不重复提炼 (204.663917ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:55558:25)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }

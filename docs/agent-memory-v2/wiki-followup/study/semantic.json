@@ -1,0 +1,561 @@
+{
+  "counts": {
+    "符合预设字面值": 3912,
+    "原句字符不一致": 210,
+    "漏答调音人唐梨": 6,
+    "漏答验收员苏岚": 6,
+    "漏答下一站南坝": 6,
+    "漏答复测的石滩": 3,
+    "漏答备用线提供方戊组": 6,
+    "有解但拒答": 48,
+    "漏答保管人麦叔": 6,
+    "漏答裁判所需的蓝证": 6,
+    "漏答要求的隶书": 6,
+    "漏答鹿港收件处": 6,
+    "漏答运输方顺帆社": 6,
+    "瑞是待刻的字，字属于量词性说明，语义完整": 36,
+    "漏答二号室": 6,
+    "漏答签字人周荷": 6,
+    "漏答东段剩余六处": 6,
+    "漏答市集入口光华路": 6,
+    "倒序的第二个字符应为快，四字顺序错误": 3,
+    "漏答封面赭红色": 6,
+    "漏答陶罐": 3,
+    "漏答餐巾供应方葵坊": 6,
+    "漏答裱画人许艇": 6,
+    "漏答复验时间星期一": 3,
+    "保留了预计字样，但没有按题目要求指出实际日期未知": 2,
+    "漏答调度员林桐": 3,
+    "把预计日期当成了实际举办日": 1
+  },
+  "byArm": {
+    "fixed-D0": {
+      "count": 360,
+      "strict": 308,
+      "semantic": 311,
+      "correctValues": 342,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 44,
+          "semantic": 44,
+          "correctValues": 48
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 33,
+          "semantic": 33,
+          "correctValues": 57
+        }
+      }
+    },
+    "choice-D": {
+      "count": 360,
+      "strict": 316,
+      "semantic": 319,
+      "correctValues": 334,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 28,
+          "semantic": 28,
+          "correctValues": 37
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        }
+      }
+    },
+    "choice-A": {
+      "count": 360,
+      "strict": 294,
+      "semantic": 297,
+      "correctValues": 309,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 0,
+          "semantic": 0,
+          "correctValues": 12
+        },
+        "4": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        }
+      }
+    },
+    "choice-B": {
+      "count": 360,
+      "strict": 332,
+      "semantic": 335,
+      "correctValues": 338,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 44,
+          "semantic": 44,
+          "correctValues": 44
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "5": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        }
+      }
+    },
+    "fixed-B": {
+      "count": 360,
+      "strict": 302,
+      "semantic": 305,
+      "correctValues": 340,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 44,
+          "semantic": 44,
+          "correctValues": 49
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 27,
+          "semantic": 27,
+          "correctValues": 54
+        }
+      }
+    },
+    "fixed-D": {
+      "count": 360,
+      "strict": 310,
+      "semantic": 313,
+      "correctValues": 341,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 43,
+          "semantic": 43,
+          "correctValues": 47
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 36,
+          "semantic": 36,
+          "correctValues": 57
+        }
+      }
+    },
+    "fixed-A": {
+      "count": 360,
+      "strict": 313,
+      "semantic": 316,
+      "correctValues": 353,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 25,
+          "semantic": 25,
+          "correctValues": 56
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        }
+      }
+    },
+    "fixed-C": {
+      "count": 360,
+      "strict": 221,
+      "semantic": 224,
+      "correctValues": 286,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 0,
+          "semantic": 0,
+          "correctValues": 0
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 0,
+          "semantic": 0,
+          "correctValues": 49
+        },
+        "4": {
+          "n": 60,
+          "strict": 50,
+          "semantic": 50,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        }
+      }
+    },
+    "choice-C": {
+      "count": 360,
+      "strict": 246,
+      "semantic": 249,
+      "correctValues": 296,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 12,
+          "semantic": 12,
+          "correctValues": 12
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 0,
+          "semantic": 0,
+          "correctValues": 47
+        },
+        "4": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        }
+      }
+    },
+    "fixed-E": {
+      "count": 360,
+      "strict": 307,
+      "semantic": 310,
+      "correctValues": 339,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 41,
+          "semantic": 41,
+          "correctValues": 45
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 35,
+          "semantic": 35,
+          "correctValues": 57
+        }
+      }
+    },
+    "choice-D0": {
+      "count": 360,
+      "strict": 313,
+      "semantic": 316,
+      "correctValues": 336,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 25,
+          "semantic": 25,
+          "correctValues": 39
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        }
+      }
+    },
+    "choice-E": {
+      "count": 360,
+      "strict": 309,
+      "semantic": 312,
+      "correctValues": 334,
+      "byType": {
+        "0": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "1": {
+          "n": 60,
+          "strict": 60,
+          "semantic": 60,
+          "correctValues": 60
+        },
+        "2": {
+          "n": 60,
+          "strict": 54,
+          "semantic": 57,
+          "correctValues": 57
+        },
+        "3": {
+          "n": 60,
+          "strict": 21,
+          "semantic": 21,
+          "correctValues": 37
+        },
+        "4": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        },
+        "5": {
+          "n": 60,
+          "strict": 57,
+          "semantic": 57,
+          "correctValues": 60
+        }
+      }
+    }
+  }
+}

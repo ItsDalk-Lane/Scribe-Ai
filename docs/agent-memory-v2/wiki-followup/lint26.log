@@ -1,0 +1,14 @@
+
+> scribe-ai@1.2.5 lint
+> eslint . && npm run check:ui
+
+
+<project>/src/orchestration/memoryV2/tests/wikiFollowup.test.ts
+  439:60  error  Unsafe member access .detail on an `any` value  @typescript-eslint/no-unsafe-member-access
+
+<project>/src/orchestration/memoryV2/tests/wikiNative.ts
+  93:14  error  This assertion is unnecessary since it does not change the type of the expression  @typescript-eslint/no-unnecessary-type-assertion
+
+✖ 2 problems (2 errors, 0 warnings)
+  1 error and 0 warnings potentially fixable with the `--fix` option.
+

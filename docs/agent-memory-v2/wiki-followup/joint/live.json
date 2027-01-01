@@ -1,0 +1,530 @@
+{
+  "B-pair": {
+    "totals": [
+      {
+        "arm": "B",
+        "version": "old",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 12,
+        "together": 12,
+        "separate": 24,
+        "serial": 36,
+        "firstHits": 12,
+        "calls": 96,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 25,
+        "cited": 36,
+        "ok": 25,
+        "input": 149745,
+        "output": 5427
+      },
+      {
+        "arm": "B",
+        "version": "new",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 21,
+        "together": 21,
+        "separate": 15,
+        "serial": 36,
+        "firstHits": 21,
+        "calls": 87,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 12,
+        "cited": 36,
+        "ok": 12,
+        "input": 135389,
+        "output": 5034
+      }
+    ],
+    "diff": {
+      "first": [
+        25,
+        -8.33,
+        58.33
+      ],
+      "firstHits": [
+        25,
+        -8.33,
+        58.33
+      ],
+      "together": [
+        25,
+        -8.33,
+        58.33
+      ],
+      "separate": [
+        -25,
+        -58.33,
+        8.33
+      ],
+      "calls": [
+        -0.25,
+        -0.58,
+        0.08
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        -36.11,
+        -61.11,
+        -11.11
+      ]
+    }
+  },
+  "D0-pair": {
+    "totals": [
+      {
+        "arm": "D0",
+        "version": "old",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 35,
+        "serial": 36,
+        "firstHits": 0,
+        "calls": 109,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 19,
+        "cited": 36,
+        "ok": 19,
+        "input": 181626,
+        "output": 6101
+      },
+      {
+        "arm": "D0",
+        "version": "new",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 18,
+        "together": 18,
+        "separate": 18,
+        "serial": 36,
+        "firstHits": 18,
+        "calls": 90,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 8,
+        "cited": 36,
+        "ok": 8,
+        "input": 148993,
+        "output": 5402
+      }
+    ],
+    "diff": {
+      "first": [
+        50,
+        27.78,
+        72.22
+      ],
+      "firstHits": [
+        50,
+        27.78,
+        72.22
+      ],
+      "together": [
+        50,
+        27.78,
+        72.22
+      ],
+      "separate": [
+        -47.22,
+        -72.22,
+        -22.22
+      ],
+      "calls": [
+        -0.53,
+        -0.75,
+        -0.31
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        -30.56,
+        -55.56,
+        -5.56
+      ]
+    }
+  },
+  "B-split": {
+    "totals": [
+      {
+        "arm": "B",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 12,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 4,
+        "cited": 12,
+        "ok": 4,
+        "input": 56916,
+        "output": 2046
+      },
+      {
+        "arm": "B",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 9,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 39,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 6,
+        "cited": 12,
+        "ok": 6,
+        "input": 59807,
+        "output": 1988
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        -25,
+        -75,
+        0
+      ],
+      "calls": [
+        0.25,
+        0,
+        0.75
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        16.67,
+        0,
+        50
+      ]
+    }
+  },
+  "D0-split": {
+    "totals": [
+      {
+        "arm": "D0",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 10,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 38,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 5,
+        "cited": 12,
+        "ok": 5,
+        "input": 62653,
+        "output": 2117
+      },
+      {
+        "arm": "D0",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 11,
+        "page": 1,
+        "first": 0,
+        "together": 0,
+        "separate": 8,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 39,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 3,
+        "cited": 12,
+        "ok": 3,
+        "input": 64204,
+        "output": 2164
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        -16.67,
+        -33.33,
+        0
+      ],
+      "calls": [
+        0.08,
+        0,
+        0.25
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        -16.67,
+        -75,
+        25
+      ]
+    }
+  },
+  "B-quote": {
+    "totals": [
+      {
+        "arm": "B",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 57011,
+        "output": 2471
+      },
+      {
+        "arm": "B",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 10,
+        "cited": 12,
+        "ok": 10,
+        "input": 57200,
+        "output": 2377
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        -16.67,
+        -50,
+        0
+      ]
+    }
+  },
+  "D0-quote": {
+    "totals": [
+      {
+        "arm": "D0",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 59144,
+        "output": 2367
+      },
+      {
+        "arm": "D0",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 9,
+        "page": 3,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 33,
+        "hit": 12,
+        "evidence": 9,
+        "exact": 12,
+        "cited": 12,
+        "ok": 9,
+        "input": 54106,
+        "output": 2131
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        -0.25,
+        -0.75,
+        0
+      ],
+      "evidence": [
+        -25,
+        -75,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        -25,
+        -75,
+        0
+      ]
+    }
+  }
+}

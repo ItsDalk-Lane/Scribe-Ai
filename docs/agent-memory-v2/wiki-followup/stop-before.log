@@ -1,0 +1,69 @@
+✖ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 repeated (304.034958ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","stale","ok"]]]
+✔ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 empty (208.479041ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["empty"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["empty","empty"]]]
+✖ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 recovered (194.12075ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]]]
+✖ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 mixed (229.392833ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty","stale"]]]
+ℹ tests 4
+ℹ suites 0
+ℹ pass 1
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1117.131792
+
+✖ failing tests:
+
+test at <work>/round2/suite.cjs:205050:35
+✖ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 repeated (304.034958ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /重新传 query/u. Input:
+  
+  '{"status":"stale","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":["使用最新的有效回执，勿复制已隐藏的参数。续读需传上一段的 id。"],"truncated":false,"detail":null}'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:205076:68)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '{"status":"stale","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":["使用最新的有效回执，勿复制已隐藏的参数。续读需传上一段的 id。"],"truncated":false,"detail":null}',
+    expected: /重新传 query/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:205050:35
+✖ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 recovered (194.12075ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /重新传 query/u. Input:
+  
+  '{"status":"stale","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":["使用最新的有效回执，勿复制已隐藏的参数。续读需传上一段的 id。"],"truncated":false,"detail":null}'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:205076:68)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '{"status":"stale","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":["使用最新的有效回执，勿复制已隐藏的参数。续读需传上一段的 id。"],"truncated":false,"detail":null}',
+    expected: /重新传 query/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at <work>/round2/suite.cjs:205050:35
+✖ Wiki W20 W29 查询失效后仅在连续两次未签发时提醒作答 mixed (229.392833ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /重新传 query/u. Input:
+  
+  '{"status":"stale","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":["使用最新的有效回执，勿复制已隐藏的参数。续读需传上一段的 id。"],"truncated":false,"detail":null}'
+  
+      at TestContext.<anonymous> (<work>/suite.cjs:205076:68)
+      at async Test.run (node:internal/test_runner/test:1313:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:897:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: '{"status":"stale","items":[],"analysis":null,"excerpt":null,"job":null,"gaps":["使用最新的有效回执，勿复制已隐藏的参数。续读需传上一段的 id。"],"truncated":false,"detail":null}',
+    expected: /重新传 query/u,
+    operator: 'match',
+    diff: 'simple'
+  }

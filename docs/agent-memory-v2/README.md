@@ -1,5 +1,9 @@
 # Scribe Ai 记忆系统实施与验收规格
 
+> [第二轮修复、剩余 14 项验收及独立新题](./wiki-followup.md) · [32 项合并验收](./wiki-followup-acceptance.md) · [综合下降原因与独立复验](./wiki-followup-study.md) · [三轮实测开销](./wiki-followup-performance.md)　两轮合计 31 项通过，W30 缺独立复审。首轮统计保留供对照。
+
+> **Wiki 修复与验证**　[本轮实施日志、逐项状态和证据](./wiki-repair-results.md) · [六组真实问答对照](./wiki-repair-study.md) · [查询与维护开销](./wiki-repair-performance.md) · [修复方案与分阶段开发验证计划](./wiki-repair-plan.md)将审查中的 11 组发现和评测偏差对应到 R0–R9。[W01–W32 验收清单](./wiki-repair-acceptance.md)列出逐项反例、权限矩阵和跨轮演练。[44 条审查观察](./wiki-review-evidence.json)保留修复前的隔离实验结果。
+
 > **主题页实施与验证**　[Wiki 实现方案与分阶段开发计划](./wiki-plan.md)保存设计依据和验收条件。[S0–S7 实施与验证记录](./wiki-results.md)列出两处缺陷的复现与修复、功能边界、自动化回归、隔离宿主演练和本机模型对照。
 
 > **下一阶段开发入口**　[记忆系统重构设计与分阶段开发实施方案](./refactor-plan.md)以开发分支提交 `88308576` 为基线，列出双库、后台互斥、统一整理模型与常驻续读的目标和验收条件。下文保留重构前的行为与历史验证结果。
@@ -446,7 +450,7 @@
 
 | 仓库根目录命令 | 覆盖内容 |
 | --- | --- |
-| `node docs/agent-memory-v2/prompts/check.mjs` | 规范 2.8.0 的 15 个环节、25 段正文、68 个行为样例和 43 个拒绝样例。只做离线校验 |
+| `node docs/agent-memory-v2/prompts/check.mjs` | 规范 2.10.0 的 15 个环节、25 段正文、70 个行为样例和 46 个拒绝样例。只做离线校验 |
 | `npm run test:agent` | 运行通信目录以外的产品测试，含记忆、界面、授权、工作区和持久化 |
 | `npm run test:communication` | 运行通信测试，检查请求转换、适配和诊断 |
 | `node scripts/test-bundle.mjs paired-restart` | 单独运行[重启前后对照](../../src/runtime/tests/pairedRestartCache.test.ts)，比较实际请求内容。服务端缓存命中须另查服务端报告 |

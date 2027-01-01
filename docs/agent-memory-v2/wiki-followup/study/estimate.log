@@ -1,0 +1,49 @@
+P0 A choice [ 'S 蔷薇梯' ] 丹廊、吴兰|2,3 
+{"completed":1,"failures":0,"calls":8,"elapsed":7872}
+P0 B choice [ 'S 蔷薇梯 入口 维护' ] 丹廊、吴兰|1,3 
+{"completed":2,"failures":0,"calls":8,"elapsed":7932}
+P1 B choice [ 'S 蔷薇梯 入口' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":3,"failures":0,"calls":8,"elapsed":8079}
+P0 E choice [ 'S 蔷薇梯 入口 维护' ] 丹廊、吴兰|1,3 
+{"completed":4,"failures":0,"calls":8,"elapsed":8108}
+P0 A fixed [ 'S', 'P1' ] 丹廊、吴兰|1,3 
+{"completed":5,"failures":0,"calls":12,"elapsed":11654}
+P1 D0 fixed [ 'S', 'R1', 'P1' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":6,"failures":0,"calls":14,"elapsed":13082}
+P1 E fixed [ 'S', 'R1', 'P1' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":7,"failures":0,"calls":14,"elapsed":13251}
+P0 C fixed [ 'P1' ] 丹廊、未知|1 
+{"completed":8,"failures":0,"calls":16,"elapsed":13458}
+P0 D0 choice [ 'S 蔷薇梯 入口 维护' ] 丹廊、吴兰|1,3 
+{"completed":9,"failures":0,"calls":17,"elapsed":14287}
+P0 D0 fixed [ 'S', 'P1' ] 丹廊、吴兰|1,3 
+{"completed":10,"failures":0,"calls":21,"elapsed":18068}
+P1 A fixed [ 'S', 'R1', 'P1' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":11,"failures":0,"calls":21,"elapsed":18069}
+P0 D choice [ 'S 蔷薇梯 入口 维护' ] 丹廊、吴兰|1,3 
+{"completed":12,"failures":0,"calls":24,"elapsed":21504}
+P1 E choice [ 'P1', 'P2', 'S 蔷薇梯入口' ] 蔷薇梯入口在  丹廊。|2 
+{"completed":13,"failures":0,"calls":25,"elapsed":23698}
+P0 E fixed [ 'S', 'P1', 'P2' ] 丹廊、吴兰|1,3 
+{"completed":14,"failures":0,"calls":26,"elapsed":23785}
+P0 C choice [ 'P1', 'P2' ] 丹廊、吴兰|2,3 
+{"completed":15,"failures":0,"calls":31,"elapsed":29213}
+P1 C choice [ 'P1', 'P1' ] 蔷薇梯入口在  丹廊。|2 
+{"completed":16,"failures":0,"calls":34,"elapsed":32592}
+P0 B fixed [ 'S' ] 丹廊、吴兰|1,3 
+{"completed":17,"failures":0,"calls":34,"elapsed":32731}
+P1 A choice [ 'S 蔷薇梯 入口' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":18,"failures":0,"calls":35,"elapsed":32878}
+P1 D choice [ 'P1', 'P2', 'S 蔷薇梯入口' ] 蔷薇梯入口在  丹廊|2 
+{"completed":19,"failures":0,"calls":37,"elapsed":34005}
+P1 C fixed [ 'P1' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":20,"failures":0,"calls":38,"elapsed":35699}
+P1 B fixed [ 'S', 'R1' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":21,"failures":0,"calls":38,"elapsed":35774}
+P0 D fixed [ 'S', 'P1', 'P2' ] 丹廊、吴兰|1,3 
+{"completed":22,"failures":0,"calls":38,"elapsed":35774}
+P1 D fixed [ 'S', 'R1', 'P1' ] 蔷薇梯入口在  丹廊。|1 
+{"completed":23,"failures":0,"calls":38,"elapsed":35800}
+P1 D0 choice [ 'P1', 'S 蔷薇梯入口', 'S 蔷薇梯入口位置' ] 蔷薇梯入口在  丹廊。|2 
+{"completed":24,"failures":0,"calls":42,"elapsed":38988}
+{ completed: 24, failures: 0, calls: 42, elapsed: 38993 }

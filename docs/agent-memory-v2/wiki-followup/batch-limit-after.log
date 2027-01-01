@@ -1,0 +1,21 @@
+✔ Wiki W27 单批核对只向已确认接收方送一次，不落地，拦截重试与成文冒充原话 (56.230958ms)
+ℹ {"tables":65,"calls":1,"selected":[1],"budget":{"input":1613,"output":1024,"wireLimit":24576,"attempts":1}}
+✔ Wiki W27 核对中断及最终载荷复验 oversize (78.865083ms)
+✔ Wiki W27 核对中断及最终载荷复验 mutate (58.081834ms)
+✔ Wiki W27 核对中断及最终载荷复验 cancel (27.565333ms)
+✔ Wiki W27 核对中断及最终载荷复验 interrupted (39.977084ms)
+✔ Wiki W27 核对中断及最终载荷复验 returned (36.819292ms)
+✔ Wiki W27 核对中断及最终载荷复验 output-limit (55.995459ms)
+✔ Wiki W21 W27 W28 只读取当下获准的一行，撤权重授后搜索、原文、详情、动态旧凭据均不可恢复 (88.105334ms)
+ℹ {"tickets":3,"restored":1,"fresh":2}
+✔ Wiki W27 W28 文档向量单独授权，换模型不沿用，清除只删除关联缓存，未完成清理重启再试 (496.2585ms)
+ℹ {"vectors":[1,2,1,2,1,2,1],"calls":3,"survived":1,"recovered":true}
+✔ Wiki W27 保留文档不能被编辑、取代、借用来源或提升为铁律 (39.411917ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1065.5725

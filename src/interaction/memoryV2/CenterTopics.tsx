@@ -1,3 +1,4 @@
+import type { WikiQuestionTarget } from '../../orchestration/memoryV2/types';
 import { useMemo, useState } from 'react';
 import { Button } from '../../ui/Button';
 import type { ConsolidationSuggestion } from '../../orchestration/memoryV2/consolidationReview';
@@ -134,14 +135,16 @@ function Consolidate({data}:{data:CenterData}) {
 	</details>;
 }
 
-export function CenterTopics({data,history}:{data:CenterData;history:()=>void}) {
+export function CenterTopics({data,history}:{data:CenterData;history:(target:WikiQuestionTarget)=>void}) {
+	// 重查数据时只保留所选编号，正文、预览及许可均由当次可见列表重新生成。
+	const selection=useState('');
 	const {context,service}=data;
-	const load=useMemo(()=>()=>service.libraryView(context),[service,context,data.revision]);
+	const load=useMemo(()=>()=>service.libraryView(context,true),[service,context,data.revision]);
 	const response=useRead(load);
 	return <section className="mvc-stack">
 		<h2>{t('Topic pages','主题页','主題頁')}</h2>
 		<Consolidate data={data}/>
-		{response?.value ? <WikiPanel data={data} topics={response.value.topics} history={history}/> :
+		{response?.value ? <WikiPanel isCurrent={response.value.isCurrent} selection={selection} data={data} topics={response.value.topics} history={history}/> :
 			<small role="status">{response?.error??tr('memory-v2-loading')}</small>}
 	</section>;
 }

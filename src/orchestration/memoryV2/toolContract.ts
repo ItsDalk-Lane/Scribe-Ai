@@ -2,16 +2,21 @@ import { escapeSerializedJson } from './budget';
 import type { MemoryV2SearchInput, MemoryV2SearchResult, MemoryV2ToolCard, MemoryV2WriteInput, MemoryV2WriteResult } from './toolTypes';
 
 /** 查询卡片从 2.2.0 开始显式区分记忆与两种发言人。 */
-export const MEMORY_V2_TOOL_PROMPT_VERSION = '2.3.0';
+export const MEMORY_V2_TOOL_PROMPT_VERSION = '2.9.0';
+export const MULTI_QUESTION_GUIDANCE = '有多个问题时，先用快速搜索查完整问题。从主题页只得到部分依据时，继续查缺项。逐问核对后按提问顺序回答所有部分，不把主题名或关系当答案。';
+
+export const VERBATIM_GUIDANCE = '逐字引用记忆或已保留资料时，先快速搜索相关原句，不要先读主题。按文字匹配所问内容，再用 source 传同一条记录的 id 和 ref 核对。只抄所问原句，保留句首、句末标点和空格。不要重复核对同一位置。不能读取原文就说明无法核实。';
 
 export const isHistoryAlias = (id: string) => /^H_[a-f0-9]{32}$/u.test(id);
 
 /** 与《记忆系统提示词设计与实现规范》2.4 的固定工具描述逐字一致。 */
 export const SEARCH_TOOL_DESCRIPTION = [
-	'只读查询，遵守本轮权限和用户限制。按 origin 区分来源。',
-	'核实前后变化或综合多项证据，获准时直接用 {"mode":"deep","query":"对象及待核实的完整问题"}。需审批，可能产生费用，pending 不重复发起。',
+	'只读查询，遵守本轮权限和用户限制。按 origin 区分来源。用户限定每段条数时，务必传 limit 整数，别只写在说明里。',
+	MULTI_QUESTION_GUIDANCE,
+	VERBATIM_GUIDANCE,
+	'仍需核实前后变化或综合多项证据，获准时可用 {"mode":"deep","query":"对象及待核实的完整问题"}。需审批，可能产生费用，pending 不重复发起。',
 	'只找一句原话、发言人或出处用 {"mode":"history","query":"独特关键词"}。只查本工作区其他会话，可按日期筛选。最早指可见命中。H_ 是临时引文编号。',
-	'仅查记忆传 query。timeline 和 relation 只查记忆，需 query 或 id。detail 传记录或主题 id，按回执中的主题编号跳转。还有未读内容时在同一任务用 detail 和返回的 W_ 编号续读，保留原筛选。待核实问题不能当成事实。source 还需记录 ref。调用历史会隐藏查询参数。详情回执为 ok 且已回答问题时直接作答，不要因历史里看不到 id 而重复查询。scope 只能缩小。空结果不证明从未发生。',
+	'传 query 查记忆。timeline、relation 只查记忆，需 query 或 id。detail 传记录或主题 id，按回执编号跳转。同任务续读用 detail 和 W_ 编号，保留筛选。重复编号仍读原段。列表结束仍提示正文另读时，用成员 id 查 detail 核对完整条件和例外。待核实项不能当事实。历史隐藏参数，详情 ok 且依据足够就答，勿因看不到 id 重查。scope 只能缩小。空结果不证明从未发生。',
 ].join('\n');
 
 /** 与规范 2.5 的固定工具描述逐字一致。 */

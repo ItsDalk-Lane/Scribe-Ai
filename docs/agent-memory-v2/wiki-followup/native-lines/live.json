@@ -1,0 +1,78 @@
+{
+  "guide": {
+    "n": 60,
+    "sent": 60,
+    "attempted": 53,
+    "original": 53,
+    "exact": 60,
+    "citation": 60,
+    "ok": 53,
+    "repeated": 0,
+    "queries": 113,
+    "calls": 173,
+    "input": 217074,
+    "output": 11363,
+    "ms": 1725462,
+    "first": {
+      "fast": 60
+    },
+    "actions": {
+      "fast→source": 53,
+      "fast": 7
+    },
+    "errors": {
+      "none": 60
+    }
+  },
+  "plain": {
+    "n": 60,
+    "sent": 60,
+    "attempted": 0,
+    "original": 0,
+    "exact": 60,
+    "citation": 60,
+    "ok": 0,
+    "repeated": 0,
+    "queries": 60,
+    "calls": 120,
+    "input": 130924,
+    "output": 5882,
+    "ms": 890448,
+    "first": {
+      "fast": 54,
+      "detail": 6
+    },
+    "actions": {
+      "fast": 54,
+      "detail": 6
+    },
+    "errors": {
+      "none": 60
+    }
+  },
+  "ok": {
+    "mean": 0.8833333333333334,
+    "lower": 0.7999999999999999,
+    "upper": 0.9666666666666666
+  },
+  "original": {
+    "mean": 0.8833333333333334,
+    "lower": 0.7999999999999999,
+    "upper": 0.9666666666666666
+  },
+  "exact": {
+    "mean": 0,
+    "lower": 0,
+    "upper": 0
+  },
+  "citation": {
+    "mean": 0,
+    "lower": 0,
+    "upper": 0
+  },
+  "repeated": {
+    "mean": 0,
+    "lower": 0,
+    "upper": 0
+  }
+}

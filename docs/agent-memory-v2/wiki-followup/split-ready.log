@@ -1,0 +1,17 @@
+✔ Wiki W24 同一问题共用同一版本才归组，移除多余导航保留唯一事实和人工选择 (244.191125ms)
+ℹ {"questions":3,"groups":2,"removed":[{"id":"T36aa73e05b1b44ed","protectedTitle":false,"assignments":1,"tasksBefore":0,"tasksAfter":0,"before":3,"after":3,"withdrawn":false,"removed":[{"id":"T878f0dfbbc5a4851","kind":"related","title":"游艇","version":5,"incoming":false}],"added":[]},{"id":"T878f0dfbbc5a4851","protectedTitle":false,"assignments":0,"tasksBefore":0,"tasksAfter":0,"before":2,"after":2,"withdrawn":false,"removed":[{"id":"T36aa73e05b1b44ed","kind":"related","title":"日历","version":7,"incoming":false}],"added":[]}],"manualRestored":true}
+✔ Wiki W24 分拆只提议移动主成员，附加引用和人工固定标题不被自动改写 (131.721334ms)
+ℹ {"after":[{"topic":"T5fae123931cd4aa7","state":"split-ready","proposal":null},{"topic":"T5fae123931cd4aa7","state":"split-ready","proposal":null},{"topic":"T5fae123931cd4aa7","state":"split-ready","proposal":null},{"topic":"T5fae123931cd4aa7","state":"pending","proposal":"{\"kind\":\"split\",\"title\":\"车队\",\"records\":[\"M-3af67385c4c78ddd\",\"M-74e9af7eedd47fab\",\"M-faf9e686e8c4e628\"]}"}],"pages":[["运输总览",["M-39231e2f14e171b9","M-faf9e686e8c4e628","M-74e9af7eedd47fab","M-3af67385c4c78ddd"],["海运","车队","借调","车队","车队"]],["借调",["M-4de2819483b90be3"],["借调"]]],"titles":[{"title":"运输总览","aliases":"[\"海运\",\"车队\"]"},{"title":"借调","aliases":"[\"外部\",\"借调\"]"}]}
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 suppress (133.96725ms)
+ℹ {"initial":false,"independent":true,"irrelevant":false,"third":true}
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 occupied (77.9605ms)
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 later (75.861708ms)
+✔ Wiki W24 跨批独立来源、同名页与拆分驳回 same-source (65.8235ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 815.192042

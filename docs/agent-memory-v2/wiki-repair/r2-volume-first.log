@@ -1,0 +1,70 @@
+created: <work>/WikiCheck-18081.dmghdiutil: WARNING: 'hdiutil create -size -volname ...' is deprecated. Please use 'diskutil image create from/blank -size --volumeName ...' instead.
+
+hdiutil: WARNING: 'hdiutil attach -nobrowse ...' is deprecated. Please use 'diskutil image attach --mountOptions nobrowse ...' instead.
+/dev/disk4          	GUID_partition_scheme          	
+/dev/disk4s1        	Apple_HFS                      	/Volumes/WikiCheck-18081
+{
+  v: 7,
+  point: 'before-commit',
+  after: 7,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'after-commit',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 7,
+  point: 'clean',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'before-commit',
+  after: 8,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'after-commit',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+{
+  v: 8,
+  point: 'clean',
+  after: 9,
+  final: 9,
+  oldWriterRejected: true,
+  integrity: [ 'ok', 'ok' ]
+}
+node:internal/modules/run_main:107
+    triggerUncaughtException(
+    ^
+
+AssertionError [ERR_ASSERTION]: Missing expected rejection.
+    at async file://<project>/docs/agent-memory-v2/wiki-repair/migrate.mjs:67:3 {
+  generatedMessage: false,
+  code: 'ERR_ASSERTION',
+  actual: undefined,
+  expected: undefined,
+  operator: 'rejects',
+  diff: 'simple'
+}
+
+Node.js v24.16.0
+hdiutil: WARNING: 'hdiutil detach ...' is deprecated. Please use 'diskutil eject ...' instead.
+"disk4" ejected.

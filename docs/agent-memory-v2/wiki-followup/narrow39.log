@@ -1,0 +1,36 @@
+✔ Wiki W20 真实会话的发送边界与主题热度 index (270.111125ms)
+ℹ {"mode":"index","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17717,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[323],"recall":0,"packet":18332,"bytes":1626,"tokens":829,"dispatched":1}],"actual":["T9fdf7f33c635aad9"],"expected":["T9fdf7f33c635aad9"],"other":"T98b6be019bfa4f2c","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":178,"page":{"members":0,"gaps":0,"links":2,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 edge (357.541208ms)
+ℹ {"mode":"edge","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17717,"bytes":1301,"tokens":667,"dispatched":1},{"turn":1,"tool":[517],"recall":0,"packet":18554,"bytes":1820,"tokens":926,"dispatched":1},{"turn":2,"tool":[517,740],"recall":0,"packet":19644,"bytes":2562,"tokens":1297,"dispatched":1},{"turn":3,"tool":[517,740,517],"recall":0,"packet":20481,"bytes":3081,"tokens":1557,"dispatched":1}],"actual":["T8af991493ed1483a","Tdb907ae5fb7748dd"],"expected":["T8af991493ed1483a","Tdb907ae5fb7748dd"],"other":"Tb0cdbbed2f774a5f","attempts":4,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":386,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]},{"trim":0,"directory":0,"tools":[{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":386,"page":{"members":2,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}},{"tokens":275,"page":{"members":1,"gaps":0,"links":1,"claims":0,"states":0,"locations":0,"continuation":false}}]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 trim (302.834208ms)
+ℹ {"mode":"trim","status":"done","observed":[{"turn":0,"tool":[],"recall":0,"packet":17299,"bytes":949,"tokens":491,"dispatched":1}],"actual":[],"expected":[],"other":"Te25a75494e0d4a7f","attempts":1,"audits":[{"trim":3,"directory":29,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 cancel (112.839292ms)
+ℹ {"mode":"cancel","status":"cancelled","observed":[{"turn":0,"tool":[],"recall":114,"packet":18000,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"Tcdda3509cd2a46b1","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 failure (110.101ms)
+ℹ {"mode":"failure","status":"failed","error":"模型服务请求失败（request-failed）。","observed":[{"turn":0,"tool":[],"recall":114,"packet":18000,"bytes":1497,"tokens":765,"dispatched":0}],"actual":[],"expected":[],"other":"Tff7e1191bced4ab5","attempts":0,"audits":[]}
+✔ Wiki W20 真实会话的发送边界与主题热度 unknown (133.956833ms)
+ℹ {"mode":"unknown","status":"failed","error":"模型服务请求失败（request-failed）。","observed":[{"turn":0,"tool":[],"recall":114,"packet":18000,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["Tcba7a3af429747be"],"expected":["Tcba7a3af429747be"],"other":"T02b0a41da91c4283","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 retry (151.147167ms)
+ℹ {"mode":"retry","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":18000,"bytes":1497,"tokens":765,"dispatched":2}],"actual":["T6b5b42a705604995"],"expected":["T6b5b42a705604995"],"other":"T392a7223b40b471d","attempts":2,"audits":[{"trim":0,"directory":0,"tools":[]},{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 真实会话的发送边界与主题热度 direct (141.23275ms)
+ℹ {"mode":"direct","status":"done","observed":[{"turn":0,"tool":[],"recall":114,"packet":18000,"bytes":1497,"tokens":765,"dispatched":1}],"actual":["T679efca300a148fc"],"expected":["T679efca300a148fc"],"other":"T6bee0cde0a1249af","attempts":1,"audits":[{"trim":0,"directory":0,"tools":[]}]}
+✔ Wiki W20 W29 查询多次未签发时提醒作答 repeated (233.506791ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["assistant ","tool SearchMemory","assistant ","tool SearchMemory","user "],1,["stale","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","stale","ok"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 empty (224.103583ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["empty"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["empty","empty"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 recovered (226.876ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 mixed (268.237167ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","empty","stale"]]]
+✔ Wiki W20 W29 查询多次未签发时提醒作答 retry-loop (342.450291ms)
+ℹ [[["user ","user ","user "],0,[]],[["user ","user ","user ","assistant ","tool SearchMemory"],0,["stale"]],[["user ","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok"]],[["assistant ","tool SearchMemory","assistant ","tool SearchMemory","user "],1,["stale","ok","stale"]],[["tool SearchMemory","assistant ","tool SearchMemory","assistant ","tool SearchMemory"],0,["stale","ok","stale","ok"]]]
+✔ Wiki W29 两次漏填原文位置之间成功一次，不得继续复制空参数 true (279.956833ms)
+✔ Wiki W29 两次漏填原文位置之间成功一次，不得继续复制空参数 false (258.291875ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3591.007208

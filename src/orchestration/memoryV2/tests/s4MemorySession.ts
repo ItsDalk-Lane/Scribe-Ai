@@ -12,6 +12,7 @@ import { createConversationStore } from '../../storage/conversationStore';
 import { createToolRegistry } from '../../../tools';
 import { createToolExecutor } from '../../../tools/executor';
 import { createMemoryTools } from '../../../tools/memoryTools';
+import { subagentTools } from '../../../tools/subagentTools';
 import { readTools } from '../../../tools/readTools';
 import { emptyModelResponse, fakeStream, fixture } from '../../../runtime/tests/agentFixture';
 import { createAgentLoop } from '../../../runtime/agentLoop';
@@ -29,14 +30,17 @@ const receiver = {
 };
 
 // 仅替代模型响应与深度接收端。提交、工具声明、权限、审批、执行、回执投影和持久化使用产品入口。
-export async function session(t: TestContext, options: { echoRule?: boolean } & Pick<MemoryV2ServiceOptions, 'now' | 'background'> = {}) {
+export async function session(t: TestContext, options: { derived?:boolean; originals?: boolean; echoRule?: boolean; contextWindow?:number; localProbe?:(request:ModelRequest)=>Promise<ModelResponse> } & Pick<MemoryV2ServiceOptions, 'now' | 'background' | 'wikiDocument' | 'documentChat' | 'historyPolicy' | 'authorizeSource'> = {}) {
 	const { app, cwd } = await fixture(t);
 	const root = await realpath(cwd);
 	const store = createConversationStore(join(root, 'transcripts-s4-fix5'));
 	const deep: string[] = [];
 	const approvals: ToolApproval[] = [];
 	const memory = makeService(t, root, { ownerContext: '', deviceBinding: '', conversations: store,
-		now: options.now, background: options.background, deep: {
+		now: options.now, background: options.background, wikiDocument:options.wikiDocument, documentChat:options.documentChat,
+		...(options.originals?{authorization:()=>({originalTextAuthorized:true})}:{}),
+		...(options.historyPolicy?{historyPolicy:options.historyPolicy}:{}),
+		...(options.authorizeSource?{authorizeSource:options.authorizeSource}:{}), deep: {
 		resolveReceiver: () => receiver,
 		send: async request => {
 			const url = receiver.baseUrl + '/messages';
@@ -52,15 +56,20 @@ export async function session(t: TestContext, options: { echoRule?: boolean } & 
 	} });
 	await memory.updateLibrarySettings({ actor: '' }, { masterEnabled: true, residentEnabled: false, recallEnabled: false,
 		deepEnabled: true, deepAuthorized: true });
-	const registry = createToolRegistry([readTools, createMemoryTools(() => 'v2')]);
+	const registry = createToolRegistry([readTools, createMemoryTools(() => 'v2'), ...options.derived?[subagentTools]:[]]);
 	const settings = normalizeSettings(null);
-	settings.providerId = 'test-provider'; settings.model = 'test-model';
-	settings.memoryV2 = { runtime: 'v2' }; settings.memory = { enabled: false };
+	settings.providerId = 'test-provider'; settings.model = options.localProbe?'scribe-wiki-eval':'test-model';
+	if(options.derived)settings.providerModels={'test-provider':['scribe-wiki-eval']};
+	settings.memoryV2 = { runtime: 'v2',...(options.originals?{originalTextAuthorized:true}:{}) }; settings.memory = { enabled: false };
 	const requests: ModelRequest[] = [];
 	let call: ToolCall | undefined;
 	let follow: ((result:MemoryV2SearchResult)=>string|undefined|Promise<string|undefined>)|undefined;
 	const stream = (request: ModelRequest): ModelStream => {
 		const response = Promise.resolve().then(async (): Promise<ModelResponse> => {
+			if(options.localProbe){
+				requests.push(request);
+				return options.localProbe(request);
+			}
 			await request.beforeSend?.(ADDRESS);
 			await request.onTransmission?.(ADDRESS);
 			await request.onDispatch?.(ADDRESS, 0);
@@ -81,12 +90,12 @@ export async function session(t: TestContext, options: { echoRule?: boolean } & 
 		return { async *[Symbol.asyncIterator]() { yield* fakeStream(await response, request.signal); }, result: () => response, cancel() {} };
 	};
 	const coordinator = createModelCoordinator({ stream, tracksDispatch: true as const,
-		contextLimits: () => ({ contextWindow: 128_000, maxTokens: 8_192 }),
+		contextLimits: () => ({ contextWindow: options.contextWindow??128_000, maxTokens: options.contextWindow?1_024:8_192 }),
 	}, createContextBuilder(registry, app));
 	const tools = createToolCoordinator(app, createToolExecutor(registry));
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const models = { ...coordinator, modelConnection: (providerId: string, model: string) =>
-		({ api: 'openai-completions', baseUrl: 'https://main.fixture.invalid/v1', providerId, model, source: 'configured' as const }) } as never;
+		({ api: 'openai-completions', baseUrl: options.localProbe?'http://127.0.0.1:1234/v1':'https://main.fixture.invalid/v1', providerId, model, source: 'configured' as const }) } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
@@ -104,6 +113,6 @@ export async function session(t: TestContext, options: { echoRule?: boolean } & 
 		assert.ok(receipt, '接收端应收到同一调用编号的工具回执');
 		return JSON.parse(receipt.content) as MemoryV2SearchResult | MemoryV2WriteResult;
 	}
-	return { memory, admin, sessions, invoke, deep, approvals, requests,
+	return { memory, admin, sessions, invoke, deep, approvals, requests, store,
 		onSearch: (callback:NonNullable<typeof follow>)=>{follow=callback;} };
 }

@@ -1,0 +1,44 @@
+{
+  "with": {
+    "n": 24,
+    "errors": 0,
+    "ok": 1,
+    "arrived": 24,
+    "tried": 24,
+    "original": 0,
+    "characters": 0,
+    "citation": 0,
+    "refused": 1,
+    "hints": 24,
+    "tools": 51,
+    "calls": 75,
+    "in": 115219,
+    "out": 4391
+  },
+  "without": {
+    "n": 24,
+    "errors": 0,
+    "ok": 0,
+    "arrived": 24,
+    "tried": 24,
+    "original": 0,
+    "characters": 3,
+    "citation": 3,
+    "refused": 0,
+    "hints": 24,
+    "tools": 52,
+    "calls": 76,
+    "in": 115419,
+    "out": 4898
+  },
+  "ok": [
+    4.17,
+    0,
+    12.5
+  ],
+  "original": [
+    0,
+    0,
+    0
+  ]
+}

@@ -29,14 +29,17 @@ function agentContext(workspace: Workspace, extra: Partial<MemoryV2Context> = {}
 	});
 }
 
-async function grantFor(t: TestContext, service: MemoryV2Service, ctx: MemoryV2Context, instruction: string): Promise<MemoryV2TaskGrant> {
+async function grantFor(t: TestContext, service: MemoryV2Service, ctx: MemoryV2Context, instruction: string, parent?: MemoryV2TaskGrant): Promise<MemoryV2TaskGrant> {
 	const entry = ctx.entry ?? 'agent';
 	const request: Record<string, unknown> = { conversationId: ctx.conversationId!, instruction, refs: [] };
 	if (entry === 'dialog' || ctx.conversationKind === 'dialog') request.conversationKind = 'dialog';
 	if (entry === 'plan') request.intent = 'plan';
 	if (entry === 'review') request.intent = 'review';
 	if (entry === 'side') request.sideChatParentId = ctx.scopeConversationId ?? ctx.conversationId;
-	if (entry === 'subagent') request.subagentCallerTaskId = 'parent-task';
+	if (entry === 'subagent') {
+		request.subagentCallerTaskId = parent?.taskId ?? 'parent-task';
+		if (parent) request.subagentMemory = { conversationId: parent.conversationId, parentGrantId: parent.id };
+	}
 	if (entry === 'selection') request.selection = { path: 'a.md', text: '选区' };
 	if (entry === 'automation') request.automation = true;
 	if (entry === 'goal') request.goalRound = true;
@@ -44,6 +47,7 @@ async function grantFor(t: TestContext, service: MemoryV2Service, ctx: MemoryV2C
 	try {
 		return await service.captureGrant(ctx, {
 			request: request as never,
+			...(parent ? { parentGrantId: parent.id } : {}),
 			entry,
 			capturedBy: 'submit',
 			recipient: RECIPIENT,
@@ -144,7 +148,13 @@ void test('S3-QUICK 1：入口权限矩阵、作用域隔离、开关与真实�
 	// 侧聊与子代理只读：沿用主对话范围（个人、工作区、主对话的本对话），不取任务范围，也不串用其他工作区。
 	for (const entry of ['side', 'subagent'] as MemoryV2EntryKind[]) {
 		const ctx = agentContext(workspaceA, { entry, conversationId: `conv-${entry}`, scopeConversationId: 'conv-a', taskId: `task-${entry}`, targetVersion: `tv-${entry}` });
-		const grant = await grantFor(t, service, ctx, '发布前先列风险');
+		if (entry === 'subagent') {
+			const detached = await grantFor(t, service, ctx, '发布前先列风险');
+			const denied = await service.quickPrepare(ctx, { instruction: '发布前先列风险', grant: detached });
+			assert.equal(denied.allowed, false);
+			assert.equal(denied.residentCards.length + denied.recallCards.length, 0);
+		}
+		const grant = await grantFor(t, service, ctx, '发布前先列风险', entry === 'subagent' ? grantA : undefined);
 		const result = await service.quickPrepare(ctx, { instruction: '发布前先列风险', grant });
 		assert.equal(result.allowed, true, `${entry} 可加载`);
 		assert.equal(result.mainRule, true, `${entry} mainRule`);

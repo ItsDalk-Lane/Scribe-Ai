@@ -1,0 +1,12 @@
+{"test":"claim","prior":null,"status":"success","error":null,"after":"committed","sizes":[20,20,1],"claims":3,"corrupted":false,"requests":3,"drafts":0}
+{"test":"dispatch","prior":"unknown","status":"failed","error":"unknown-dispatch","after":"unknown","sizes":[20],"claims":0,"corrupted":false,"requests":1,"drafts":0}
+{"test":"packet1","prior":"checkpoint","status":"success","error":null,"after":"committed","sizes":[20,20,1],"claims":3,"corrupted":false,"requests":3,"drafts":0}
+{"test":"packet2","prior":"checkpoint","status":"success","error":null,"after":"committed","sizes":[20,20,1],"claims":3,"corrupted":false,"requests":3,"drafts":0}
+{"test":"packet3","prior":"checkpoint","status":"success","error":null,"after":"committed","sizes":[20,20,1],"claims":3,"corrupted":false,"requests":3,"drafts":0}
+{"test":"commit","prior":"committed","status":"success","error":null,"after":"committed","sizes":[20,20,1],"claims":3,"corrupted":false,"requests":3,"drafts":0}
+{"test":"missing","prior":"checkpoint","status":"failed","error":"wiki-packet-missing","after":"failed","sizes":[20],"claims":0,"corrupted":false,"requests":1,"drafts":1}
+{"test":"duplicate","prior":"checkpoint","status":"failed","error":"wiki-packet-missing","after":"failed","sizes":[20],"claims":0,"corrupted":false,"requests":1,"drafts":1}
+{"test":"reordered","prior":"checkpoint","status":"failed","error":"wiki-packet-missing","after":"failed","sizes":[20,20],"claims":0,"corrupted":false,"requests":2,"drafts":1}
+{"test":"draft","prior":"checkpoint","status":"success","error":null,"after":"committed","sizes":[20,20,1],"claims":3,"corrupted":true,"requests":3,"drafts":0}
+{"test":"changed","prior":"checkpoint","status":"stale","error":"version-changed","after":"checkpoint","sizes":[20,20,20,1],"claims":3,"corrupted":false,"requests":1,"drafts":0}
+{"test":"cancel","prior":"checkpoint","status":"cancelled","error":"cancelled","after":"checkpoint","sizes":[20],"claims":0,"corrupted":false,"requests":1,"drafts":0}

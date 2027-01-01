@@ -1,0 +1,25 @@
+{"completed":1,"calls":4,"failures":0,"elapsed":2634}
+{"completed":2,"calls":5,"failures":0,"elapsed":2740}
+{"completed":3,"calls":6,"failures":0,"elapsed":3326}
+{"completed":4,"calls":7,"failures":0,"elapsed":4322}
+{"completed":5,"calls":10,"failures":0,"elapsed":5439}
+{"completed":6,"calls":11,"failures":0,"elapsed":5964}
+{"completed":7,"calls":14,"failures":0,"elapsed":7470}
+{"completed":8,"calls":15,"failures":0,"elapsed":7536}
+{"completed":9,"calls":18,"failures":0,"elapsed":9687}
+{"completed":10,"calls":19,"failures":0,"elapsed":10315}
+{"completed":11,"calls":20,"failures":0,"elapsed":11711}
+{"completed":12,"calls":21,"failures":0,"elapsed":11770}
+{"completed":13,"calls":22,"failures":0,"elapsed":12482}
+{"completed":14,"calls":23,"failures":0,"elapsed":13915}
+{"completed":15,"calls":24,"failures":0,"elapsed":14707}
+{"completed":16,"calls":25,"failures":0,"elapsed":14769}
+{"completed":17,"calls":26,"failures":0,"elapsed":15115}
+{"completed":18,"calls":28,"failures":0,"elapsed":15900}
+{"completed":19,"calls":32,"failures":0,"elapsed":19043}
+{"completed":20,"calls":33,"failures":0,"elapsed":19522}
+{"completed":21,"calls":34,"failures":0,"elapsed":19627}
+{"completed":22,"calls":35,"failures":0,"elapsed":20163}
+{"completed":23,"calls":36,"failures":0,"elapsed":21559}
+{"completed":24,"calls":36,"failures":0,"elapsed":21636}
+{ completed: 24, calls: 36, failures: 0, stop: false, elapsed: 21636 }

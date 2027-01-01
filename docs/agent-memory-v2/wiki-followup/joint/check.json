@@ -1,0 +1,530 @@
+{
+  "B-pair": {
+    "totals": [
+      {
+        "arm": "B",
+        "version": "old",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 36,
+        "serial": 36,
+        "firstHits": 0,
+        "calls": 108,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 36,
+        "cited": 36,
+        "ok": 36,
+        "input": 0,
+        "output": 0
+      },
+      {
+        "arm": "B",
+        "version": "new",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 36,
+        "serial": 36,
+        "firstHits": 0,
+        "calls": 108,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 36,
+        "cited": 36,
+        "ok": 36,
+        "input": 0,
+        "output": 0
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "D0-pair": {
+    "totals": [
+      {
+        "arm": "D0",
+        "version": "old",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 36,
+        "serial": 36,
+        "firstHits": 0,
+        "calls": 108,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 36,
+        "cited": 36,
+        "ok": 36,
+        "input": 0,
+        "output": 0
+      },
+      {
+        "arm": "D0",
+        "version": "new",
+        "n": 36,
+        "errors": 0,
+        "firstFast": 36,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 36,
+        "serial": 36,
+        "firstHits": 0,
+        "calls": 108,
+        "hit": 36,
+        "evidence": 36,
+        "exact": 36,
+        "cited": 36,
+        "ok": 36,
+        "input": 0,
+        "output": 0
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "B-split": {
+    "totals": [
+      {
+        "arm": "B",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 12,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      },
+      {
+        "arm": "B",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 12,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "D0-split": {
+    "totals": [
+      {
+        "arm": "D0",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 12,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      },
+      {
+        "arm": "D0",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 12,
+        "serial": 12,
+        "firstHits": 0,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "B-quote": {
+    "totals": [
+      {
+        "arm": "B",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      },
+      {
+        "arm": "B",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "D0-quote": {
+    "totals": [
+      {
+        "arm": "D0",
+        "version": "old",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      },
+      {
+        "arm": "D0",
+        "version": "new",
+        "n": 12,
+        "errors": 0,
+        "firstFast": 12,
+        "page": 0,
+        "first": 0,
+        "together": 0,
+        "separate": 0,
+        "serial": 12,
+        "firstHits": 12,
+        "calls": 36,
+        "hit": 12,
+        "evidence": 12,
+        "exact": 12,
+        "cited": 12,
+        "ok": 12,
+        "input": 0,
+        "output": 0
+      }
+    ],
+    "diff": {
+      "first": [
+        0,
+        0,
+        0
+      ],
+      "firstHits": [
+        0,
+        0,
+        0
+      ],
+      "together": [
+        0,
+        0,
+        0
+      ],
+      "separate": [
+        0,
+        0,
+        0
+      ],
+      "calls": [
+        0,
+        0,
+        0
+      ],
+      "evidence": [
+        0,
+        0,
+        0
+      ],
+      "cited": [
+        0,
+        0,
+        0
+      ],
+      "ok": [
+        0,
+        0,
+        0
+      ]
+    }
+  }
+}
