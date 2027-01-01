@@ -1351,6 +1351,8 @@ export type ModelCatalogField = Exclude<keyof ModelCatalogDetails, 'evidence'>;
 export interface ModelCatalogEvidence {
 	source: 'provider' | 'docs' | 'models.dev' | 'pi' | 'bundled';
 	checkedAt?: string;
+	/** 在线公共目录逐字段核实的服务商、接口地址、协议和完整型号。 */
+	effortRoute?: string;
 	conflict?: true;
 }
 
@@ -1411,7 +1413,7 @@ export interface ModelService {
 	toolTransport?(this: void, model: RunContext['model']): import('./tools/toolWindow').ToolTransport;
 	modelPrice?(model: RunContext['model']): { input: number; output: number; cacheRead: number; cacheWrite: number; endpoint: string } | undefined;
 	login(providerId: string, interaction: AuthInteraction, options?: LoginOptions): Promise<Credential>;
-	listProviderModels(providerId: string, signal?: AbortSignal): Promise<ModelCatalogResult>;
+	listProviderModels(providerId: string, signal?: AbortSignal, refresh?: 'manual'): Promise<ModelCatalogResult>;
 	/** 自建/本地服务商：直接向它的 /models 查询模型清单 */
 	listCustomModels(providerId: string, baseUrl: string, signal?: AbortSignal): Promise<Omit<ModelCatalogResult, 'source'> & { baseUrl: string }>;
 	/** 用量回调更新当前尝试的累计快照，同一次请求的多次回调只保留最新值。 */

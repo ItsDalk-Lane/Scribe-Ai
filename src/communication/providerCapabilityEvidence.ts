@@ -1,4 +1,100 @@
-import type { ModelCatalogDetails } from '../types';
+import published from './modelEfforts.json';
+import type { PublicCatalogCache } from './publicCatalogCache';
+import type { EffortSite } from './effortDiscovery';
+import type { ModelCatalogDetails, Transport } from '../types';
+
+/** 只认内置规格明确的同值映射。通用菜单、开关和把中档映成高档都不能证明支持中档。 */
+export function bundledEfforts(mapping: unknown): string[] {
+	if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping)) return [];
+	return Object.entries(mapping).filter(([level, value]) => level !== 'off' && value === level).map(([level]) => level);
+}
+
+export function effortRoute(provider: string, endpoint: string, api: string, model: string): string {
+	return JSON.stringify([provider, endpoint.replace(/\/+$/u, ''), api, model]);
+}
+
+/** 补查与实际选档使用同一份来源判断。其他端点的同名菜单不能当作当前连接的声明。 */
+export function verifiedEfforts(item: ModelCatalogDetails, route: string | undefined) {
+	const trusted = (field: 'reportedThinkingLevels' | 'supportedEfforts' | 'defaultEffort') => {
+		const proof = item.evidence?.[field];
+		if (proof?.effortRoute) return proof.source !== 'bundled' && proof.effortRoute === route;
+		return !proof || proof.source === 'provider' || proof.source === 'docs';
+	};
+	return {
+		options: trusted('supportedEfforts') ? item.supportedEfforts : undefined,
+		ordered: trusted('reportedThinkingLevels') ? item.reportedThinkingLevels : undefined,
+		current: trusted('defaultEffort') ? item.defaultEffort : undefined,
+	};
+}
+
+// 维护工具按厂商发布的表格与型号页生成数据。新增型号不需要修改路由或选档逻辑。
+const routes = new Map<string, readonly [string, string]>([
+	['groq', ['https://api.groq.com/openai/v1', 'openai-completions']],
+	['cerebras', ['https://api.cerebras.ai/v1', 'openai-completions']],
+	['google', ['https://generativelanguage.googleapis.com/v1beta', 'google-generative-ai']],
+	['openai', ['https://api.openai.com/v1', 'openai-responses']],
+] as const);
+const efforts = new Map<string, typeof published.rows[number]>();
+for (const row of published.rows) {
+	const route = routes.get(row.provider);
+	if (route) efforts.set(effortRoute(row.provider, route[0], route[1], row.model), row);
+}
+
+export function documentedEffort(provider: string, endpoint: string, api: string, model: string) {
+	const row = efforts.get(effortRoute(provider, endpoint, api, model));
+	return row && {
+		supportedEfforts: row.supported, defaultEffort: row.original,
+		requiresReasoning: row.required === true, checkedAt: published.checkedAt,
+	};
+}
+
+/** 只允许手动刷新给当前官方连接返回的文本型号补缺。不能把目录中的其他型号变成可选项。 */
+export async function fillDocumentEfforts(provider: string, endpoint: string, api: string,
+	models: readonly string[], details: Map<string, ModelCatalogDetails>, cache: PublicCatalogCache,
+	fetch: Transport['fetch'], signal?: AbortSignal, site?: EffortSite) {
+	const route = routes.get(provider);
+	if (!cache.efforts) return;
+	if (route) {
+		if (route[0] !== endpoint.replace(/\/+$/u, '') || route[1] !== api) return;
+	} else if (!site || site.provider !== provider || site.endpoint !== endpoint || site.protocol !== api) return;
+	const missing = new Map<string, ReturnType<typeof verifiedEfforts>>();
+	for (const id of models) {
+		const item = details.get(id) ?? {};
+		const { evidence } = item;
+		const facts = verifiedEfforts(item, effortRoute(provider, endpoint, api, id));
+		if (item.reasoning === false || (item.type && item.type !== 'text') || (item.connectionProtocol && item.connectionProtocol !== api)
+			|| evidence?.reasoning?.conflict || evidence?.type?.conflict || evidence?.thinkingOff?.conflict
+			|| evidence?.defaultEffort?.conflict || evidence?.supportedEfforts?.conflict || evidence?.reportedThinkingLevels?.conflict
+			|| facts.options?.length === 0 || facts.ordered?.length === 0 || facts.current === 'off' || facts.ordered?.[0] === 'off') continue;
+		if (facts.current === undefined || (!facts.options && !facts.ordered)) missing.set(id, facts);
+	}
+	if (!missing.size) return;
+	const records = await cache.efforts.lookup(provider, new Set(missing.keys()), fetch, signal, route ? undefined : site);
+	for (const [id, record] of records) {
+		const facts = missing.get(id);
+		if (!facts) continue;
+		const item = details.get(id) ?? {};
+		const proof = { source: 'docs' as const, checkedAt: record.checkedAt, effortRoute: effortRoute(provider, endpoint, api, id) };
+		const next = { ...item, evidence: { ...item.evidence } };
+		// 服务端只给默认值时，不套用默认值与之矛盾的选项表。显式关闭与空列表均不可反推开启。
+		const choices = facts.options ?? facts.ordered;
+		if (facts.current !== undefined && facts.current !== record.original) continue;
+		if (choices && !choices.includes(record.original) && !['none', 'default'].includes(record.original)) continue;
+		// 保留服务商自己给的列表。第三方菜单只能收窄官方支持的档位，不能增加它未列出的选项。
+		const origin = item.evidence?.[facts.options ? 'supportedEfforts' : 'reportedThinkingLevels']?.source;
+		if (choices && origin === 'provider' && choices.some(level =>
+			!['off', 'none', 'default'].includes(level) && !record.supported.includes(level))) continue;
+		if (!choices || origin === 'pi' || origin === 'models.dev') {
+			next.supportedEfforts = choices ? record.supported.filter(level => choices.includes(level)) : record.supported;
+			next.evidence.supportedEfforts = proof;
+		}
+		if (facts.current === undefined) {
+			next.defaultEffort = record.original;
+			next.evidence.defaultEffort = proof;
+		}
+		details.set(id, next);
+	}
+}
 
 const azureSchema = [
 	'gpt-4o', 'gpt-4o-2024-08-06', 'gpt-4o-2024-11-20', 'gpt-4o-mini',

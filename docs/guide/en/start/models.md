@@ -66,6 +66,14 @@ Choose extraction, deep and embedding models in **Services → Local knowledge b
 
 The catalog shows where it got model information and may mark fields as unknown or conflicting. Override only fields you can verify. Use the model configuration's reset option to go back to automatic values.
 
+When you refresh models, matching Pi and Models.dev entries can supply missing reasoning levels. If an official OpenRouter account lists a text model without effort information, the plugin can fetch the public OpenRouter catalog once during that refresh. This extra request includes no API key, model list, notes or memory. The plugin only fills gaps for models in your account list. If the public lookup fails, the account list is still available.
+
+**Official documentation.** When you click **Fetch models**, the plugin can check public documentation anonymously if an official connection lists text models with missing reasoning levels or defaults. Google, Cerebras and Groq each use one page. For OpenAI the plugin reads the official index and matching model pages. Those URLs contain public model names.
+
+For other built-in official connections, a current Models.dev catalog can point to a documentation site. The plugin checks the site against the built-in API address and the selected protocol. It then reads the site's `/llms.txt` index and selects up to three Markdown guides on reasoning from the same site. It skips the lookup if more than three pages qualify. It does not follow redirects. For xAI it uses the verified new site at `docs.grok.com`. The shared parser requires the protocol's reasoning parameter and a table that identifies the exact model, supported levels and a single default. Recommendations alone or conflicting pages leave existing behavior unchanged.
+
+Documentation requests include no API key, private aliases, notes or memory. Proxies and custom services need their own evidence. The lookup waits up to five seconds. The provider list remains available if it fails. Verified levels are cached locally for seven days. Indexes and valid pages without conclusive effort information are cached for one day. Clicking again still refreshes the provider list. The plugin checks cached pages again as needed after they expire. Saving the connection keeps selected model details in settings. Regular chat and memory maintenance do not trigger documentation lookups.
+
 ## Switch or remove a connection
 
 The composer shows the model that will receive your message. Also check any automation, subagent role, or attachment analysis that used a model before disabling it. A saved task may ask you to review its destination before resuming. Confirm the destination and references first. [Data and outgoing requests](../reference/data.md)

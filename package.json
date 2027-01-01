@@ -6,6 +6,7 @@
 	"type": "module",
 	"scripts": {
 		"dev": "node esbuild.config.mjs",
+		"update:model-efforts": "node scripts/update-model-efforts.mjs",
 		"build": "node scripts/check-release.mjs && node scripts/check-ui-style.mjs --source-build && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"build:release": "npm run check:release && npm run check:ui && tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
 		"build:sync": "npm run build:release && node scripts/sync-vault.mjs",

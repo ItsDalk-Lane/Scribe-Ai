@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { AsyncResource } from 'node:async_hooks';
 import { once } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +19,8 @@ import { diagnostics } from '../diagnostics';
 import { createNodeFetch, modelNodeFetch, nodeFetch } from '../nodeFetch';
 import { createModelService } from '../providers';
 import { fetchModelList } from '../modelCatalog';
+import { bundledEfforts, documentedEffort } from '../providerCapabilityEvidence';
+import { createCatalogFiles } from '../../orchestration/storage/catalogFiles';
 import { createPublicCatalogCache } from '../publicCatalogCache';
 import { createModelCatalogStore, rememberModelDetails, type ModelCatalogStore } from '../../orchestration/storage/modelCatalogStore';
 import { conversationMetrics } from '../../interaction/chatMetrics';
@@ -1375,6 +1377,265 @@ void test('后台选档看当前连接声明和普通请求原档，不能借用
 	assert.equal(await send('low'), 'high');
 });
 
+function reasoningChatStream(model: string): Response {
+	const event = { id: 'out', object: 'chat.completion.chunk', created: 1, model,
+		choices: [{ index: 0, delta: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] };
+	return new Response('data: ' + JSON.stringify(event) + '\n\ndata: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+}
+
+function reasoningResponsesStream(): Response {
+	const item = { type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'ok' }] };
+	const events = [
+		{ type: 'response.created', response: { id: 'r' } },
+		{ type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
+		{ type: 'response.output_item.done', output_index: 0, item },
+		{ type: 'response.completed', response: { id: 'r', status: 'completed', output: [item] } },
+	];
+	return new Response(events.map(e => 'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join(''),
+		{ headers: { 'content-type': 'text/event-stream' } });
+}
+
+void test('内置规格只证明逐档明确的同值映射，官方默认档不跨地址、协议、服务商和型号', () => {
+	assert.deepEqual(bundledEfforts(undefined), []);
+	assert.deepEqual(bundledEfforts({ off: 'off', low: 'low', medium: 'high', high: 'high', xhigh: null }), ['low', 'high']);
+	const url = 'https://generativelanguage.googleapis.com/v1beta';
+	const id = 'gemini-3.1-pro-preview';
+	const api = 'google-generative-ai';
+	assert.equal(documentedEffort('google', url + '/', api, id)?.defaultEffort, 'high');
+	assert.equal(documentedEffort('google', url, api, 'gemini-3.6-flash')?.defaultEffort, 'medium');
+	assert.equal(documentedEffort('google', url + '/other', api, id), undefined);
+	assert.equal(documentedEffort('google', url, 'openai-completions', id), undefined);
+	assert.equal(documentedEffort('proxy', url, api, id), undefined);
+	assert.equal(documentedEffort('google', url, api, id + '-latest'), undefined);
+});
+
+void test('新型号从同路由的在线目录补档，保存重启后复用，撤回或切换连接不借用', async t => {
+	const providerId = 'groq', model = 'new-text-generation';
+	const endpoint = 'https://api.groq.com/openai/v1';
+	const levels = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: null };
+	const pi = { id: model, provider: providerId, type: 'chat', api: 'openai-completions', baseUrl: endpoint,
+		thinkingLevelMap: levels, default_reasoning_level: 'high' };
+	let published: Record<string, unknown> = pi;
+	let current: Record<string, unknown> = {};
+	let override: ModelOverride = {};
+	const requests: Array<string | undefined> = [];
+	let gets = 0;
+	const launch = (settings: ScribeSettings) => {
+		let catalog!: ModelCatalogStore;
+		const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+			const req = new Request(input, init);
+			if (req.method === 'GET') {
+				gets++;
+				if (req.url === endpoint + '/models') return Response.json({ data: [{ id: model, ...current }] });
+				assert.equal(req.headers.has('authorization'), false);
+				if (req.url.startsWith('https://pi.dev/')) return Response.json({ [model]: published });
+				return Response.json({});
+			}
+			const body = await req.json() as { reasoning_effort?: string };
+			requests.push(body.reasoning_effort);
+			return reasoningChatStream(model);
+		} }, {
+			modelOverrides: () => ({ [providerId]: { [model]: override } }),
+			catalogDetails: (id, name, base) => catalog.details(id, name, base),
+		});
+		catalog = createModelCatalogStore(settings, service);
+		t.after(() => catalog.dispose());
+		const provider = service.providers().find(p => p.id === providerId)!;
+		const refresh = async () => {
+			const result = await service.listProviderModels(providerId);
+			assert.equal(result.source, 'provider');
+			rememberModelDetails(settings, provider, [model], result.source, result.details);
+			return result.details?.get(model);
+		};
+		const send = async (reasoningPreference?: 'low' | 'medium') => {
+			const before = gets;
+			await service.send({ providerId, model, reasoningPreference, tools: [], maxRetries: 0,
+				messages: [{ role: 'user', content: 'Summarize.' }] });
+			assert.equal(gets, before);
+			return requests.at(-1);
+		};
+		return { refresh, send };
+	};
+	const settings = normalizeSettings({ providerModels: { [providerId]: [model] } });
+	const first = launch(settings);
+	const details = await first.refresh();
+	assert.deepEqual(details?.supportedEfforts, ['low', 'medium', 'high']);
+	assert.equal(details?.evidence?.defaultEffort?.source, 'pi');
+	assert.equal(await first.send(), undefined);
+	assert.equal(await first.send('medium'), 'medium');
+	const saved = normalizeSettings(JSON.parse(JSON.stringify(settings)) as ScribeSettings);
+	const restarted = launch(saved);
+	assert.equal(await restarted.send('low'), 'low');
+	assert.equal(await restarted.send(), undefined);
+	override = { baseUrl: 'https://mirror.invalid/v1' };
+	assert.equal(await restarted.send('low'), await restarted.send());
+	override = {};
+	for (const changes of [{ provider: 'other' }, { baseUrl: endpoint + '/other' }, { api: 'openai-responses' },
+		{ default_reasoning_level: undefined }, { default_reasoning_level: 'off' }, { default_reasoning_level: 'xhigh' }]) {
+		published = { ...pi, ...changes };
+		await restarted.refresh();
+		assert.equal(await restarted.send('low'), await restarted.send());
+	}
+	published = { ...pi, default_reasoning_level: undefined };
+	current = { default_reasoning_effort: 'high' };
+	await restarted.refresh();
+	assert.equal(await restarted.send('low'), 'low');
+	current = { default_reasoning_level: 'low' };
+	published = pi;
+	await restarted.refresh();
+	assert.equal(await restarted.send('low'), await restarted.send());
+	current = { supported_reasoning_efforts: [] };
+	await restarted.refresh();
+	assert.equal(await restarted.send('low'), await restarted.send());
+});
+
+void test('多协议服务中新增的型号只对指定的同一协议补档，不改变前台、改址请求和已有关闭值', async () => {
+	const providerId = 'openrouter', model = 'studio/new-multilingual';
+	const endpoint = 'https://openrouter.ai/api/v1';
+	let override: ModelOverride = { protocol: 'openai-completions' };
+	let facts: ModelCatalogDetails | undefined;
+	let latest: string | undefined, gets = 0;
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const req = new Request(input, init);
+		if (req.method === 'GET') {
+			gets++;
+			if (req.url === endpoint + '/models/user') return Response.json({ data: [{ id: model }] });
+			if (req.url === endpoint + '/models') return Response.json({ data: [{ id: model, reasoning: {
+				supported_efforts: ['high', 'medium', 'low'], default_effort: 'high', default_enabled: true,
+			} }] });
+			if (req.url === 'https://models.dev/api.json') return Response.json({ openrouter: {
+				api: endpoint, npm: '@openrouter/ai-sdk-provider', models: { [model]: { reasoning: true } },
+			} });
+			return Response.json({ data: [] });
+		}
+		const body = await req.json() as { reasoning?: { effort?: string } };
+		latest = body.reasoning?.effort;
+		if (req.url.endsWith('/responses')) return reasoningResponsesStream();
+		return reasoningChatStream(model);
+	} }, { modelOverrides: () => ({ [providerId]: { [model]: override } }), catalogDetails: () => facts });
+	const send = async (reasoningPreference?: 'low' | 'medium') => {
+		await service.send({ providerId, model, reasoningPreference, tools: [], maxRetries: 0,
+			messages: [{ role: 'user', content: 'Summarize.' }] });
+		return latest;
+	};
+	const ordinary = await send();
+	facts = (await service.listProviderModels(providerId)).details?.get(model);
+	const before = gets;
+	assert.equal(await send(), ordinary);
+	assert.equal(await send('low'), 'low');
+	assert.equal(await send('medium'), 'medium');
+	assert.equal(await send(), ordinary);
+	for (const change of [{ protocol: 'openai-responses', baseUrl: endpoint }, { protocol: 'openai-completions', baseUrl: 'https://example.invalid/v1' },
+		{ protocol: 'openai-completions', thinkingLevels: ['high'] }]) {
+		override = change;
+		assert.equal(await send('low'), await send());
+	}
+	override = { protocol: 'openai-completions' };
+	facts = { ...facts, defaultEffort: 'off' };
+	assert.equal(await send('low'), ordinary);
+	assert.equal(gets, before);
+});
+
+void test('只返回名称的官方目录按当前地址、协议和完整型号补全档位，前台和其他连接不变', async () => {
+	const muse = 'meta-models/muse-spark-open';
+	const snapshot = 'gpt-5.5-2026-04-23';
+	const gemini = 'gemini-3.1-pro-preview';
+	const ids = new Map([
+		['https://api.groq.com/openai/v1/models', [muse, 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']],
+		['https://api.cerebras.ai/v1/models', ['kimi-k3', 'kimi-k3.1-pro', 'zai-glm-5.3-flash', 'inkling-2-small']],
+		['https://api.openai.com/v1/models', [snapshot, 'gpt-5.5']],
+	]);
+	const stored = new Map<string, ReadonlyMap<string, ModelCatalogDetails>>();
+	const sent: { reasoning_effort?: string; reasoning?: { effort?: string }; temperature?: number; tools?: unknown;
+		generationConfig?: { thinkingConfig?: { thinkingLevel?: string } } }[] = [];
+	let gets = 0;
+	let facts: ModelCatalogDetails | undefined;
+	let override: ModelOverride = {};
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const request = new Request(input, init);
+		if (request.method === 'GET') {
+			gets++;
+			if (request.url === 'https://generativelanguage.googleapis.com/v1beta/models') {
+				return Response.json({ models: [{ name: 'models/' + gemini }] });
+			}
+			const list = ids.get(request.url);
+			return Response.json(list ? { data: list.map(id => ({ id })) } : {});
+		}
+		const body = await request.json() as typeof sent[number] & { model: string };
+		sent.push(body);
+		if (request.url.endsWith('/responses')) return reasoningResponsesStream();
+		if (request.url.includes(':streamGenerateContent')) {
+			const result = { candidates: [{ content: { role: 'model', parts: [{ text: 'OK' }] }, finishReason: 'STOP' }] };
+			return new Response('data: ' + JSON.stringify(result) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
+		}
+		return reasoningChatStream(body.model);
+	} }, {
+		modelOverrides: () => ({ groq: { [muse]: override } }),
+		catalogDetails: (provider, id) => facts ?? stored.get(provider)?.get(id),
+		customProviders: () => [{ id: 'other', label: 'Other', baseUrl: 'https://example.invalid/v1', protocol: 'openai-completions', models: [muse] }],
+	});
+	for (const provider of ['groq', 'cerebras', 'openai', 'google']) {
+		const catalog = await service.listProviderModels(provider);
+		assert.equal(catalog.source, 'provider');
+		stored.set(provider, catalog.details!);
+	}
+	const before = gets;
+	const send = async (providerId: string, model: string, reasoningPreference?: 'low' | 'medium', reasoning?: string | null) => {
+		const previous = sent.length;
+		await service.send({ providerId, model, reasoningPreference, reasoning, tools: [], maxRetries: 0,
+			messages: [{ role: 'user', content: 'Summarize.' }] });
+		assert.equal(sent.length, previous + 1);
+		assert.equal(sent.at(-1)?.temperature, undefined);
+		assert.equal(sent.at(-1)?.tools, undefined);
+		const body = sent.at(-1);
+		return body?.reasoning_effort ?? body?.reasoning?.effort ?? body?.generationConfig?.thinkingConfig?.thinkingLevel;
+	};
+	const compare = (pref?: 'low' | 'medium') => send('groq', muse, pref);
+	assert.equal(await compare(), undefined);
+	assert.equal(await compare('low'), 'low');
+	assert.equal(await compare('medium'), 'medium');
+	assert.equal(await compare(), undefined);
+	assert.equal(await send('groq', muse, 'low', null), undefined);
+	assert.equal(await send('cerebras', 'kimi-k3', 'medium'), 'high');
+	assert.equal(service.thinkingOffSupport?.('cerebras', 'kimi-k3.1-pro'), false);
+	assert.equal(await send('cerebras', 'kimi-k3.1-pro'), undefined);
+	assert.equal(await send('cerebras', 'kimi-k3.1-pro', 'medium'), 'medium');
+	assert.equal(await send('cerebras', 'zai-glm-5.3-flash', 'low'), 'low');
+	assert.equal(await send('cerebras', 'inkling-2-small', 'medium'), 'medium');
+	assert.equal(await send('openai', snapshot, 'low'), 'low');
+	assert.equal(await send('openai', snapshot, 'medium'), undefined);
+	// 服务端默认高档，但内置客户端已发送低档。需要中档才允许降低的任务也不能借此升档。
+	assert.equal(await send('google', gemini), 'LOW');
+	assert.equal(await send('google', gemini, 'medium'), 'LOW');
+	for (const [provider, model] of [['openai', 'gpt-5.5'], ['groq', 'qwen/qwen3.8-27b'], ['groq', 'openai/gpt-oss-20b'],
+		['groq', muse+'-new'], ['other', muse], ['cerebras', muse]] as const) {
+		assert.equal(await send(provider, model, 'medium'), await send(provider, model));
+	}
+	for (const changes of [{ baseUrl: 'https://example.invalid/v1' }, { baseUrl: 'https://api.groq.com/openai/v1/other' }, { protocol: 'openai-responses' },
+		{ capabilities: { reasoning: false } }, { thinkingLevels: ['medium', 'low'] }]) {
+		override = changes;
+		assert.equal(await compare('low'), await compare());
+	}
+	override = {};
+	for (const detail of [{ thinkingOff: 'none' }, { thinkingOff: 'none', evidence: { thinkingOff: { source: 'provider' } } }] satisfies ModelCatalogDetails[]) {
+		facts = detail;
+		assert.equal(service.thinkingOffSupport?.('cerebras', 'kimi-k3.1-pro'), 'none');
+		assert.equal(await send('cerebras', 'kimi-k3.1-pro', 'medium'), 'none');
+	}
+	facts = { supportedEfforts: ['medium', 'xhigh'] };
+	assert.equal(await compare('low'), 'medium');
+	facts = { defaultEffort: 'medium' };
+	assert.equal(await compare('low'), 'low');
+	assert.equal(await compare('medium'), undefined);
+	for (const detail of [{ defaultEffort: 'off' }, { defaultEffort: 'unknown' }, { supportedEfforts: [] },
+		{ supportedEfforts: ['low', 'medium'] }, { reasoning: false },
+		{ defaultEffort: 'high', evidence: { defaultEffort: { source: 'provider', conflict: true } } }] satisfies ModelCatalogDetails[]) {
+		facts = detail;
+		assert.equal(await compare('low'), await compare());
+	}
+	assert.equal(gets, before, '后台选档不能发起额外探测');
+});
+
 void test('Responses 按本连接可选档位发送嵌套参数，不把适配器原本发送的关闭值改成推理', async () => {
 	const providerId = 'responses-effort', model = 'island';
 	const baseUrl = 'https://example.invalid/v1';
@@ -1384,15 +1645,7 @@ void test('Responses 按本连接可选档位发送嵌套参数，不把适配�
 		const req = new Request(input, init);
 		assert.equal(req.url, baseUrl + '/responses');
 		sent.push(await req.json() as typeof sent[number]);
-		const item = { type: 'message', id: 'm', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text: 'ok' }] };
-		const events = [
-			{ type: 'response.created', response: { id: 'r' } },
-			{ type: 'response.output_item.added', output_index: 0, item: { ...item, content: [] } },
-			{ type: 'response.output_item.done', output_index: 0, item },
-			{ type: 'response.completed', response: { id: 'r', status: 'completed', output: [item] } },
-		];
-		return new Response(events.map(e => 'event: '+e.type+'\ndata: '+JSON.stringify(e)+'\n\n').join(''),
-			{ headers: { 'content-type': 'text/event-stream' } });
+		return reasoningResponsesStream();
 	} }, {
 		customProviders: () => [{ id: providerId, label: 'Remote', baseUrl, protocol: 'openai-responses', models: [model] }],
 		catalogDetails: () => details,
@@ -2140,4 +2393,160 @@ void test('Every preset connection has a bundled brand icon, including variants'
 	assert.notEqual(providerIcon('google-vertex')?.svg, providerIcon('google')?.svg);
 	assert.equal(providerIcon('custom-unknown'), undefined);
 	assert.ok(providerIcon('openai')?.svg?.includes('<path'));
+});
+
+void test('点击获取模型才匿名补查官方档位，保存、重启和再次获取复用本地资料，过期后以新声明为准', async t => {
+	const vault = await realpath(await mkdtemp(join(tmpdir(), 'scribe-effort-cache-')));
+	t.after(() => rm(vault, { recursive: true, force: true }));
+	const model = 'fictional-example', providerId = 'groq';
+	let now = Date.now(), original = 'high';
+	const docs: Request[] = [];
+	let advertised: Record<string, unknown> = {};
+	const sent: Array<string | undefined> = [];
+	const launch = (settings: ScribeSettings) => {
+		let catalog!: ModelCatalogStore;
+		const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+			const req = new Request(input, init);
+			if (req.method === 'POST') {
+				sent.push((await req.json() as { reasoning_effort?: string }).reasoning_effort);
+				return reasoningChatStream(model);
+			}
+			if (req.url === 'https://api.groq.com/openai/v1/models') return Response.json({ data: [{ id: model, ...advertised }] });
+			if (req.url !== 'https://console.groq.com/docs/reasoning.md') return Response.json({});
+			docs.push(req);
+			const table = ['### [Options for Reasoning Effort (Example)](#fictional)',
+				'[Example](https://console.groq.com/docs/model/' + model + ')', 'private-test-page-body',
+				...['low', 'medium', 'high'].map(x => '| ' + x + ' | ' + (x === original ? 'This is the default.' : 'Optional.') + ' |')];
+			return new Response(table.join('\n'), { headers: { 'content-type': 'text/markdown' } });
+		} }, {
+			publicCatalogCache: createPublicCatalogCache({ files: createCatalogFiles(vault), now: () => now }),
+			catalogDetails: (id, name, base) => catalog.details(id, name, base),
+		});
+		catalog = createModelCatalogStore(settings, service);
+		t.after(() => catalog.dispose());
+		const provider = service.providers().find(p => p.id === providerId)!;
+		const refresh = async () => {
+			const result = await catalog.fetchConnection(provider, {}, service, new AbortController().signal);
+			assert.deepEqual(result?.models, [model]);
+			rememberModelDetails(settings, provider, [model], result.source, result.details);
+			return result.details?.get(model);
+		};
+		const send = async (reasoningPreference?: 'low') => {
+			await service.send({ providerId, model, reasoningPreference, tools: [], maxRetries: 0,
+				messages: [{ role: 'user', content: 'Fictional material.' }] });
+			return sent.at(-1);
+		};
+		return { service, refresh, send };
+	};
+	const settings = normalizeSettings({ providerModels: { [providerId]: [model] } });
+	const first = launch(settings);
+	await first.service.listProviderModels(providerId);
+	assert.equal(docs.length, 0);
+	const detail = await first.refresh();
+	assert.equal(docs.length, 1);
+	assert.equal(docs[0]!.redirect, 'error');
+	const outgoingHeaders: string[] = [];
+	docs[0]!.headers.forEach((_, name) => outgoingHeaders.push(name));
+	assert.deepEqual(outgoingHeaders, ['accept']);
+	assert.equal(detail?.evidence?.defaultEffort?.source, 'docs');
+	assert.deepEqual(detail?.supportedEfforts, ['low', 'medium', 'high']);
+	assert.equal(detail?.defaultEffort, 'high');
+	const cache = JSON.stringify(await createCatalogFiles(vault).readEfforts());
+	assert.match(cache, /fictional-example/u);
+	assert.doesNotMatch(cache, /private-test-page-body|Fictional material|authorization/iu);
+	assert.equal(await first.send(), undefined);
+	assert.equal(await first.send('low'), 'low');
+	const next = launch(normalizeSettings(JSON.parse(JSON.stringify(settings)) as ScribeSettings));
+	assert.equal(await next.send('low'), 'low');
+	assert.equal((await next.refresh())?.defaultEffort, 'high');
+	assert.equal(docs.length, 1);
+	now += 8 * 86400000;
+	original = 'low';
+	assert.equal((await next.refresh())?.defaultEffort, 'low');
+	assert.equal(await next.send('low'), undefined);
+	assert.equal(docs.length, 2);
+	now += 8 * 86400000;
+	advertised = { supported_reasoning_efforts: ['medium', 'high'], default_reasoning_effort: 'high' };
+	assert.equal((await next.refresh())?.defaultEffort, 'high');
+	assert.equal(await next.send('low'), 'medium');
+	assert.equal(docs.length, 2);
+});
+
+void test('手动刷新后的官方选项优先于随插件发布的同名旧资料，普通请求和手动档位不变', async t => {
+	const model = 'meta-models/muse-spark-open';
+	const settings = normalizeSettings({ providerModels: { groq: [model] } });
+	let catalog!: ModelCatalogStore;
+	let override: ModelOverride = {};
+	const requests: Array<string | undefined> = [];
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const req = new Request(input, init);
+		if (req.method === 'POST') {
+			requests.push((await req.json() as { reasoning_effort?: string }).reasoning_effort);
+			return reasoningChatStream(model);
+		}
+		if (req.url === 'https://api.groq.com/openai/v1/models') return Response.json({ data: [{ id: model }] });
+		if (req.url !== 'https://console.groq.com/docs/reasoning.md') return Response.json({});
+		return new Response(['### [Options for Reasoning Effort (Example)](#example)',
+			'[Example](https://console.groq.com/docs/model/' + model + ')',
+			'| medium | Optional. |', '| high | This is the default. |'].join('\n'));
+	} }, {
+		modelOverrides: () => ({ groq: { [model]: override } }),
+		catalogDetails: (id, name, base) => catalog.details(id, name, base),
+	});
+	catalog = createModelCatalogStore(settings, service);
+	t.after(() => catalog.dispose());
+	const provider = service.providers().find(p => p.id === 'groq')!;
+	const send = async (reasoningPreference?: 'low') => {
+		await service.send({ providerId: 'groq', model, reasoningPreference, messages: [{ role: 'user', content: 'Example.' }],
+			tools: [], maxRetries: 0 });
+		return requests.at(-1);
+	};
+	assert.equal(await send('low'), 'low');
+	const result = await catalog.fetchConnection(provider, {}, service, new AbortController().signal);
+	assert.deepEqual(result?.details?.get(model)?.supportedEfforts, ['medium', 'high']);
+	assert.equal(await send(), undefined);
+	assert.equal(await send('low'), 'medium');
+	override = { thinkingLevel: 'high' };
+	assert.equal(await send('low'), await send());
+});
+
+void test('从公开目录发现未收录型号的官网声明，仅后台按实际协议发送档位，避免 SDK 只发送开启开关', async t => {
+	const model = 'org/Example-Next', providerId = 'together';
+	const settings = normalizeSettings({ providerModels: { [providerId]: [model] } });
+	const docs: string[] = [], sent: Array<{ reasoning_effort?: string; reasoning?: unknown }> = [];
+	let catalog!: ModelCatalogStore;
+	const service = createModelService(credentials, { ...transport, fetch: async (input, init) => {
+		const req = new Request(input, init);
+		if (req.method === 'POST') {
+			sent.push(await req.json() as { reasoning_effort?: string; reasoning?: unknown });
+			return reasoningChatStream(model);
+		}
+		if (req.url === 'https://api.together.ai/v1/models') return Response.json({ data: [{ id: model }] });
+		if (req.url === 'https://models.dev/api.json') return Response.json({ togetherai: {
+			id: 'togetherai', npm: '@ai-sdk/togetherai', doc: 'https://docs.together.ai/models', models: {},
+		} });
+		if (req.headers.get('accept') !== 'text/markdown') return Response.json({});
+		docs.push(req.url);
+		const body = req.url.endsWith('/llms.txt') ? '- [Reasoning](/guide/reasoning.md)'
+			: ['# Reasoning effort', '| Model ID | `reasoning_effort` | Default |', '| --- | --- | --- |',
+				'| org/Example-Next | low, medium, high | high |'].join('\n');
+		return new Response(body, { headers: { 'content-type': 'text/markdown' } });
+	} }, { publicCatalogCache: createPublicCatalogCache(), catalogDetails: (id, name, base) => catalog.details(id, name, base) });
+	catalog = createModelCatalogStore(settings, service);
+	t.after(() => catalog.dispose());
+	const provider = service.providers().find(p => p.id === providerId)!;
+	await service.listProviderModels(providerId);
+	assert.equal(docs.length, 0);
+	const result = await catalog.fetchConnection(provider, {}, service, new AbortController().signal);
+	assert.ok(result);
+	rememberModelDetails(settings, provider, [model], result.source, result.details);
+	assert.deepEqual(docs, ['https://docs.together.ai/llms.txt', 'https://docs.together.ai/guide/reasoning.md']);
+	assert.equal(result.details?.get(model)?.defaultEffort, 'high');
+	for (const reasoningPreference of [undefined, 'low', 'medium', undefined] as const) {
+		await service.send({ providerId, model, reasoningPreference, tools: [], maxRetries: 0,
+			messages: [{ role: 'user', content: 'Fictional material.' }] });
+	}
+	assert.deepEqual(sent.map(row => row.reasoning_effort), [undefined, 'low', 'medium', undefined]);
+	assert.ok(sent.every(row => row.reasoning === undefined));
+	assert.equal(docs.length, 2);
 });

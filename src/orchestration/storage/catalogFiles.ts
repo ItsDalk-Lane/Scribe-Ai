@@ -53,6 +53,7 @@ export function createCatalogFiles(vaultRoot: string) {
 	const paths = scribeDataPaths(vaultRoot);
 	// 旧版会把 cache 下以合法会话编号命名的子目录迁入对话。全局目录只用独立文件。
 	const target = join(paths.cache, 'models-dev-catalog.json.br');
+	const efforts = join(paths.cache, 'model-effort-docs.json.br');
 	const legacy = join(paths.conversations, 'models-dev-catalog.json');
 	const retired = join(paths.cache, 'model-catalog.json');
 	let tail = Promise.resolve();
@@ -62,17 +63,17 @@ export function createCatalogFiles(vaultRoot: string) {
 		return result;
 	}
 
-	async function persist(raw: Buffer, current = () => true) {
+	async function persist(raw: Buffer, current = () => true, file = target) {
 		if (raw.length > maxBytes) return;
 		await ensurePrivateStoredDirectory(paths.root, true);
 		await ensurePrivateStoredDirectory(paths.cache);
-		const before = await storageStat(target);
-		if (before && !unchanged(target, before)) return;
+		const before = await storageStat(file);
+		if (before && !unchanged(file, before)) return;
 		const packed = await compress(raw, textCompression);
 		if (!(await decompress(packed, { maxOutputLength: maxBytes })).equals(raw)) throw new Error('模型目录压缩校验失败。');
-		await writeStoredFile(target, packed, () => {
+		await writeStoredFile(file, packed, () => {
 			if (!current() || realpathSync(paths.cache) !== paths.cache
-				|| (before ? !unchanged(target, before) : lstatSync(target, { throwIfNoEntry: false }))) throw new Error('模型目录已变化。');
+				|| (before ? !unchanged(file, before) : lstatSync(file, { throwIfNoEntry: false }))) throw new Error('模型目录已变化。');
 		});
 	}
 
@@ -92,6 +93,8 @@ export function createCatalogFiles(vaultRoot: string) {
 			return (await readCatalog(legacy))?.data;
 		}),
 		write: (entry: unknown) => serialized(() => persist(Buffer.from(JSON.stringify(entry)))),
+		readEfforts: () => serialized(async () => (await readCatalog(efforts))?.data),
+		writeEfforts: (pages: unknown) => serialized(() => persist(Buffer.from(JSON.stringify(pages)), undefined, efforts)),
 		maintain: (current: () => boolean) => serialized(async () => {
 			if (!current()) return;
 			await migrate(current);

@@ -1,7 +1,7 @@
 import type { CredentialStore } from '@earendil-works/pi-ai';
 import type { ModelCatalogResult, Transport } from '../types';
 import { checkMiniMaxPlanKey, MINIMAX_M_PLAN_CHAT_MODELS, MINIMAX_M_PLAN_ORIGINS } from './extraProviders';
-import { fetchModelList, ModelCatalogHttpError } from './modelCatalog';
+import { fetchModelList, ModelCatalogHttpError, supplementAccountEfforts } from './modelCatalog';
 import { mergeEmbeddingCatalog, readIndependentEmbeddings } from './embeddingCatalog';
 
 const DEFAULT_LIST_PROVIDERS = new Set([
@@ -76,7 +76,9 @@ export async function fetchOfficialModelCatalog(
 			if (embeddings.status === 'fulfilled' && embeddings.value.details?.size) return { ...embeddings.value, partial: true };
 			throw primary.reason;
 		}
-		return mergeEmbeddingCatalog(primary.value, embeddings.status === 'fulfilled' ? embeddings.value : undefined);
+		const catalog = openRouter && url.href === 'https://openrouter.ai/api/v1/models/user'
+			? await supplementAccountEfforts(primary.value, fetch, signal) : primary.value;
+		return mergeEmbeddingCatalog(catalog, embeddings.status === 'fulfilled' ? embeddings.value : undefined);
 	}
 	try {
 		const catalog = await fetchModelList(fetch, url, headers, signal, providerId, nonChat);

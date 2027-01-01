@@ -23,6 +23,7 @@ Scribe Ai 在本机笔记库管理会话和插件状态。使用云模型或外�
 | [记忆](../workflows/memory-v2.md) | `.scribe-ai/memory-v2/` 内的 `resident.sqlite` 保存个人铁律和主题目录，`archive.sqlite` 保存档案、证据、版本、设置和任务。两库均含敏感信息，聊天另存。 |
 | 旧版记忆 | 旧资料、旧库与旧缓存保留原样，不迁移、不自动补扫。 |
 | 公共模型目录 | Models.dev 数据单独压缩保存在 `.scribe-ai/cache/models-dev-catalog.json.br`，网络不可用时可复用。保存在设置中的模型配置单独管理 |
+| 官方文档中的推理档位 | `.scribe-ai/cache/model-effort-docs.json.br` 保存公开文档网址与相对路径、协议、公开型号、核实时间和解析出的档位。只在手动获取模型时补查，不保存文档正文。联网范围和期限见[服务商设置](../start/models.md) |
 | 用量 | 单独的本地用量账本。删除一段会话后，其既有请求仍可能计入汇总 |
 | 模型调用内容及工具记录 | 聊天请求随会话保存。快捷操作、行内补全等独立请求默认只在 `.scribe-ai/usage/traces/` 记录用量和调用信息。开启正文保留后，可能保存选中文字、笔记片段及回复。知识库独立请求始终只记调用信息和用量 |
 | 转写进度 | `.scribe-ai/knowledge/transcribe/` 保留逐页进度和已完成页的文字。输出笔记另存于原 PDF 旁 |

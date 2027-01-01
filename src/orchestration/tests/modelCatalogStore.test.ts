@@ -20,6 +20,25 @@ const catalog: ModelCatalogResult = {
 	details: new Map([[selected.model, { type: 'text', connectionProtocol: 'google-generative-ai', contextWindow: 90_000 }]]),
 };
 
+void test('公共目录刷新不拼接旧默认档和新选项，服务商自己的声明仍然优先', () => {
+	const settings = normalizeSettings(null);
+	const model = selected.model;
+	settings.providerModels[provider.id] = [model];
+	const proof = { source: 'pi' as const, effortRoute: JSON.stringify([provider.id, provider.baseUrl, provider.protocol, model]) };
+	const full = { defaultEffort: 'high', supportedEfforts: ['low', 'high'], evidence: { defaultEffort: proof, supportedEfforts: proof } };
+	const options = new Map([[model, { supportedEfforts: ['medium', 'high'], evidence: { supportedEfforts: proof } }]]);
+	rememberModelDetails(settings, provider, [model], 'pi', new Map([[model, full]]));
+	const saved = normalizeSettings(settings);
+	assert.equal(saved.providerModelDetails?.[provider.id]?.models[model]?.evidence?.defaultEffort?.effortRoute, proof.effortRoute);
+	rememberModelDetails(saved, provider, [model], 'pi', options);
+	assert.equal(saved.providerModelDetails?.[provider.id]?.models[model]?.defaultEffort, undefined);
+	rememberModelDetails(saved, provider, [model], 'provider', new Map([[model, {
+		defaultEffort: 'off', evidence: { defaultEffort: { source: 'provider' as const } },
+	}]]));
+	rememberModelDetails(saved, provider, [model], 'pi', options);
+	assert.equal(saved.providerModelDetails?.[provider.id]?.models[model]?.defaultEffort, 'off');
+});
+
 void test('新目录不能继承旧档位，保存和重启保留推理冲突标记，切换协议不继承档位', async t => {
 	const settings = normalizeSettings(null);
 	const id = provider.id;
