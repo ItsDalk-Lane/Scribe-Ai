@@ -566,7 +566,7 @@ void test('修复6：真实入口授权绑定实际工作区、任务、排队�
 				return;
 			}
 			if (scenario === 'queue') {
-				await store.enqueue('conv-fix6q', {
+				await sessions.enqueue('conv-fix6q', {
 					id: 'fix6-q1', at: Date.now(),
 					request: { conversationId: 'conv-fix6q', instruction: '排队记住：先核对版本', refs: [] },
 					...(destination ? { destination } : {}),
@@ -591,7 +591,7 @@ void test('修复6：真实入口授权绑定实际工作区、任务、排队�
 			if (scenario === 'steer-parent-revoked') {
 				await service.revokeGrant({ actor: '' }, { grantId: parentGrant.id, purposes: ['read'], reason: '父任务撤权' });
 			}
-			await store.enqueue('conv-fix6s', {
+			await sessions.enqueue('conv-fix6s', {
 				id: 'fix6-steer-1', at: Date.now(),
 				request: { conversationId: 'conv-fix6s', instruction: '补充一条中途指令', refs: [] },
 				...(destination ? { destination } : {}),

@@ -45,7 +45,7 @@ for(const mode of ['fresh','upgraded','legacy','rollback'] as const){
 			assert.deepEqual([lib.residentLines,lib.residentBytes,lib.recallBudgetTokens,lib.recallLimit],[200,25000,800,3]);
 			assert.ok(!lib.deepAuthorized);
 		}
-		await s.orchestration.conversations.enqueue('test',{id:'q',request:{conversationId:'test',instruction:'请保留本条虚构指示',refs:[]}});
+		await s.orchestration.sessions.enqueue('test',{id:'q',request:{conversationId:'test',instruction:'请保留本条虚构指示',refs:[]}});
 		const q=(await store.getQueued('test'))[0]!;
 		assert.equal(q.request.memoryGrant,undefined);
 		assert.ok(q.request.memoryV2Disabled||q.request.memoryV2Grant?.purposes.read.decision==='denied');

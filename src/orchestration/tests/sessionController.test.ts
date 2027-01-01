@@ -15,9 +15,9 @@ import type { AssistantRecord } from '../../modelConversation';
 import type { App } from 'obsidian';
 import { confirmModelRequest } from '../../communication/modelRequestConfirmation';
 import { createModelService } from '../../communication/providers';
-import { finishGoalRound, goalRoundInstruction, reportGoalToolName, restoreChatGoal } from '../../interaction/chatGoal';
-import type { ChatGoal } from '../../interaction/chatGoal';
-import { approvedPlanRequest, submittedPlan } from '../../interaction/chatPlan';
+import { finishGoalRound, goalRoundInstruction, reportGoalToolName, restoreChatGoal } from '../chatGoal';
+import type { ChatGoal } from '../chatGoal';
+import { approvedPlanRequest, submittedPlan } from '../chatPlan';
 import { conversationMetrics, runUsage } from '../../interaction/chatMetrics';
 import { emptyExecution, restoreExecution, updateExecution } from '../../interaction/context';
 import { createAgentLoop } from '../../runtime/agentLoop';
@@ -1917,6 +1917,37 @@ void test('a goal consisting of one exact command executes and reports without a
 	}
 });
 
+void test('同一聊天的两个观察者只启动一轮原样命令，验收完成时任务记录和目标均已落盘', { timeout: 15_000 }, async t => {
+	const { connect, directory } = await fixture(t);
+	const sessions = connect(() => assert.fail('原样命令无需主模型'), { ...firstModel, shellPreference: 'bash' },
+		undefined, { send: () => assert.fail('命令退出码无需模型复核') });
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const objective = '运行「test 1 = 1」应成功。';
+	const { goals } = sessions;
+	const start = t.mock.fn((goal: ChatGoal) => sessions.submit({
+		conversationId, instruction: objective, refs: [], goalRound: true, goalContext: goalRoundInstruction(goal),
+	}, {}, undefined, { goal, executionMode: 'full-access' }).result);
+	const watch = () => goals.attach(conversationId, { open: true, canContinue: true, start });
+	const first = watch(), second = watch();
+	const waitFor = (ready: () => boolean) => new Promise<void>(resolve => {
+		const unsubscribe = goals.subscribe(conversationId, () => { if (ready()) { unsubscribe(); resolve(); } });
+		if (ready()) { unsubscribe(); resolve(); }
+	});
+	await waitFor(() => goals.snapshot(conversationId).ready);
+	assert.ok(await goals.create(conversationId, { objective, criteria: [objective], status: 'active', usedRounds: 0, totalRounds: 0 }));
+	await waitFor(() => goals.snapshot(conversationId).goal?.status === 'complete');
+	first.detach();
+	second.detach();
+	const reopened = createConversationStore(directory);
+	const runs = (await reopened.load(conversationId)).runs;
+	assert.equal(start.mock.callCount(), 1);
+	assert.equal(runs.length, 1);
+	assert.equal(runs[0]?.state.status, 'done');
+	assert.equal(runs[0]?.state.messages.find(message => message.role === 'tool')?.execution?.exitCode, 0);
+	assert.equal((await reopened.loadGoal(conversationId))?.status, 'complete');
+});
+
 void test('mechanical goal completion checks the current note locally before accepting the earlier receipt', async (t) => {
 	const { cwd, connect } = await fixture(t);
 	const path = '校验.md';
@@ -3162,6 +3193,7 @@ void test('local test cleanup uses one approval per batch and revalidates the fu
 	assert.equal(manualApprovals, 1);
 	assert.match(refused.messages.at(-1)?.content ?? '', /找到 2 个.*已删除 0 个/u);
 	assert.ok(await sessions.openConversation(marked));
+	await sessions.renameConversation(source, '[测试] 当前对话也有标记');
 	const renamed = await run('ask', async () => {
 		await sessions.renameConversation(marked, '保留的正式对话');
 		return true;
@@ -3184,6 +3216,11 @@ void test('local test cleanup uses one approval per batch and revalidates the fu
 	assert.match((await run('full-access')).messages.at(-1)?.content ?? '', /已删除 1 个/u);
 	assert.equal(reviewed.length, 2);
 	await assert.rejects(sessions.openConversation(keeper), MissingConversationError);
+	const empty = await run('ask');
+	assert.match(empty.messages.at(-1)?.content ?? '', /找到 0 个.*已删除 0 个/u);
+	assert.ok(!empty.messages.some(m => m.role === 'tool'));
+	const reopened = await sessions.openConversation(source);
+	assert.equal(reopened?.runs.at(-1)?.state.messages.at(-1)?.content, empty.messages.at(-1)?.content);
 	assert.equal(requests, 3, '只有预先写入记录需要工作模型请求');
 });
 
@@ -3383,6 +3420,80 @@ void test('an interrupted task resumes as history and closes orphaned calls with
 	assert.equal(activity.toolName, pending.name);
 	await assert.rejects(access(join(cwd, pending.input.file_path)), { code: 'ENOENT' });
 	reopened.dispose();
+});
+
+void test('审批决定或副作用开始已记录、工具结果缺失时，不把调用当成尚未执行', async t => {
+	const { cwd, directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	let sent = 0;
+	let asked = 0;
+	const sessions = connect(() => { sent++; return reply('不应发送。'); });
+	t.after(() => sessions.dispose());
+	for (const outcome of ['deny', 'auto-denied', 'allow-once', 'auto-approved', 'started'] as const) {
+		const id = 'approval-gap-' + outcome;
+		const task: Task = { id, status: 'running', createdAt: 1, updatedAt: 1,
+			request: { conversationId: id, instruction: '创建 摘要.md。', refs: [] } };
+		const call = { id: 'create', name: 'Write', input: { file_path: '摘要.md', content: '样例' } };
+		const approval = { approvalId: 'decision', callId: call.id, toolName: call.name, target: '摘要.md', fileCreate: true as const };
+		await store.append(id, [
+			{ type: 'start', task, model: firstModel },
+			{ type: 'audit', taskId: id, audit: { kind: 'run', phase: 'start', id, at: 1 } },
+			{ type: 'messages', taskId: id, messages: [
+				{ role: 'user', content: task.request.instruction },
+				{ role: 'assistant', content: '', toolCalls: [call] },
+			] },
+			{ type: 'approval', taskId: id, approval: { ...approval, phase: 'request', at: 2 } },
+			{ type: 'step', taskId: id, step: { phase: 'approval', turn: 1, call: { id: call.id, name: call.name } } },
+			outcome === 'started'
+				? { type: 'audit', taskId: id, audit: { kind: 'tool', phase: 'start', at: 3, callId: call.id,
+					tool: call.name, readOnly: false, destructive: true } }
+				: { type: 'approval', taskId: id, approval: { ...approval, phase: 'decision', outcome, at: 3 } },
+		]);
+		await assert.rejects(sessions.resume(id, id, { approve: async () => { asked++; return true; } }).result,
+			/请先核对已保存的进度/u, outcome);
+	}
+	assert.equal(sent, 0);
+	assert.equal(asked, 0);
+	await assert.rejects(access(join(cwd, '摘要.md')), { code: 'ENOENT' });
+});
+
+void test('续做逐项核对批量提交、批注失败与拒绝回执，只为遗漏的笔记申请写入', async t => {
+	const { cwd, directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	const id = 'restart-batch';
+	const task: Task = { id, status: 'running', createdAt: 1, updatedAt: 1,
+		request: { conversationId: id, instruction: '创建 A.md、B.md、C.md 和 D.md。', refs: [] } };
+	const writes = ['A', 'B', 'C', 'D'].map(name => ({ id: name, name: 'Write', input: { file_path: name + '.md', content: name } }));
+	const [a, b, c, d] = writes;
+	const batch = { id: 'files', name: 'BatchFiles', input: { operation: 'Write', items: [a!.input, b!.input] } };
+	await writeFile(join(cwd, 'A.md'), 'A');
+	await writeFile(join(cwd, 'C.md'), 'C');
+	await store.append(id, [
+		{ type: 'start', task, model: firstModel },
+		{ type: 'messages', taskId: id, messages: [
+			{ role: 'user', content: task.request.instruction },
+			{ role: 'assistant', content: '', toolCalls: [batch, c!, d!] },
+			{ role: 'tool', toolCallId: 'C', toolName: 'Write', content: '批注失败', isError: true,
+				execution: { fileCommitted: true, completionIssues: ['annotation'] } },
+			{ role: 'tool', toolCallId: 'D', toolName: 'Write', content: '用户未批准本次操作。', isError: true },
+			{ role: 'tool', toolCallId: batch.id, toolName: batch.name, content: '已写入 A', isError: true,
+				execution: { progress: { kind: 'batch', operation: 'Write', total: 2, completed: 1 } } },
+		] },
+	]);
+	const approvals: string[] = [];
+	let requests = 0;
+	const reopened = connect(() => ++requests === 1 ? reply('', writes) : reply('已核对。'));
+	t.after(() => reopened.dispose());
+	const result = await reopened.resume(id, id, { approve: async preview => {
+		approvals.push(preview.target);
+		return true;
+	} }).result;
+	assert.equal(result.status, 'partial');
+	assert.match(result.error ?? '', /annotation/u);
+	assert.deepEqual(approvals, ['B.md']);
+	for (const name of ['A', 'B', 'C']) assert.equal(await readFile(join(cwd, name + '.md'), 'utf8'), name);
+	await assert.rejects(access(join(cwd, 'D.md')), { code: 'ENOENT' });
+	assert.equal(result.messages.filter(m => m.skipped && m.toolName === 'Write').length, 3);
 });
 
 void test('closing and reopening resumes the same task without replaying a saved write or an old approval', async (t) => {
@@ -3676,6 +3787,8 @@ for (const repair of [true, false]) {
 		assert.equal(skippedBody?.skipped, true);
 		assert.equal(skippedBody?.isError, true);
 		assert.match(skippedBody?.content ?? '', /Not executed before exit/);
+		const restored = (await reopened.openConversation(conversationId))?.runs[0]?.state;
+		assert.equal(restored?.messages.find(m => m.toolCallId === body.id)?.skipReason, 'not-executed-before-exit');
 		assert.deepEqual(approvals, repair ? ['新标题\n新正文\n'] : []);
 		assert.equal(await readFile(join(cwd, file), 'utf8'), repair ? '新标题\n新正文\n' : '新标题\n旧正文\n');
 		assert.equal(replies.length, 0);
@@ -3688,6 +3801,46 @@ for (const repair of [true, false]) {
 		}
 	});
 }
+
+void test('重启后只有旧版合法占位和新版未执行原因能让覆盖请求进入重新审批', async t => {
+	const { cwd, directory, connect } = await fixture(t);
+	const store = createConversationStore(directory);
+	const exitText = 'Not executed before exit. Complete this step when resuming; file modifications still require fresh confirmation.';
+	const cases: [string, Partial<Message>, boolean][] = [
+		[exitText, {}, true],
+		['退出前未执行。继续任务时需要重新请求确认。', {}, true],
+		['退出前未执行。继续任务时请补做此步骤，修改文件仍需重新请求确认。', {}, true],
+		['未実行', { skipReason: 'not-executed-before-exit' }, true],
+		[exitText, { skipped: undefined }, false],
+		[exitText, { toolName: 'Read' }, false],
+		['任意工具正文', {}, false],
+	];
+	for (const [i, [content, fields, allowed]] of cases.entries()) {
+		const id = 'overwrite-' + i;
+		const file = id + '.md';
+		await writeFile(join(cwd, file), '甲');
+		const task: Task = { id, status: 'running', createdAt: 1, updatedAt: 1,
+			request: { conversationId: id, instruction: '修改 ' + file + '。', refs: [] } };
+		const write = { id: 'same', name: 'Write', input: { file_path: file, content: '乙' } };
+		await store.append(id, [
+			{ type: 'start', task, model: firstModel },
+			{ type: 'messages', taskId: id, messages: [
+				{ role: 'user', content: task.request.instruction },
+				{ role: 'assistant', content: '', toolCalls: [{ ...write, input: { file_path: file, content: '甲' } }] },
+				{ role: 'tool', toolCallId: 'same', toolName: 'Write', content: '甲已写入', isError: false },
+				{ role: 'assistant', content: '', toolCalls: [write] },
+				{ role: 'tool', toolCallId: 'same', toolName: 'Write', content, skipped: true, isError: true, ...fields },
+			] },
+		]);
+		const replies = [reply('', [{ id: 'read', name: 'Read', input: { file_path: file } }]), reply('', [write]), reply('已核对。')];
+		const reopened = connect(() => replies.shift()!);
+		t.after(() => reopened.dispose());
+		let asks = 0;
+		const result = await reopened.resume(id, id, { approve: async () => { asks++; return true; } }).result;
+		assert.equal(asks, allowed ? 1 : 0, id + ' ' + (result.error ?? ''));
+		assert.equal(await readFile(join(cwd, file), 'utf8'), allowed ? '乙' : '甲', id);
+	}
+});
 
 void test('resuming a previously pending overwrite rereads the file and gets a fresh approval', async (t) => {
 	const { cwd, connect } = await fixture(t);
@@ -3968,6 +4121,43 @@ void test('编辑插话：所在轮次和之后的轮次一并裁掉，编辑后
 		[[edited.taskId, 'done']]);
 	// 新一轮只看到编辑后的内容：原轮次、旧插话和之后的问题都不在其中。
 	assert.deepEqual(dialogMessages(sent.at(-1)).map(({ content }) => content), ['改用列表']);
+});
+
+void test('已批准计划中的明确写入缺少回执时，重开仍提示未确认，计划不自动归档', async t => {
+	const { connect, cwd, directory } = await fixture(t);
+	const requests: ModelRequest[] = [];
+	const markdown = '# 摘要整理\n\n## 验收条件\n- 摘要.md 有正文。';
+	const sessions = connect(request => {
+		requests.push(request);
+		if (requests.length === 1) return reply('', [{ id: 'submit', name: 'SubmitPlan', input: { markdown } }]);
+		return reply('已创建。');
+	}, firstModel, undefined, undefined, false, true);
+	t.after(() => sessions.dispose());
+	const conversationId = await sessions.createConversation();
+	const instruction = '创建 摘要.md。不要修改其他文件。';
+	const planned = await sessions.submit({ conversationId, intent: 'plan', instruction, refs: [] }).result;
+	assert.equal(planned.status, 'done', planned.error);
+	const plan = submittedPlan((await sessions.openConversation(conversationId))?.runs.at(-1));
+	assert.ok(plan);
+	for (const mode of ['continue', 'fresh'] as const) {
+		const branch = await sessions.forkConversation(conversationId, plan.taskId);
+		const copy = submittedPlan(branch.runs.at(-1));
+		assert.ok(copy);
+		const start = requests.length;
+		const result = await sessions.submit(approvedPlanRequest(copy, mode)).result;
+		assert.equal(result.status, 'partial', result.error);
+		assert.deepEqual(requests.slice(start).map(r => requestText(r).includes('Delivery check.')), [false, true]);
+		const reopened = createConversationStore(directory);
+		const saved = await reopened.load(branch.id);
+		const execution = saved.runs.at(-1)!;
+		assert.equal(execution.state.status, 'partial');
+		assert.ok(restoreExecution(execution).items.some(item => item.kind === 'notice' && item.code === 'partial'));
+		assert.ok(!execution.state.messages.some(m => m.role === 'user' && m.content.includes('Delivery check.')));
+		const original = saved.runs.find(run => run.state.taskId === copy.taskId);
+		assert.ok(original && !original.planArchived, '原计划不能因口头宣称成功而自动归档');
+		assert.equal((await reopened.readPlanDraft(branch.id, copy.taskId))?.markdown, markdown);
+	}
+	await assert.rejects(access(join(cwd, '摘要.md')), { code: 'ENOENT' });
 });
 
 void test('模型提交的计划只读、可编辑，确认时核对版本和执行上下文', async (t) => {

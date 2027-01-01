@@ -20,13 +20,19 @@ export class ResumeThinkingUnavailable extends Error {
 }
 
 export function canResumeRun(run: SavedRun | undefined): run is SavedRun {
-	return Boolean(run && !run.request.selection && !run.finalized && run.state.status === 'interrupted'
-		&& (run.step?.phase !== 'tool' || run.state.pendingCalls.length === 0));
+	if (!run || run.request.selection || run.finalized || run.state.status !== 'interrupted') return false;
+	const { state, step, lastApproval, openAudit } = run;
+	if (!state.pendingCalls.length) return true;
+	if (step?.phase === 'tool') return false;
+	// 中断可能发生在审批决定、工具启动和结果落盘之间。不能把拒绝或不明结果改成“尚未执行”。
+	const pending = (id: string) => state.pendingCalls.some(call => call.id === id);
+	if (lastApproval && pending(lastApproval.callId) && lastApproval.phase === 'decision' && lastApproval.outcome !== 'aborted') return false;
+	return !openAudit?.tools.some(tool => tool.phase === 'start' && (!tool.readOnly || tool.destructive) && pending(tool.callId));
 }
 
 export function pendingNoteCreation(run: SavedRun): { call: ToolCall; path: string } | undefined {
 	const { step, state, lastApproval } = run;
-	if (step?.phase !== 'approval' || !lastApproval?.fileCreate || !lastApproval.target || lastApproval.callId !== step.call?.id
+	if (step?.phase !== 'approval' || step.call?.name !== 'Write' || !lastApproval?.fileCreate || !lastApproval.target || lastApproval.callId !== step.call.id
 		|| state.pendingCalls.length !== 1 || (lastApproval.phase !== 'request' && lastApproval.outcome !== 'aborted')) return;
 	const call = state.pendingCalls.find(({ name, id }) => name === 'Write' && id === lastApproval.callId);
 	return call && { call, path: lastApproval.target };
@@ -34,29 +40,34 @@ export function pendingNoteCreation(run: SavedRun): { call: ToolCall; path: stri
 
 function completedFileOperations(messages: readonly Message[]) {
 	const reads = messages.filter(({ role, toolName, isError, skipped }) => role === 'tool' && toolName === 'Read' && isError === false && !skipped);
-	const writes = messages.filter(({ role, toolName, isError, skipped }) => role === 'tool' && isError === false && !skipped
+	const writes = messages.filter(({ role, toolName, isError, skipped, execution }) => role === 'tool' && (isError === false || execution?.fileCommitted) && !skipped
 		&& (toolName === 'Write' || toolName === 'Edit' || toolName === 'NotebookEdit'));
-	return { reads: reads.length, writes: writes.length, paths: [...new Set(writes.flatMap(({ noteChange }) => noteChange ? [noteChange.path] : []))] };
+	const batchWrites = messages.reduce((count, { role, toolName, execution, skipped }) => {
+		const progress = execution?.progress;
+		return role === 'tool' && !skipped && toolName === 'BatchFiles' && progress?.kind === 'batch'
+			&& ['Write', 'Edit', 'NotebookEdit'].includes(progress.operation) ? count + progress.completed : count;
+	}, 0);
+	return { reads: reads.length, writes: writes.length + batchWrites, paths: [...new Set(writes.flatMap(({ noteChange }) => noteChange ? [noteChange.path] : []))] };
 }
 
 /** 已完成的库内笔记操作只在原路径仍获准且版本一致时复用。 */
 export async function createResumeEvidence(ctx: RunContext, app: App, messages: readonly Message[]) {
 	const root = await realpath(ctx.cwd);
 	const toolContext = { ...ctx, app };
-	// 续做边界由已保存的消息确定。重新交付工具结果也不会把它移到边界之后。
-	const previousIds = new Set(messages.flatMap(({ toolCallId }) => toolCallId ? [toolCallId] : []));
+	// 同一编号可以跨批次复用。运行时在原消息后追加新消息，投影前按原回执本身区分版本和续做边界。
+	const previous = new Set(messages);
 	const before = completedFileOperations(messages);
-	const records = new Map(messages.flatMap((message) => {
-		const { fileRead, noteChange, isError, skipped, toolCallId: id } = message;
-		if (message.role !== 'tool' || isError !== false || skipped || !id) return [];
+	const records = messages.flatMap((message) => {
+		const { fileRead, noteChange, isError, skipped, toolCallId } = message;
+		if (message.role !== 'tool' || isError !== false || skipped || !toolCallId) return [];
 		if (fileRead && isWithinPath(root, fileRead.path) && /\.md$/iu.test(fileRead.path)) {
-			return [[id, { path: fileRead.path, fingerprint: fileRead.fingerprint, message }] as const];
+			return [{ path: fileRead.path, fingerprint: fileRead.fingerprint, message }];
 		}
 		return noteChange && 'after' in noteChange
-			? [[id, { path: noteChange.path, fingerprint: fileFingerprint(noteChange.after), message }] as const] : [];
-	}));
+			? [{ path: noteChange.path, fingerprint: fileFingerprint(noteChange.after), message }] : [];
+	});
 	const checked = new Map<string, { stamp: string; fingerprint: string }>();
-	const delivered = new Set<string>();
+	const delivered = new Set<typeof records[number]>();
 	async function fingerprint(path: string) {
 		try {
 			const target = await resolveToolPath(toolContext, path, 'read');
@@ -75,7 +86,7 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 	}
 	return {
 		progress(current: readonly Message[]): string | undefined {
-			const after = completedFileOperations(current.filter(({ toolCallId }) => toolCallId && !previousIds.has(toolCallId)));
+			const after = completedFileOperations(current.filter(message => message.toolCallId && !previous.has(message)));
 			if (!before.reads && !before.writes && !after.reads && !after.writes) return;
 			const written = after.paths.length && after.paths.length <= 3 && after.paths.every((path) => path.length <= 100)
 				? `. Written: ${after.paths.map((path) => JSON.stringify(path)).join(', ')}` : '';
@@ -86,13 +97,12 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 			].join('\n');
 		},
 		async versions() {
-			return new Map(await Promise.all([...records].map(async ([id, record]) =>
-				[id, (await fingerprint(record.path))?.fingerprint === record.fingerprint] as const)));
+			return new Map(await Promise.all(records.map(async record =>
+				[record.message, (await fingerprint(record.path))?.fingerprint === record.fingerprint] as const)));
 		},
-		project(message: Message, versions: ReadonlyMap<string, boolean>): Message {
-			const id = message.toolCallId;
-			if (!id || !versions.has(id)) return message;
-			if (!versions.get(id)) return { ...message, fileRead: undefined, noteChange: undefined,
+		project(message: Message, versions: ReadonlyMap<Message, boolean>): Message {
+			if (!versions.has(message)) return message;
+			if (!versions.get(message)) return { ...message, fileRead: undefined, noteChange: undefined,
 				content: 'This operation previously succeeded, but the file version or authorization has changed. Re-read under current permissions only if current content is actually needed.' };
 			if (message.fileRead) return message;
 			const first = message.content.split('\n', 1)[0]!;
@@ -103,9 +113,11 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 		},
 		accept(outgoing: readonly Message[]) {
 			const sections = outgoing.flatMap(({ promptSections }) => promptSections?.map(({ text }) => text) ?? []);
-			for (const [id, { message }] of records) {
+			for (const record of records) {
+				const { message } = record;
 				const line = message.content.split('\n', 1)[0]!;
-				if (outgoing.some((row) => row.toolCallId === id && row.content.startsWith(line)) || sections.some((text) => text.includes(line))) delivered.add(id);
+				if (line && (outgoing.some(row => row.toolCallId === message.toolCallId && row.content.startsWith(line))
+					|| sections.some(text => text.includes(line)))) delivered.add(record);
 			}
 		},
 		async skipRead(call: ToolCall) {
@@ -116,8 +128,7 @@ export async function createResumeEvidence(ctx: RunContext, app: App, messages: 
 			const current = await fingerprint(path);
 			if (!current) return;
 			const start = Math.max(1, offset) - 1;
-			for (const id of delivered) {
-				const record = records.get(id)!;
+			for (const record of delivered) {
 				if (record.fingerprint !== current.fingerprint || (await fingerprint(record.path))?.path !== current.path) continue;
 				const page = record.message.fileRead;
 				if (page && start === page.start && Math.min(page.lineCount, limit === undefined ? Infinity : start + limit) === page.end

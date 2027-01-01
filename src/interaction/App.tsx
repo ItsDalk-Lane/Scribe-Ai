@@ -80,6 +80,7 @@ interface ActiveSubmission {
 	queuedId?: string;
 	stopped?: boolean;
 	goal?: ChatGoal;
+	setGoalWork?: (active: boolean) => void;
 	settled: Promise<void>;
 }
 
@@ -265,7 +266,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const planDraftRun = useRef<string>(undefined);
 	const [loading, setLoading] = useState(false);
 	const [managingHistory, setManagingHistory] = useState(false);
-	const queue = useMessageQueue(services.orchestration.conversations, () => setError(text.queueSendFailed), conversation.queue);
+	const queue = useMessageQueue(services.orchestration.conversations, sessions, () => setError(text.queueSendFailed), conversation.queue);
 	const active = useRef<ActiveSubmission | null>(null);
 	const receiveApprovalMode = useEffectEvent((id: string, taskId: string, next: ExecutionMode) => {
 		if (id !== conversationId) return;
@@ -397,17 +398,17 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		: busy || hasActiveAgents ? 'running' : (execution.state ?? lastRun?.state)?.status === 'failed' ? 'error' : undefined;
 	const tabHasDraft = dirty || Boolean(composerMode) || Boolean(editing) || Boolean(queue.rows.length);
 	const goal = useChatGoal({
-		app: services.app, store: services.orchestration.conversations, localState: services.localState, conversationId, isOpen: open,
+		app: services.app, goals: sessions.goals, conversationId, isOpen: open,
 		canContinue: open && !location?.error && !busy && !loading && !managingHistory && !editing && !instruction.trim() && !target
 			&& !refs.some(imageAttachmentPath)
 			&& !queue.rows.length && !hasActiveAgents && !chatModel.saving && !chatModel.selecting && Boolean(chatModel.choice) && !composerMode,
-		start: (value) => perform(undefined, undefined, undefined, {
-			goal: value, request: { conversationId, instruction: value.objective, refs: value.refs ?? [], chatQuotes: value.chatQuotes,
+		start: (value, controls) => perform(undefined, undefined, undefined, {
+			goal: value, setWorkActive: controls.setWorkActive, request: { conversationId, instruction: value.objective, refs: value.refs ?? [], chatQuotes: value.chatQuotes,
 				imageSourcePath: value.imageSourcePath,
 				skillMentions: value.skillMentions, skillScope: value.skillScope, skillNotePaths: value.skillNotePaths,
 				goalRound: true, goalContext: goalRoundInstruction(value) },
 		}),
-		stopRunning: () => { if (active.current?.goal) stop(); },
+		stopRunning: value => { if (active.current?.goal === value) stop(); },
 		onDefinitionChange: () => { void refreshConversations(); },
 	});
 	const tabTitle = (history[0]?.request.instruction ?? liveRequest?.instruction ?? goal.value?.objective)?.replace(/\s+/gu, ' ').trim().slice(0, 120);
@@ -714,7 +715,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 	const openAgent = useCallback<InspectSubagent>((id) => plugin.openSubagent(conversationId, id), [plugin, conversationId]);
 
 	async function perform(draft?: ComposerDraft, resume?: DisplayedRun, queued?: QueuedMessage,
-		command?: { request: TaskRequest; goal?: ChatGoal }, confirmQueue = false): Promise<RunState | undefined> {
+		command?: { request: TaskRequest; goal?: ChatGoal; setWorkActive?: (active: boolean) => void }, confirmQueue = false): Promise<RunState | undefined> {
 		if (workspaceReadOnly || changingWorkspace.current || activity.activeRun(conversationId) || active.current || auxiliary.current || navigating.current || chatModel.isSaving()) return;
 		if (!dialog && (resume || queued || command) && sessions.workspaceStatus) {
 			const status = await refreshWorkspace();
@@ -734,7 +735,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		}
 		let settle = () => {};
 		const settled = new Promise<void>((resolve) => { settle = resolve; });
-		const submission: ActiveSubmission = { queuedId: queued?.id, executionMode: mode, goal: command?.goal, settled };
+		const submission: ActiveSubmission = { queuedId: queued?.id, executionMode: mode, goal: command?.goal, setGoalWork: command?.setWorkActive, settled };
 		active.current = submission;
 		setBusy(true);
 		setError('');
@@ -762,7 +763,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 					if (active.current !== submission || submission.stopped) return;
 					if (isWorking) working.add(id);
 					else working.delete(id);
-					goal.setWorkActive(working.size > 0);
+					submission.setGoalWork?.(working.size > 0);
 				} : undefined,
 				onAutoReviewDenied: (denial) => {
 					if (active.current === submission) denials.current = [...denials.current.slice(-9), denial];
@@ -891,7 +892,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 			return undefined;
 		} finally {
 			if (active.current === submission) {
-				if (submission.goal) goal.setWorkActive(false);
+				submission.setGoalWork?.(false);
 				pending.current?.respond({ allow: false });
 				active.current = null;
 				setBusy(false);
@@ -911,7 +912,7 @@ export default function App({ plugin, historyTrigger, conversation, mode, onMode
 		}
 		queue.pause();
 		submission.stopped = true;
-		if (submission.goal) goal.setWorkActive(false);
+		submission.setGoalWork?.(false);
 		if (submission.taskId) {
 			void sessions.cancel(submission.taskId).catch((cause: unknown) => {
 				if (active.current === submission) setError(cause instanceof Error ? cause.message : text.chatFailed);

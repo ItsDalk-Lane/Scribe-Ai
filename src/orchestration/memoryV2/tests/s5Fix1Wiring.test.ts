@@ -215,7 +215,7 @@ void test('S5-FIX1-W06 会话控制器备用构造入口：V2 选择下不得回
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => sessions.dispose());
 	// 备用构造入口在 V2 选择下不得冻结旧记忆授权，也不得创建旧可写服务。
-	await store.enqueue('conv-w06', { id: 'q1', request: { conversationId: 'conv-w06', instruction: '排队消息', refs: [] } });
+	await sessions.enqueue('conv-w06', { id: 'q1', request: { conversationId: 'conv-w06', instruction: '排队消息', refs: [] } });
 	const queued = (await store.getQueued('conv-w06'))[0];
 	assert.equal(queued?.request.memoryGrant, undefined, 'V2 选择下备用入口仍冻结旧记忆授权');
 	// 旧版偏好不能在缺少新服务时触发备用写入。
@@ -225,7 +225,7 @@ void test('S5-FIX1-W06 会话控制器备用构造入口：V2 选择下不得回
 	const legacySessions = createSessionController(f.app, legacySettings, undefined as never, legacyStore, undefined, undefined,
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => legacySessions.dispose());
-	await legacyStore.enqueue('conv-legacy', { id: 'q1', request: { conversationId: 'conv-legacy', instruction: '排队消息', refs: [] } });
+	await legacySessions.enqueue('conv-legacy', { id: 'q1', request: { conversationId: 'conv-legacy', instruction: '排队消息', refs: [] } });
 	const legacyQueued = (await legacyStore.getQueued('conv-legacy'))[0];
 	assert.equal(legacyQueued?.request.memoryGrant, undefined);
 	assert.equal(legacyQueued?.request.memoryV2Disabled, true);

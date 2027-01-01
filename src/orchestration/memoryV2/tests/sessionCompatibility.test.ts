@@ -154,14 +154,12 @@ void test('当前库开启时，直接提交和排队均不把旧版允许或拒
 	const store = createConversationStore(join(cwd, 'transcripts'));
 	const memoryV2 = makeService(t, cwd, { ownerContext: '', deviceBinding: '', conversations: store });
 	await memoryV2.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
-	const connection = () => ({ api: 'openai-completions' as const, source: 'configured' as const, baseUrl: 'https://model.test/v1' });
-	const destination = queuedModelDestination({ providerId: 'p', model: 'm' }, connection);
 	const sentinel = '虚构偏好，周报总是先列风险';
 	await memoryV2.changeRule({ actor: '', workspace: { mode: 'vault', path: cwd } }, { text: sentinel });
 	const requests: ModelRequest[] = [];
 	const { sessions } = await sessionHarness(t, {
 		stream: modelStream(requests, () => emptyModelResponse('已完成。'), 'https://model.test/v1/chat/completions'),
-		modelConnection: connection,
+		modelConnection: () => ({ api: 'openai-completions', source: 'configured', baseUrl: 'https://model.test/v1' }),
 		memoryV2, root: { app, cwd, store },
 	});
 	for (const queued of [false, true]) {
@@ -172,9 +170,8 @@ void test('当前库开启时，直接提交和排队均不把旧版允许或拒
 				...(allowed === undefined ? {} : { memoryGrant: { allowed, recipient: 'old-recipient' } }),
 			};
 			const before = requests.length;
-			if (queued) await store.enqueue(conversationId, { id: 'queued', request, destination });
 			const run = queued
-				? sessions.submitQueued((await store.getQueued(conversationId))[0]!, {}, () => {})
+				? sessions.submitQueued(await sessions.enqueue(conversationId, { id: 'queued', request }), {}, () => {})
 				: sessions.submit(request);
 			const result = await run.result;
 			assert.equal(result.status, 'done', result.error);
@@ -312,8 +309,8 @@ void test('记忆绑定已授权模型接收方：错误实际地址被拒绝，
 		id: 'queued-h', destination: queuedRoute,
 		request: { conversationId: queuedConversation, instruction: '数据库迁移失败怎么办', refs: [] },
 	};
-	await store.enqueue(queuedConversation, queuedMessage);
-	const queuedResult = await queueHarness.sessions.submitQueued(queuedMessage, {}, () => {}).result;
+	const savedQueued = await queueHarness.sessions.enqueue(queuedConversation, queuedMessage);
+	const queuedResult = await queueHarness.sessions.submitQueued(savedQueued, {}, () => {}).result;
 	assert.equal(queuedResult.status, 'failed');
 	assert.equal(queueSent, 0, '排队消息发往错误地址也必须阻止');
 	assert.ok(queueRequests[0]?.messages.some(message => message.promptSections?.some(section => section.tag === 'resident_memory')));
@@ -396,24 +393,21 @@ void test('提交、排队、插话与续作无法借旧开关和旧快照自动
 	// 排队：入队时冻结；入队后打开开关、关闭开关或旧队列缺少授权都不能获得记忆。
 	const queueOffId = await harness.sessions.createConversation();
 	settings.memory = { enabled: false };
-	const queuedOff = { id: 'q-off-on', request: { conversationId: queueOffId, instruction: '排队关闭时', refs: [] } };
-	await store.enqueue(queueOffId, queuedOff);
+	const queuedOff = await harness.sessions.enqueue(queueOffId, { id: 'q-off-on', request: { conversationId: queueOffId, instruction: '排队关闭时', refs: [] } });
 	settings.memory = { enabled: true };
 	const queuedOffResult = await harness.sessions.submitQueued(queuedOff, {}, () => {}).result;
 	assert.equal(queuedOffResult.status, 'done', queuedOffResult.error);
 	assert.equal(hasPreference(requests.at(-1)), false, '入队时关闭不能被之后打开开关追授');
 	const queueOnId = await harness.sessions.createConversation();
 	settings.memory = { enabled: true };
-	const queuedOn = { id: 'q-on-off', request: { conversationId: queueOnId, instruction: '排队开启时', refs: [] } };
-	await store.enqueue(queueOnId, queuedOn);
+	const queuedOn = await harness.sessions.enqueue(queueOnId, { id: 'q-on-off', request: { conversationId: queueOnId, instruction: '排队开启时', refs: [] } });
 	settings.memory = { enabled: false };
 	const queuedOnResult = await harness.sessions.submitQueued(queuedOn, {}, () => {}).result;
 	assert.equal(queuedOnResult.status, 'done', queuedOnResult.error);
 	assert.equal(hasPreference(requests.at(-1)), false, '实时开关关闭时排队任务不能用记忆');
 	const queueNormalId = await harness.sessions.createConversation();
 	settings.memory = { enabled: true };
-	const queuedNormal = { id: 'q-normal', request: { conversationId: queueNormalId, instruction: '排队普通', refs: [] } };
-	await store.enqueue(queueNormalId, queuedNormal);
+	const queuedNormal = await harness.sessions.enqueue(queueNormalId, { id: 'q-normal', request: { conversationId: queueNormalId, instruction: '排队普通', refs: [] } });
 	const queuedNormalResult = await harness.sessions.submitQueued(queuedNormal, {}, () => {}).result;
 	assert.equal(queuedNormalResult.status, 'done', queuedNormalResult.error);
 	assert.equal(hasPreference(requests.at(-1)), false);
@@ -445,6 +439,7 @@ void test('提交、排队、插话与续作无法借旧开关和旧快照自动
 		const seen: ModelRequest[] = [];
 		let activeRun: { taskId: string; result: Promise<{ status: string; error?: string }> } | undefined;
 		let activeSessions: {
+			enqueue(id: string, message: { id: string; request: TaskRequest }): Promise<{ id: string; request: TaskRequest }>;
 			steer(taskId: string, message: { id: string; request: TaskRequest }): Promise<void>;
 		} | undefined;
 		let activeConversationId = '';
@@ -456,10 +451,10 @@ void test('提交、排队、插话与续作无法借旧开关和旧快照自动
 				await request.beforeSend?.('https://model.test/chat');
 				if (seen.length === 1) {
 					if (freezeOff) settings.memory = { enabled: false };
-					await store.enqueue(activeConversationId, steerMessage);
+					const savedSteer = await activeSessions!.enqueue(activeConversationId, steerMessage);
 					if (freezeOff) settings.memory = { enabled: true };
 					// 第一段回复生成时登记插话；不能等待投递完成，否则会与当前模型回复互相等待。
-					steeringDelivery = activeSessions!.steer(activeRun!.taskId, steerMessage);
+					steeringDelivery = activeSessions!.steer(activeRun!.taskId, savedSteer);
 				}
 				return emptyModelResponse('回答 ' + seen.length);
 			});

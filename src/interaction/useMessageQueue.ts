@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { useRef, useState } from 'react';
-import type { ConversationStore, QueuedMessage, QueuedModelDestination, TaskRequest } from '../types';
+import type { ConversationStore, QueuedMessage, QueuedModelDestination, SessionController, TaskRequest } from '../types';
 import { uiText } from './uiText';
 import type { SkillDraft } from './components/skillMentionText';
 
@@ -8,7 +8,12 @@ type QueueRow = QueuedMessage & { pending?: boolean; failed?: boolean };
 type QueueView = { rows: QueueRow[]; saving: Promise<void> };
 const acceptedSideQuestions = new WeakMap<ConversationStore, Set<string>>();
 
-export function useMessageQueue(store: ConversationStore, onSaveError: () => void, saved: QueuedMessage[] = []) {
+export function useMessageQueue(
+	store: ConversationStore,
+	sessions: Pick<SessionController, 'enqueue'>,
+	onSaveError: () => void,
+	saved: QueuedMessage[] = [],
+) {
 	const view = useRef<QueueView>({ rows: saved, saving: Promise.resolve() });
 	const [rows, setRows] = useState<QueueRow[]>(saved);
 	const [paused, setPaused] = useState(Boolean(saved.length));
@@ -33,8 +38,8 @@ export function useMessageQueue(store: ConversationStore, onSaveError: () => voi
 			const message = { id: row.id, request: { ...row.request, conversationId }, destination: row.destination,
 				...(row.pdfDestination && { pdfDestination: row.pdfDestination }),
 				...(row.fileDestination && { fileDestination: row.fileDestination }) };
-			await store.enqueue(conversationId, message);
-			const saved = await store.getQueued(conversationId).catch(() => [message]);
+			const enqueued = await sessions.enqueue(conversationId, message);
+			const saved = await store.getQueued(conversationId).catch(() => [enqueued]);
 			update(owner, owner.rows.flatMap((item) => item.id !== row.id ? [item]
 				: saved.filter(({ id }) => id === row.id)));
 		});

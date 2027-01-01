@@ -566,7 +566,7 @@ void test('S3-FIX2-WIRING 5：真实会话目标替换撤销旧目标；下轮�
 				request: { conversationId: ref.conversationId!, instruction: '目标改为海鸟', refs: [] },
 			};
 			// 先进入队列再插话，转发时才能按真实排队消息完成消费；不在步骤内等待转发完成。
-			await env.store.enqueue(ref.conversationId!, message);
+			await ref.host!.sessions.enqueue(ref.conversationId!, message);
 			const queued = (await env.store.getQueued(ref.conversationId!)).find(item => item.id === message.id);
 			assert.ok(queued, '插话消息应进入队列');
 			void ref.host!.sessions.steer(ref.id!, queued).catch(() => undefined);

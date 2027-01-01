@@ -1,4 +1,5 @@
 import { createConversationActivity } from '../../orchestration/conversationActivity';
+import { createChatGoalScheduler } from '../../orchestration/chatGoalScheduler';
 import { createHostButton } from '../../ui/host/nativeControls';
 import { PortalProvider } from '../../ui/host/PortalProvider';
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
@@ -73,6 +74,14 @@ async function openMainChat(t: TestContext, options: {
 	const onRefresh = t.mock.fn<ChatProps['onRefresh']>(async () => {});
 	const onActivity = t.mock.fn<ChatProps['onActivity']>(() => { lifecycle.push('activity'); });
 	const historyToggle = t.mock.fn<NonNullable<ChatProps['historyTrigger']>['registerToggle']>();
+	const restoreGoal = async () => {
+		lifecycle.push('restore goal');
+		return { goal: undefined, migrated: false };
+	};
+	const goals = createChatGoalScheduler({
+		store: { loadGoal: async () => undefined, saveGoal: async () => {} },
+		localState: { restoreGoal },
+	});
 	const plugin = {
 		app: { secretStorage: { getSecret: () => null, setSecret: () => {} }, vault: { getAbstractFileByPath: (path: string) => ({ path }) } },
 		activeNote: { note: () => null },
@@ -99,15 +108,13 @@ async function openMainChat(t: TestContext, options: {
 				localState: {
 					timelineExpanded: () => new Set(expanded),
 					saveTimelineExpanded: async (next: ReadonlySet<string>) => { expanded = new Set(next); },
-					restoreGoal: async () => {
-					lifecycle.push('restore goal');
-					return { goal: undefined, migrated: false };
-				},
 			},
 			orchestration: {
 				sessions: {
 					activity,
+					goals,
 					submit, cancel, pause, steer, canSteer: () => Boolean(options.canSteer),
+					enqueue: async (_id: string, message: QueuedMessage) => { queued.push(message); return message; },
 					subagents: {
 						subscribe: () => subscribed('subagents'),
 						snapshot: () => agents,
@@ -116,7 +123,6 @@ async function openMainChat(t: TestContext, options: {
 				},
 				conversations: {
 					load,
-					enqueue: async (_id: string, message: QueuedMessage) => { queued.push(message); },
 					getQueued: async () => [...queued],
 					deleteQueued: async (_id: string, messageId: string) => {
 						const at = queued.findIndex(({ id }) => id === messageId);

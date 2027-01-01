@@ -1,13 +1,12 @@
 import { Modal, Setting } from 'obsidian';
 import { formatUiText, selectUiText } from './uiLanguage';
 import type { App } from 'obsidian';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import type { LocalState } from '../orchestration/storage/localState';
+import { useCallback, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
 import { createHostDialogLayout } from '../ui/host/nativeControls';
-import type { ConversationStore, RunState } from '../types';
-import { finishGoalRound, MAX_GOAL_CRITERIA, MAX_GOAL_LENGTH, parseChatGoal,
-	setGoalWorkClock, validGoalCriteria } from './chatGoal';
-import type { ChatGoal, GoalPause, GoalWorkClock } from './chatGoal';
+import type { RunState } from '../types';
+import { MAX_GOAL_CRITERIA, MAX_GOAL_LENGTH, parseChatGoal, validGoalCriteria } from '../orchestration/chatGoal';
+import type { ChatGoal, GoalPause } from '../orchestration/chatGoal';
+import type { ChatGoalObserverHandle, ChatGoalScheduler, GoalFailure } from '../orchestration/chatGoalScheduler';
 import { confirmAction } from './ConfirmModal';
 import type { SlashUi } from './slashUi';
 import { uiText } from './uiText';
@@ -60,9 +59,9 @@ export function goalText() {
 }
 
 type GoalContext = Pick<ChatGoal, 'workspace' | 'refs' | 'imageSourcePath' | 'chatQuotes' | 'skillMentions' | 'skillScope' | 'skillNotePaths'>;
-type GoalDraft = Pick<ChatGoal, 'objective' | 'criteria'>;
+type GoalDraft = Required<Pick<ChatGoal, 'objective' | 'criteria'>>;
 
-function editGoal(app: App, draft: GoalDraft, ui?: SlashUi) {
+function editGoal(app: App, draft: ChatGoal, ui?: SlashUi) {
 	const text = goalText();
 	function render(host: HTMLElement, done: (value?: GoalDraft) => void, actions = host) {
 		let objective: HTMLTextAreaElement | undefined;
@@ -119,193 +118,124 @@ function confirmGoal(app: App, message: string, confirmText: string, ui?: SlashU
 
 interface GoalOptions {
 	app: App;
-	store: Pick<ConversationStore, 'loadGoal' | 'saveGoal'>;
-	localState: LocalState;
+	goals: ChatGoalScheduler;
 	conversationId: string;
 	isOpen: boolean;
 	canContinue: boolean;
-	start: (goal: ChatGoal) => Promise<RunState | undefined>;
-	stopRunning: () => void;
+	start: (goal: ChatGoal, controls: { setWorkActive: (active: boolean) => void }) => Promise<RunState | undefined>;
+	stopRunning: (goal: ChatGoal) => void;
 	onDefinitionChange: () => void;
 }
 
-export function useChatGoal({ app, store, localState, conversationId, isOpen, canContinue, start, stopRunning, onDefinitionChange }: GoalOptions) {
-	const [goal, setGoal] = useState<ChatGoal>();
-	const [ready, setReady] = useState(false);
+export function useChatGoal({ app, goals, conversationId, isOpen, canContinue, start, stopRunning, onDefinitionChange }: GoalOptions) {
+	const subscribe = useCallback((listener: () => void) => goals.subscribe(conversationId, listener), [goals, conversationId]);
+	const getSnapshot = useCallback(() => goals.snapshot(conversationId), [goals, conversationId]);
+	const snapshot = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 	const [opened, setOpened] = useState(false);
-	const [error, setError] = useState('');
-	const [working, setWorking] = useState(false);
-	const [workClock, setWorkClock] = useState<GoalWorkClock>({ workedMs: 0 });
-	const clock = useRef(workClock);
-	const workOwner = useRef<ChatGoal>(undefined);
-	const current = useRef<ChatGoal>(undefined);
-	const saved = useRef<ChatGoal>(undefined);
-	const writes = useRef(Promise.resolve());
-	const revision = useRef(0);
+	const [uiError, setUiError] = useState<{ conversationId: string; goals: ChatGoalScheduler; message: string }>();
+	const [dismissed, setDismissed] = useState<{ conversationId: string; goals: ChatGoalScheduler; failure: GoalFailure }>();
 	const mounted = useRef(false);
-	const running = useRef(false);
-	const writeFailed = useRef(false);
 	const open = useRef(isOpen);
+	const continuable = useRef(canContinue);
 	const changing = useRef(false);
+	const scheduler = useRef(goals);
+	const currentId = useRef(conversationId);
+	const handleRef = useRef<ChatGoalObserverHandle>(undefined);
 
-	function updateClock(value: GoalWorkClock) {
-		if (clock.current.workedMs === value.workedMs && clock.current.startedAt === value.startedAt) return;
-		clock.current = value;
-		if (mounted.current) setWorkClock(value);
-	}
+	open.current = isOpen;
+	continuable.current = canContinue;
+	scheduler.current = goals;
+	currentId.current = conversationId;
 
-	function setWorkActive(active: boolean) {
-		if (active && (!workOwner.current || current.current !== workOwner.current || writeFailed.current)) return;
-		updateClock(setGoalWorkClock(clock.current, active, performance.now()));
-	}
-
-	function sealWork(value: ChatGoal): ChatGoal {
-		setWorkActive(false);
-		return { ...value, workedMs: clock.current.workedMs };
-	}
-
+	const startRound = useEffectEvent((value: ChatGoal, controls: { setWorkActive: (active: boolean) => void }) => start(value, controls));
+	const stopRound = useEffectEvent((value: ChatGoal) => stopRunning(value));
 	const refreshIndex = useEffectEvent(onDefinitionChange);
-	const onDispose = useEffectEvent(() => { void pause('closed'); });
+
 	useEffect(() => {
 		mounted.current = true;
-		let disposed = false;
-		void (async () => {
-			try {
-				const { goal: value, migrated } = await localState.restoreGoal(store, conversationId);
-				if (disposed) return;
-				if (migrated) refreshIndex();
-				current.current = saved.current = value;
-				updateClock({ workedMs: value?.workedMs ?? 0 });
-				setGoal(value);
-				setReady(true);
-			} catch {
-				if (!disposed) setError(goalText().loadFailed);
-			}
-		})();
-		return () => { disposed = true; mounted.current = false; onDispose(); };
-	}, [conversationId, localState, store]);
+		const handle = goals.attach(conversationId, {
+			open: open.current,
+			canContinue: continuable.current,
+			start: (value, controls) => startRound(value, controls),
+			stop: value => stopRound(value),
+			onDefinitionChange: () => refreshIndex(),
+		});
+		handleRef.current = handle;
+		return () => {
+			mounted.current = false;
+			if (handleRef.current === handle) handleRef.current = undefined;
+			handle.detach();
+		};
+	}, [conversationId, goals]);
 
-	async function save(next: ChatGoal | undefined): Promise<boolean> {
-		const version = ++revision.current;
-		current.current = next;
-		updateClock({ workedMs: next?.workedMs ?? 0 });
-		const write = writes.current.then(() => store.saveGoal(conversationId, next ?? null));
-		writes.current = write.then(() => { saved.current = next; }, () => {});
-		try {
-			await write;
-			if (revision.current === version) {
-				writeFailed.current = false;
-				if (mounted.current) {
-					setGoal(next);
-					setError('');
-				}
-			}
-			return true;
-		} catch {
-			if (revision.current === version) {
-				writeFailed.current = true;
-				current.current = saved.current;
-				updateClock({ workedMs: saved.current?.workedMs ?? 0 });
-				if (mounted.current) {
-					setGoal(saved.current);
-					setError(goalText().saveFailed);
-				}
-			}
-			return false;
-		}
+	useEffect(() => {
+		handleRef.current?.update({ open: isOpen, canContinue });
+	}, [isOpen, canContinue]);
+
+	const activeUiError = uiError?.conversationId === conversationId && uiError.goals === goals ? uiError.message : '';
+	const activeFailure = snapshot.failure && !(dismissed?.conversationId === conversationId
+		&& dismissed.goals === goals && dismissed.failure === snapshot.failure) ? snapshot.failure : undefined;
+	const error = activeUiError || (activeFailure ? (activeFailure.kind === 'load' ? goalText().loadFailed : goalText().saveFailed) : '');
+
+	function setError(message: string) {
+		setUiError(message ? { conversationId, goals, message } : undefined);
+		setDismissed(!message && snapshot.failure ? { conversationId, goals, failure: snapshot.failure } : undefined);
 	}
 
 	function pause(reason: GoalPause): Promise<boolean> {
-		const value = current.current;
-		if (!value || value.status !== 'active') return writes.current.then(() => current.current?.status !== 'active');
-		const write = save({ ...sealWork(value), status: 'paused', reason });
-		if (running.current) stopRunning();
-		return write;
+		setUiError(undefined);
+		return scheduler.current.pause(currentId.current, reason);
 	}
 
-	const onOpenChange = useEffectEvent(() => {
-		open.current = isOpen;
-		if (!isOpen) void pause('closed');
-	});
-	useEffect(() => onOpenChange(), [isOpen]);
-
-	const runNext = useEffectEvent(async () => {
-		const value = current.current;
-		if (!isOpen || !canContinue || !value || value !== goal || value.status !== 'active'
-			|| writeFailed.current || running.current) return;
-		running.current = true;
-		workOwner.current = value;
-		setWorking(true);
-		const started = { ...value, usedRounds: value.usedRounds + 1, totalRounds: value.totalRounds + 1 };
-		let result: RunState | undefined;
-		try {
-			result = await start(started);
-		} catch {
-			// 任务出错时暂停，详细信息由原有聊天记录显示。
-		} finally {
-			// 聊天先保存本轮结果，验收状态保存完成后才能开始下一轮。
-			if (mounted.current && current.current === value) await save(finishGoalRound(sealWork(result ? started : value), result, result?.goalReview));
-			workOwner.current = undefined;
-			running.current = false;
-			if (mounted.current) setWorking(false);
-		}
-	});
-	useEffect(() => { void runNext(); }, [canContinue, goal, isOpen, working]);
-
 	async function create(description: string, context?: GoalContext, ui?: SlashUi): Promise<boolean> {
-		if (!ready || !mounted.current || !open.current || changing.current) return false;
+		const activeScheduler = scheduler.current;
+		const activeId = currentId.current;
+		const latest = activeScheduler.snapshot(activeId);
+		if (!latest.ready || !mounted.current || !open.current || changing.current) return false;
 		const text = goalText();
 		const objective = description.trim();
 		if (!objective || objective.length > MAX_GOAL_LENGTH) throw new Error(text.invalidObjective);
 		const next = parseChatGoal({ ...context, objective, criteria: [objective], status: 'active',
 			usedRounds: 0, totalRounds: 0, workedMs: 0 });
 		if (!next) throw new Error(text.invalidContext);
-		const existing = current.current;
+		const existing = latest.goal;
 		changing.current = true;
 		try {
 			if (existing && !await confirmGoal(app, text.replace, text.create, ui)) return false;
-			if (!mounted.current || !open.current || current.current?.objective !== existing?.objective) return false;
-			setWorkActive(false);
-			const savedGoal = save(next);
-			if (running.current) stopRunning();
-			if (!await savedGoal) return false;
-			if (mounted.current) {
-				setOpened(false);
-				onDefinitionChange();
-			}
+			if (!mounted.current || !open.current || scheduler.current !== activeScheduler || currentId.current !== activeId) return false;
+			setUiError(undefined);
+			const saved = await activeScheduler.create(activeId, next, latest.definition);
+			if (!saved) return false;
+			if (mounted.current) setOpened(false);
 			return true;
 		} finally {
 			changing.current = false;
 		}
 	}
 
-	async function edit(existing: ChatGoal, ui?: SlashUi): Promise<boolean> {
+	async function edit(existing: ChatGoal, definition: symbol, ui?: SlashUi): Promise<boolean> {
+		const owner = handleRef.current;
 		changing.current = true;
 		try {
 			const next = await editGoal(app, existing, ui);
 			if (!next || !mounted.current || !open.current) return false;
-			const latest = current.current;
-			if (!latest || latest.objective !== existing.objective) throw new Error(goalText().changed);
-			const sameObjective = latest.objective === next.objective;
-			const sameCriteria = JSON.stringify(latest.criteria ?? [latest.objective]) === JSON.stringify(next.criteria);
-			const savedGoal = save({
-				...sealWork(latest), ...next, status: 'paused', reason: 'manual',
-				...(!sameObjective && { skillMentions: undefined }),
-				...((!sameObjective || !sameCriteria) && { evidence: undefined, progress: undefined, plan: undefined }),
-			});
-			if (running.current) stopRunning();
-			if (!await savedGoal) return false;
-			if (mounted.current) onDefinitionChange();
-			return true;
+			if (handleRef.current !== owner) throw new Error(goalText().changed);
+			setUiError(undefined);
+			const outcome = await goals.edit(conversationId, next, definition);
+			if (outcome === 'stale') throw new Error(goalText().changed);
+			return outcome === 'saved';
 		} finally {
 			changing.current = false;
 		}
 	}
 
 	async function command(argument: string, ui?: SlashUi): Promise<boolean> {
-		if (!ready || !mounted.current || !open.current || changing.current) return false;
+		const activeScheduler = scheduler.current;
+		const activeId = currentId.current;
+		const latest = activeScheduler.snapshot(activeId);
+		if (!latest.ready || !mounted.current || !open.current || changing.current) return false;
 		const text = goalText();
-		const value = current.current;
+		const value = latest.goal;
 		const objective = argument.trim();
 		const action = objective.toLowerCase();
 		if (!action && value) {
@@ -313,23 +243,19 @@ export function useChatGoal({ app, store, localState, conversationId, isOpen, ca
 			return true;
 		}
 		if (action === 'pause' || action === 'resume' || action === 'edit' || action === 'clear') {
-			if (!value) throw new Error(text.missing);
+			if (!value || !latest.definition) throw new Error(text.missing);
 			if (action === 'pause') return pause('manual');
 			if (action === 'resume') {
-				if (value.status !== 'paused') return true;
-				return save({ ...value, criteria: value.criteria ?? [value.objective], status: 'active', usedRounds: 0, reason: undefined });
+				setUiError(undefined);
+				return activeScheduler.resume(activeId);
 			}
-			if (action === 'edit') return edit(value, ui);
+			if (action === 'edit') return edit(value, latest.definition, ui);
 			changing.current = true;
 			try {
 				const confirmed = await confirmGoal(app, text.confirmClear, text.clear, ui);
-				if (!confirmed || !mounted.current || !open.current || current.current?.objective !== value.objective) return false;
-				setWorkActive(false);
-				const cleared = save(undefined);
-				if (running.current) stopRunning();
-				if (!await cleared) return false;
-				if (mounted.current) onDefinitionChange();
-				return true;
+				if (!confirmed || !mounted.current || !open.current || scheduler.current !== activeScheduler || currentId.current !== activeId) return false;
+				setUiError(undefined);
+				return activeScheduler.clear(activeId, latest.definition);
 			} finally {
 				changing.current = false;
 			}
@@ -338,7 +264,9 @@ export function useChatGoal({ app, store, localState, conversationId, isOpen, ca
 	}
 
 	return {
-		value: goal, ready, opened, setOpened, working, error, command, setError, pause, create, setWorkActive,
-		elapsedMs: workClock.workedMs, workStartedAt: workClock.startedAt,
+		value: snapshot.goal, ready: snapshot.ready, opened, setOpened, working: snapshot.working,
+		error, command, setError, pause, create,
+		elapsedMs: snapshot.workClock.workedMs, workStartedAt: snapshot.workClock.startedAt,
+		failure: snapshot.failure,
 	};
 }

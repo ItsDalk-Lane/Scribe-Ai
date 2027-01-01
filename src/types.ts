@@ -817,7 +817,7 @@ export interface ModelRequest {
 	diagnosticOwner?: string;
 	requestCapture?: import('./communication/diagnostics').RequestCapture;
 	onDispatch?: (address: string, send: number, meta?: { requestId: string; attempt: number }) => Promise<void>;
-	/** 请求实际发出后提交本轮规划的工具声明窗口；试组装或发送前失败不会调用。返回的写入需要等完成。 */
+	/** 无派发通知的兼容通道在发送检查通过后推进工具窗口与普通上下文。此信号不能证明记忆已发送。 */
 	commitTools?: () => void | Promise<void>;
 	auditApprovalId?: string;
 	beforeSend?: (address: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => Promise<void>;
@@ -1998,6 +1998,7 @@ export interface SessionController {
 	deleteWorkspaceGroup?(group: import('./orchestration/workspace').WorkspaceGroup, expected: ConversationSummary[]): Promise<void>;
 	changeWorkspace?(id: string, workspace: Workspace, expectedVersion?: string): Promise<void>;
 	activity: import('./orchestration/conversationActivity').ConversationActivity;
+	goals: import('./orchestration/chatGoalScheduler').ChatGoalScheduler;
 	setConversationArchived(id: string, archived: boolean, expected?: ConversationSummary): Promise<void>;
 	subagents?: SubagentController;
 	createConversation(rememberConversation?: boolean): Promise<string>;
@@ -2015,6 +2016,7 @@ export interface SessionController {
 		parentId: string; mode: ExecutionMode; model?: RunContext['model']; workspace?: Workspace;
 	}): SideChat;
 	submit(request: TaskRequest, observer?: RunObserver, replaceFromTaskId?: string, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
+	enqueue(id: string, message: QueuedMessage): Promise<QueuedMessage>;
 	submitQueued(message: QueuedMessage, observer: RunObserver, onStarted: () => void, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
 	canSteer(conversationId: string, taskId: string): boolean;
 	steer(taskId: string, message: QueuedMessage): Promise<void>;

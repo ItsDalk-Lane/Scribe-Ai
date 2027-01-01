@@ -35,7 +35,7 @@ void test('S5-FIX2-F01 回退设置交给会话备用构造入口：旧开关原
 	const sessions = createSessionController(f.app, settings, undefined as never, store, undefined, undefined,
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => sessions.dispose());
-	await store.enqueue('conv-f01', { id: 'q1', request: { conversationId: 'conv-f01', instruction: '排队消息', refs: [] } });
+	await sessions.enqueue('conv-f01', { id: 'q1', request: { conversationId: 'conv-f01', instruction: '排队消息', refs: [] } });
 	const queued = (await store.getQueued('conv-f01'))[0];
 	assert.equal(queued?.request.memoryGrant, undefined, '回退后备用入口仍把旧记忆授权重新变为允许');
 });
@@ -57,7 +57,7 @@ void test('S5-FIX2-F02 主服务回退重新装配后再交给备用构造：旧
 	const sessions = createSessionController(f.app, settings, undefined as never, store, undefined, undefined,
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => sessions.dispose());
-	await store.enqueue('conv-f02', { id: 'q1', request: { conversationId: 'conv-f02', instruction: '排队消息', refs: [] } });
+	await sessions.enqueue('conv-f02', { id: 'q1', request: { conversationId: 'conv-f02', instruction: '排队消息', refs: [] } });
 	const queued = (await store.getQueued('conv-f02'))[0];
 	assert.equal(queued?.request.memoryGrant, undefined, '回退设置下备用构造仍冻结旧授权');
 });
@@ -72,7 +72,7 @@ void test('S5-FIX2-F03 只有旧偏好时备用入口同样拒绝两版授权', 
 	const sessions = createSessionController(f.app, settings, undefined as never, store, undefined, undefined,
 		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => sessions.dispose());
-	await store.enqueue('conv-f03', { id: 'q1', request: { conversationId: 'conv-f03', instruction: '排队消息', refs: [] } });
+	await sessions.enqueue('conv-f03', { id: 'q1', request: { conversationId: 'conv-f03', instruction: '排队消息', refs: [] } });
 	const queued = (await store.getQueued('conv-f03'))[0];
 	assert.equal(queued?.request.memoryGrant, undefined);
 	assert.equal(queued?.request.memoryV2Disabled, true);

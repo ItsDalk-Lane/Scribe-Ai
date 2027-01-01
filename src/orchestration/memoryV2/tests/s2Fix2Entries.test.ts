@@ -99,7 +99,7 @@ void test('S2-FIX2 修复6a：排队授权撤销或缺失时转为插话不得�
 		request: { conversationId: 'conv-6a', instruction: '补充一条中途指令', refs: [] },
 		destination: h1.destination,
 	};
-	await h1.store.enqueue('conv-6a', queuedMessage1);
+	await h1.sessions.enqueue('conv-6a', queuedMessage1);
 	const queued1 = (await h1.store.getQueued('conv-6a')).find(item => item.id === 'q-6a-1')!;
 	assert.ok(queued1.request.memoryV2Grant, '入队时应有授权快照');
 	await h1.service.revokeGrant({ actor: '' }, { grantId: queued1.request.memoryV2Grant.id, purposes: ['read'], reason: '撤销队列读取' });

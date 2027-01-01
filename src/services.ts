@@ -361,10 +361,8 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	});
 	const interactiveViews = createInteractiveViewHost(cwd, skills);
 	const annotations = createAnnotations(app, settings, paths.annotations);
-	// 会话控制器在其生命周期内安装和移除入队授权处理。对外入口必须读取当前方法，不能提前复制旧函数。
 	const mergedConversations: ConversationStore = {
 		...conversations,
-		enqueue: (id, message) => conversations.enqueue(id, message),
 		modelTraces: mergeModelTraces(conversations.modelTraces, standaloneTraces.traces),
 	};
 	const orchestration: OrchestrationLayer = {
