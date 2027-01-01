@@ -3,7 +3,9 @@ import { realpath } from 'node:fs/promises';
 import { canUseToolWhileAnswering, taskMessage } from '../orchestration/context/contextBuilder';
 import { isCachedImagePath } from '../orchestration/storage/paths';
 import { toolAbsolutePath } from '../tools/support/pathUtils';
-import type { Message, NoteRef, RunContext, SubagentNote, ToolCall } from '../types';
+import { webSearchToolName } from '../tools/external/webTools';
+import { directToolDenial } from '../tools/toolScope';
+import type { Message, NoteRef, RunContext, RunState, SubagentNote, ToolCall } from '../types';
 
 async function canSteerWithRefs(ctx: RunContext, refs: NoteRef[]): Promise<boolean> {
 	const { cwd, permissions } = ctx;
@@ -52,8 +54,18 @@ export async function waitForTurnInput<T>(ctx: RunContext, wait: (signal: AbortS
 }
 
 /** Check at admission time so that an instruction received during A can stop B from starting. */
-export function batchAdmission(ctx: RunContext, inbox: readonly SubagentNote[] | undefined, answering: boolean,
-	resumeCheck?: (call: ToolCall) => Promise<string | undefined>) {
+export function batchAdmission(ctx: RunContext, state: RunState, {
+	inbox, answering, resumeCheck,
+}: {
+	inbox?: readonly SubagentNote[];
+	answering: boolean;
+	resumeCheck?: (call: ToolCall) => Promise<string | undefined>;
+}) {
+	// 普通对话先看一次搜索的结果再决定是否补查。跳过的调用没有发出请求。
+	const firstSearch = ctx.task.request.conversationKind === 'dialog' && state.pendingCalls.length > 1
+		&& (!ctx.toolScope || ctx.toolScope.direct.has(webSearchToolName))
+		&& !state.messages.some(message => message.role === 'tool' && message.toolName === webSearchToolName && !message.skipped)
+		? state.pendingCalls.find(call => call.name === webSearchToolName) : undefined;
 	let preempted = false;
 	const userHasSteered = async () => {
 		if (!preempted) preempted = hasNewInboxMessage(ctx, inbox, true) || (await readSteering(ctx)).length > 0;
@@ -65,6 +77,11 @@ export function batchAdmission(ctx: RunContext, inbox: readonly SubagentNote[] |
 			if (await userHasSteered()) return 'The user sent a new steering message; this tool call was not executed. Decide the next step based on the new instruction.';
 			if ((answering || ctx.collaboration?.pending().questions) && (!answering || !canUseToolWhileAnswering(call))) {
 				return 'Prioritizing the subagent’s pending question in this turn. Previously completed operations are preserved; continue in a subsequent turn.';
+			}
+			const denied = directToolDenial(call, ctx.toolScope, ctx.task.request.workspace?.mode);
+			if (denied) return denied;
+			if (firstSearch && call.id !== firstSearch.id) {
+				return 'Dialog mode executes only one web_search in the first batch. Review its result first and answer directly if evidence is sufficient.';
 			}
 			return await resumeCheck?.(call) ?? await directoryWriteGuard(ctx, call);
 		},

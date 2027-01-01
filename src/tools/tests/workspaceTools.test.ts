@@ -1,3 +1,4 @@
+import { createRequestToolScope } from '../toolScope';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -126,7 +127,17 @@ void test('Node 轻应用的上游查询沿用 MCP 审批，拒绝后不发送�
 	const mcpRun = { resolveAppTool: (server: string, name: string) => server === 'Fixture' && name === 'lookup' ? upstream : undefined } as unknown as ToolContext['mcpRun'];
 	const call = { id: 'node-app', name: 'OpenSkillApp', input: { skill: 'fixture', data: { path: 'Plan/A.md' } } };
 	const approvals: string[] = [];
-	const open = (allow: boolean) => layer.executor.execute(call, { ...ctx, app, mcpRun, skillRun, approve: async approval => {
+	// 轻应用的工具清单不能为模型请求未授权的外部目标另开通道。
+	const restricted = await layer.executor.execute(call, { ...ctx, app, mcpRun, skillRun,
+		toolScope: createRequestToolScope({ direct: ['OpenSkillApp', 'Read', 'call_tool'] }),
+		approve: async () => { approvals.push('unexpected'); return true; },
+	});
+	assert.equal(restricted.isError, true);
+	assert.match(restricted.content, /not offered/u);
+	assert.equal(approvals.length, 0);
+	assert.equal(upstreamCalls, 0);
+	const open = (allow: boolean) => layer.executor.execute(call, { ...ctx, app, mcpRun, skillRun,
+		toolScope: createRequestToolScope({ direct: ['OpenSkillApp', 'Read', 'call_tool'], channelTargets: [upstream.name] }), approve: async approval => {
 		approvals.push(approval.kind ?? 'view');
 		return allow;
 	} });

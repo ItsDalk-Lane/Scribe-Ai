@@ -1,4 +1,5 @@
 import { toolMetadata } from './toolMetadata';
+import { createRequestToolScope, withRequestToolScope } from './toolScope';
 import { Buffer } from 'node:buffer';
 import { obsidianSearchToolName, type SearchBatch } from './workspaceTools';
 import { defineTool, isPlainObject, objectSchema, omitUnsetOptions, type InferSchema } from './defineTool';
@@ -10,7 +11,7 @@ import { readCoverage } from './support/readCoverage';
 import { arrayTotals, dataShape, parseData } from './support/structuredData';
 import { calculationMethods, calculationUsage, manualCalculationUsage } from './support/calculationCapabilities';
 import { CalculationError, maxProgramCalls, runReadProgram } from './support/ptcSandbox';
-import type { ProgrammaticReadPage, ToolContext, ToolExecutor, ToolModule, ToolRegistry, ToolResult, ToolSpec } from '../types';
+import type { ProgrammaticReadPage, ToolContext, ToolExecutor, ToolModule, ToolRegistry, ToolResult } from '../types';
 import type { ToolScene } from './toolVisibility';
 
 export const programmaticReadName = 'run_code';
@@ -98,23 +99,6 @@ interface RunEvidence {
 	sequence: number;
 }
 const runEvidence = new WeakMap<ToolContext['readFiles'], RunEvidence>();
-
-// 首次执行没有可以复核的回执。根据本轮真实记录投影参数，不更改执行器对旧调用的处理。
-export function programRequestTool(tool: ToolSpec, scope: ToolContext['readFiles'], aggregate: boolean,
-	{ calculation, delivery, examples, wholeFolder }: { calculation: boolean; delivery: boolean; examples: string; wholeFolder: boolean }): ToolSpec {
-	if (tool.name !== programmaticReadName || runEvidence.get(scope)?.receipts.size) return tool;
-	if (!aggregate) return { ...tool, description: manualDescription, inputSchema: objectSchema({ code: programmaticReadInputSchema.properties.code }, ['code']) };
-	const code = { type: 'string' as const, description: 'Short JS body. Bind inputs from data.values or data.tables[extension]. Only data is prebound. Declare all aliases before use. End with explicit return of ' +
-		(delivery ? 'the object with the exact requested keys.' : 'the computed values directly. No JSON.stringify or diagnostics.')
-		+ (examples ? ' ' + examples : '') };
-	const description = 'One read-only computation. With source, data.values and data.tables[extension] (e.g. data.tables.csv) are parsed arrays without wrappers. CSV/TSV/Markdown columns are strings. JSON expands top arrays only. TXT/log give strings. data.issues.length counts rejects. Preserve IDs. Return deterministic JSON under 5 KB. File order is rechecked. ' + calculationUsage;
-	if (calculation) return { ...tool, description, inputSchema: objectSchema({
-		source: delivery || wholeFolder ? objectSchema({ path: sourceSchema.properties.path }, ['path']) : sourceSchema,
-		...(delivery && { deliver: programmaticReadInputSchema.properties.deliver }), code,
-	}, ['source', 'code']) };
-	return { ...tool, description: description + ' With source, data.rows contains {value,path,format,source,line?}. Only for requested line citations return {result:answer,citations:[{source,line}]}. For manual I/O instead, omit source and use await tools.Dataset({path}) or for await(const f of tools.TextFiles({path,pattern})) with f.text. ' + manualCalculationUsage,
-		inputSchema: objectSchema({ source: sourceSchema, code }, ['code']) };
-}
 
 // 后台工具可能继续持有任务上下文。正文和取证回执仅供本轮工具调用，不随后台进程存活。
 export function clearProgramEvidence(scope: ToolContext['readFiles']) {
@@ -321,7 +305,7 @@ export function programmaticReadTools(find: ToolRegistry['find'], executor: () =
 				const parsed = { files: 0, rows: 0, rejected: 0 };
 				const listed = new Set<string>(), parsedPaths = new Set<string>();
 				const shapes = new Set<string>();
-				const local: ToolContext = { ...ctx, callOrigin: 'internal', programmaticRead: true, allowEvidenceConfirmation: false, readFiles: new Map(),
+				const localBase: ToolContext = { ...ctx, callOrigin: 'internal', programmaticRead: true, allowEvidenceConfirmation: false, readFiles: new Map(),
 					readProgramFile: readWithReuse(evidence, versions, () => { reusedReads++; }) };
 				const permitted = (name: string) => {
 					const tool = find(name);
@@ -337,7 +321,11 @@ export function programmaticReadTools(find: ToolRegistry['find'], executor: () =
 				const available: string[] = scopedProgramTools.filter(permitted);
 				// run_code 是已声明的复合只读入口；其沙箱仅暴露经当前权限与可见性过滤的本地读取能力，
 				// 不沿用外层模型的工具声明窗口，否则内置批量计算会因只声明 run_code 而失败。
-				local.toolAllowList = new Set([...scopedProgramTools, 'ListConversations', 'TaskList'].filter(permitted));
+				const local: ToolContext = withRequestToolScope(localBase, createRequestToolScope({
+					direct: [...scopedProgramTools, 'ListConversations', 'TaskList'].filter(permitted),
+					memoryAuthorized: ctx.memoryAuthorized ?? false,
+					memoryV2Access: ctx.memoryV2Access,
+				}));
 				const scan: SearchBatch = {};
 				if (available.includes('Glob') && available.includes('Read') && ctx.callOrigin !== 'internal') available.push('TextFiles', 'ReadData');
 				if (permitted('ListConversations')) available.push('ConversationPages');

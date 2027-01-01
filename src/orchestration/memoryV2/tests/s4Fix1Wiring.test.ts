@@ -16,6 +16,7 @@ import { createMemoryTools } from '../../../tools/memoryTools';
 import { searchMemoryV2 } from '../../../tools/memoryV2Tools';
 import { readTools } from '../../../tools/readTools';
 import { deferredTools } from '../../../tools/deferredTools';
+import { createRequestToolScope } from '../../../tools/toolScope';
 import { planToolWindow, toolDeclarationHardLimit } from '../../../tools/toolWindow';
 import { emptyModelResponse, fakeStream, fixture } from '../../../runtime/tests/agentFixture';
 import { createAgentLoop } from '../../../runtime/agentLoop';
@@ -590,7 +591,7 @@ void test('S4-FIX1-W5：工具硬上限优先保留控制与固定工具，超�
 	const directCtx: ToolContext = {
 		app: vault.app, cwd: vault.cwd, signal: new AbortController().signal, task: createTask({ conversationId: 'conv-allow', instruction: '检查', refs: [] }),
 		permissions: { canRead: () => true, canWrite: () => true, canCallTool: () => true, canSendOutbound: () => true },
-		readFiles: new Map(), readDelivery: createReadDelivery(), toolAllowList: new Set(['call_tool', 'Alpha']),
+		readFiles: new Map(), readDelivery: createReadDelivery(), toolScope: createRequestToolScope({ direct: ['call_tool', 'Alpha'] }),
 		conversationTools: { allows: () => true, prepare: () => ({ independent: true, run: () => 'ok' }) },
 	};
 	assert.equal((await directExecutor.execute({ id: 'a', name: 'Alpha', input: {} }, directCtx)).isError, false);

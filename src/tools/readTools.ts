@@ -93,7 +93,7 @@ async function prepareRead(args: ReadInput, ctx: ToolContext, localReadOnly = fa
 		const memory=ctx.memoryV2;
 		if(offset<0 || (limit!==undefined && limit<1) || !memory || !ctx.memoryV2Access?.query || ctx.task.request.memoryV2Disabled || args.file_path!==residentPath
 			|| args.annotations_only!==undefined || ctx.programmaticRead || localReadOnly
-			|| (ctx.toolAllowList&&!ctx.toolAllowList.has('Read'))) throw new Error('当前任务不能续读记忆。');
+			|| (ctx.toolScope && !ctx.toolScope.direct.has('Read'))) throw new Error('当前任务不能续读记忆。');
 		return {resourceKeys:['memory:resident-view'],effects:['history-read'],async run(){
 			ctx.signal.throwIfAborted();
 			return memory.service.residentPage(memory.context,{offset,limit,instruction:ctx.task.request.instruction,

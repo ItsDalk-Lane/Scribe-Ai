@@ -1,12 +1,12 @@
 import { deferredToolNames } from './toolCatalog';
 export { deferredToolNames } from './toolCatalog';
-import { checkOutbound } from './toolErrors';
+import { checkOutbound, ToolError } from './toolErrors';
 import { adaptInvocation } from './toolCompatibility';
 import { conversationSearch, conversationToolNames } from './conversationTools';
 import { isDeepStrictEqual } from 'node:util';
 import { createForwardParser, defineTool, objectSchema, textOutput } from './defineTool';
 import { registerModule, unscopedTool } from './toolRegistry';
-import { modelToolSpec, toolExecutionInput } from './support/toolInput';
+import { modelToolSpec } from './support/toolInput';
 import { obsidianSearchToolName } from './workspaceTools';
 import type { App } from 'obsidian';
 import { browserAvailable } from './external/browserHeadless';
@@ -37,7 +37,7 @@ const invokeSchema = objectSchema({
 	name: { type: 'string' }, arguments: { type: 'object', additionalProperties: true },
 }, ['name', 'arguments']);
 
-const parseInvocation = createForwardParser(invokeSchema, adaptInvocation);
+export const parseDeferredInvocation = createForwardParser(invokeSchema, adaptInvocation);
 
 /** 执行时按同一套场景重新判定，避免沿用组装请求时的旧许可。 */
 function candidates(all: readonly ToolDefinition[], ctx: ToolContext): ToolDefinition[] {
@@ -106,27 +106,31 @@ function relevance(tool: ToolDefinition, words: string[], conversations: Readonl
 	return 0;
 }
 
-/** 通道只解析一层。内置参数去掉模型意图，远端同名字段属于服务自身。 */
-export function resolveDeferred(input: unknown, ctx: ToolContext, lookup: (name: string) => RegisteredTool | undefined) {
-	const args = parseInvocation(input, ctx.callOrigin);
-	const target = resolveDeferredTarget(args.name, ctx, lookup);
-	return { target, route: args.name, input: target.tool.mcp ? args.arguments : toolExecutionInput(args.arguments, ctx.callOrigin) };
-}
-
 /** 复用已校验的路由名，每次都按当前场景、权限和连接重新绑定目标。 */
 export function resolveDeferredTarget(name: string, ctx: ToolContext, lookup: (name: string) => RegisteredTool | undefined) {
 	if (name === obsidianSearchToolName && ctx.task.request.workspace?.mode === 'directory') {
-		throw new Error('Unavailable in generic workspace mode.');
+		throw new ToolError('tool-unavailable', 'This capability is unavailable in directory workspace mode.');
 	}
 	const target = isDeferredTool(name) ? lookup(name) : undefined;
 	if (!target && !isDeferredTool(name) && !name.startsWith('mcp__')) {
 		const direct = lookup(name);
-		if (direct && !direct.tool.mcp && candidates([direct.tool], ctx).length) {
-			throw new Error(`Call ${name} directly by name, without call_tool. No further search needed.`);
+		if (direct && !direct.tool.mcp) {
+			if (candidates([direct.tool], ctx).length) {
+				throw new ToolError('tool-unavailable', `Call ${name} directly by name, without call_tool. No further search needed.`);
+			}
+			if (!ctx.permissions.canCallTool(direct.tool)) {
+				throw new ToolError('tool-not-authorized', `Tool not authorized: ${direct.tool.name}`);
+			}
 		}
 	}
-	if (target && candidates([target.tool], ctx).length) {
-		return target;
+	if (target) {
+		if (candidates([target.tool], ctx).length) {
+			return target;
+		}
+		if (!ctx.permissions.canCallTool(target.tool)) {
+			throw new ToolError('tool-not-authorized', `Tool not authorized: ${target.tool.name}`);
+		}
+		throw new ToolError('tool-unavailable', `Tool unavailable in current scene: ${target.tool.name}`);
 	}
 	// 远端按需选择和直接加载分别绑定，轻应用还可能限定服务范围。
 	// 只在本次同步解析内复用同一对象的裁决，适配器返回其他对象时必须再核对。
@@ -139,7 +143,17 @@ export function resolveDeferredTarget(name: string, ctx: ToolContext, lookup: (n
 	if (remote?.mcp && remote.name === name && (remote === checked || ctx.permissions.canCallTool(remote))) {
 		return unscopedTool(remote);
 	}
-	throw new Error('Unavailable tool or undiscovered MCP tool. Use search_tools first.');
+	const live = lookup(name);
+	if (live?.tool.mcp) {
+		if (!ctx.permissions.canCallTool(live.tool)) {
+			throw new ToolError('tool-not-authorized', `Tool not authorized: ${live.tool.name}`);
+		}
+		throw new ToolError('mcp-definition-changed', 'MCP tool is not loaded or its definition has changed. Search again with search_tools before calling.');
+	}
+	if (name.startsWith('mcp__')) {
+		throw new ToolError('mcp-definition-changed', 'MCP tool is not loaded or its definition has changed. Search again with search_tools before calling.');
+	}
+	throw new ToolError('tool-unavailable', 'Unavailable tool or undiscovered MCP tool. Use search_tools first.');
 }
 
 export function deferredTools(all: () => readonly ToolDefinition[], isBrowserEnabled?: (app: App) => boolean): ToolModule {

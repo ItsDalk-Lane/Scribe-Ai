@@ -1,3 +1,4 @@
+import { createRequestToolScope } from '../toolScope';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { App } from 'obsidian';
@@ -146,6 +147,7 @@ void test('人工重试绑定原自动拒绝号与快照，只允许一次，重
 		} };
 		const coordinator = createToolCoordinator({} as App, createToolExecutor(createToolRegistry([registerModule('shell', () => [shell])])));
 		const call = { id: 'c', name: 'Bash', input: { command: 'echo hi' } };
+		ctx.toolScope = createRequestToolScope({ direct: ['Bash'] });
 		for await (const row of coordinator.runCalls({ ...createRunState(ctx), pendingCalls: [call] }, ctx, async () => {
 			reviews++;
 			call.input.command = 'echo changed';
@@ -167,6 +169,8 @@ void test('人工重试绑定原自动拒绝号与快照，只允许一次，重
 		const denial = retries[0]!;
 		denial.approval.after = 'echo changed';
 		retried = true;
+		// 下一轮的声明不决定上轮重试资格，但撤销实时权限仍须阻止执行。
+		ctx.toolScope = createRequestToolScope({ direct: ['Read'] });
 		if (scenario === 'changed-version') shell.description = 'Changed command provider.';
 		ctx.permissions.isPreApproved = () => true;
 		if (scenario === 'revoked') ctx.permissions.canCallTool = () => false;

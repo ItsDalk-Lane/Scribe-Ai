@@ -135,6 +135,8 @@ export interface Message {
 	toolName?: string;
 	isError?: boolean;
 	skipped?: boolean;
+	/** 跳过结果的机器可读原因；旧记录缺省时按展示文字兼容读取。 */
+	skipReason?: 'not-executed-before-exit';
 	incomplete?: true;
 	truncated?: true;
 	metrics?: ModelMetrics;
@@ -473,6 +475,22 @@ export interface MatchCursor {
 
 export type ToolCallOrigin = 'model' | 'history' | 'internal' | 'legacy';
 
+/** 单次模型请求经过场景过滤、预算筛选和最终声明后生成的唯一工具与记忆访问范围。 */
+export interface RequestToolScope {
+	/** 本次请求实际声明并允许直接调用的入口工具名集合；与 channelTargets 严格分离，不得合并。 */
+	readonly direct: ReadonlySet<string>;
+	/** 当 call_tool 在 direct 中时，允许经其间接调用的已合法发现目标集合；未声明 call_tool 时为空。 */
+	readonly channelTargets: ReadonlySet<string>;
+	/** 因声明硬上限或预算重整被本次请求裁减的工具名集合。 */
+	readonly trimmed: ReadonlySet<string>;
+	/** 必要控制工具超出模型声明硬上限导致本轮工具整体不可用。 */
+	readonly unavailable: boolean;
+	/** 本次请求实时授权计算出的旧版记忆权限标记。 */
+	readonly memoryAuthorized: boolean;
+	/** 本次请求实时入口、开关与授权交集计算出的记忆访问范围。 */
+	readonly memoryV2Access?: RunContext['memoryV2Access'];
+}
+
 export interface ToolCallContext {
 	/** 后台视频重开时用于核对发起模型的工具开关，不携带凭据或请求正文。 */
 	callerModel?: Pick<ModelRequest, 'providerId' | 'model'>;
@@ -485,10 +503,8 @@ export interface ToolCallContext {
 	subagentId?: string;
 	toolCallId?: string;
 	toolName?: string;
-	/** 当前请求允许执行的工具集合；执行器在直接与间接调用前复核。 */
-	toolAllowList?: ReadonlySet<string>;
-	/** 当 call_tool 实际声明时，允许经其调用的已合法发现目标集合。 */
-	channelTargetAllowList?: ReadonlySet<string>;
+	/** 本次模型请求对应的唯一工具与记忆访问范围；执行前复核直接入口与间接目标共用此结果。 */
+	toolScope?: RequestToolScope;
 	diagnosticOwner?: string;
 }
 
@@ -773,6 +789,8 @@ export interface PrefixDiagnosticHost {
 }
 
 export interface ModelRequest {
+	/** 本次请求最终产出的唯一工具与记忆访问范围（直接入口、间接目标、被裁减能力与记忆访问）；不随协议序列化。 */
+	toolScope?: RequestToolScope;
 	/** 本轮实际允许执行的工具名（场景/权限允许集合减去硬上限裁掉或不可用的工具）；不随协议序列化。 */
 	toolExecutionAllowList?: readonly string[];
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
@@ -2189,10 +2207,8 @@ export interface RunContext {
 	memoryAuthorized?: boolean;
 	/** 本轮已确认的模型接收方，用于发送前核验带记忆请求的实际地址。 */
 	modelDestination?: QueuedModelDestination;
-	/** 当前请求允许执行的工具集合；供执行前复核直接与间接调用。 */
-	toolAllowList?: ReadonlySet<string>;
-	/** 当 call_tool 实际声明时，允许经其调用的已合法发现目标集合。 */
-	channelTargetAllowList?: ReadonlySet<string>;
+	/** 本次模型请求对应的唯一工具与记忆访问范围；经统一入口传递给执行端，避免在多个上下文对象间逐项复制。 */
+	toolScope?: RequestToolScope;
 	/** 第四阶段记忆工具在当前入口与授权下的固定声明与执行许可；由上下文组装实时计算。 */
 	memoryV2Access?: {
 		query: boolean; write: boolean; deep: boolean;
@@ -2253,7 +2269,8 @@ export interface ModelCoordinator {
 	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & {
 		goalReportRequired?: true;
 		deliveredResults?: ReadonlySet<string>;
-		offeredTools?: ReadonlySet<string>;
+		/** 本次模型响应对应的唯一请求工具与记忆访问范围（经场景、预算与最终声明确定）。 */
+		toolScope?: RequestToolScope;
 		calculationDelivery?: true;
 		toolsAvailable?: boolean;
 	}>;

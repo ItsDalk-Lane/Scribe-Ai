@@ -146,12 +146,15 @@ void test('S4-WIRING 1：主 Agent 首轮固定声明两项工具；标记正文
 			(request) => {
 				const names = request.tools.map(tool => tool.name);
 				assert.ok(names.includes('SearchMemory') && names.includes('WriteMemory'), '首轮必须固定提供两项记忆工具');
+				assert.equal('toolScope' in request, false, '内部工具范围及记忆授权原文不能跟随请求传给模型适配器');
+				assert.equal('memoryV2Access' in request, false);
 				assert.equal(request.tools.find(tool => tool.name === 'SearchMemory')?.description, SEARCH_TOOL_DESCRIPTION);
 				assert.equal(request.tools.find(tool => tool.name === 'WriteMemory')?.description, WRITE_TOOL_DESCRIPTION);
 				return emptyModelResponse('', [{ id: 'search-1', name: 'SearchMemory', input: { query: '周报' } }]);
 			},
 			(request) => {
 				const tool = request.messages.find(message => message.role === 'tool' && message.toolCallId === 'search-1');
+				assert.equal('toolScope' in request, false, '带记忆回执的下一轮也只交付已授权材料');
 				assert.ok(tool, '第二次请求必须保留工具回执配对');
 				const parsed = JSON.parse(tool.content) as { status: string; items: { text: string; origin: string }[] };
 				assert.equal(parsed.status, 'ok');
