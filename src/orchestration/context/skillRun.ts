@@ -1,7 +1,7 @@
 import type { PromptSection, PromptSource } from './promptXml';
 import type { SkillCatalogEntry } from './deliveredSkills';
 import type { SavedSkillText, SavedSkillsDelivery } from './contextDelivery';
-import { approvedPlanContent } from '../../interaction/chatPlan';
+import { approvedPlanContent } from '../chatPlan';
 import { bindSkillMentions, isSkillMentionAt, SkillAccessChangedError, SkillSteeringError } from '../../skills/mentions';
 import { createHash, randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';

@@ -1,5 +1,5 @@
-import { removeLegacyProjectDefaults } from '../orchestration/storage/legacyProjectDefaults';
-import { withinWorkspace, validWorkspace, type Workspace } from '../orchestration/workspace';
+import { removeLegacyProjectDefaults } from './storage/legacyProjectDefaults';
+import { withinWorkspace, validWorkspace, type Workspace } from './workspace';
 import { isAbsolute } from 'node:path';
 import { TOOL_NOT_APPROVED } from '../types';
 import { isToolNotApproved } from '../tools/support/approvalDecision';
@@ -7,7 +7,7 @@ import { goalNoteObservations, localNoteCondition, noteConditionMet } from './go
 import type { Message, NoteRef, RunState, SkillMention } from '../types';
 import { isSkillMentionAt } from '../skills/mentions';
 import { safeResourcePath } from '../skills/library/vaultAdapter';
-import { isCachedImagePath } from '../orchestration/storage/paths';
+import { isCachedImagePath } from './storage/paths';
 
 export const MAX_GOAL_LENGTH = 8_000;
 export const MAX_GOAL_CRITERIA = 20;

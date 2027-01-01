@@ -1,6 +1,6 @@
 import { obsidianSearchToolName } from './workspaceTools';
 import { workspaceToolDescription } from '../orchestration/context/workspacePrompt';
-import { reportGoalToolName } from '../interaction/chatGoal';
+import { reportGoalToolName } from '../orchestration/chatGoal';
 import { chatTaskToolNames } from './chatTaskTools';
 import { conversationToolNames } from './conversationTools';
 import { planToolNames } from './planTools';

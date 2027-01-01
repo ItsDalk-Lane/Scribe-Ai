@@ -1,7 +1,7 @@
 import { tr } from '../locales/translate';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { QueuedMessage, ScribeServices, SessionController, TaskRequest } from '../../types';
-import type { ChatPlan } from '../chatPlan';
+import type { ChatPlan } from '../../orchestration/chatPlan';
 import type { DisplayedRun } from '../context';
 import type { UiText } from '../uiText';
 import type { useChatGoal } from '../useChatGoal';

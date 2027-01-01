@@ -9,7 +9,7 @@ import type {
 	ThinkingLevel,
 } from '@earendil-works/pi-ai';
 import type { App } from 'obsidian';
-import type { ChatGoal } from './interaction/chatGoal';
+import type { ChatGoal } from './orchestration/chatGoal';
 import type { McpManager } from './tools/external/mcp';
 import type { McpSettings } from './tools/external/mcpConfig';
 import type { McpRun } from './tools/external/mcpTools';
@@ -1590,8 +1590,8 @@ export interface ConversationStore {
 	mediaVideoHistory?: import('./orchestration/storage/mediaVideoRecords').VideoJobHistory;
 	saveRunProgress(id: string, taskId: string, summary: RunSummary): Promise<void>;
 	chatTasks: ChatTaskStore;
-	readPlanDraft(id: string, taskId: string): Promise<import('./interaction/chatPlan').PlanDraft | undefined>;
-	savePlanDraft(id: string, taskId: string, draft: import('./interaction/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./interaction/chatPlan').PlanDraft>;
+	readPlanDraft(id: string, taskId: string): Promise<import('./orchestration/chatPlan').PlanDraft | undefined>;
+	savePlanDraft(id: string, taskId: string, draft: import('./orchestration/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./orchestration/chatPlan').PlanDraft>;
 	shellJobHistory: ShellJobHistory;
 	list(onlyId?: string, read?: Omit<HistoryRead, 'archived'> & { archived?: boolean }): Promise<ConversationSummary[]>;
 	historyPage?(query: HistoryQuery): Promise<HistoryPage>;
@@ -1759,7 +1759,7 @@ export interface SavedRun {
 	openAudit?: import('./orchestration/storage/interruptedAudit').OpenAuditRun;
 	destination?: { address: string; fingerprint?: string; route?: QueuedModelDestination };
 	request: TaskRequest;
-	planDraft?: import('./interaction/chatPlan').PlanDraft;
+	planDraft?: import('./orchestration/chatPlan').PlanDraft;
 	planArchived?: true;
 	model: RunContext['model'];
 	state: RunState;

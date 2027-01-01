@@ -1,5 +1,5 @@
 import type { Message, TaskRequest } from '../../types';
-import { approvedPlanContent } from '../../interaction/chatPlan';
+import { approvedPlanContent } from '../chatPlan';
 import { redact } from '../semantic/sources';
 import { memoryTokens } from './textTokens';
 

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { SavedRun, TaskRequest } from '../types';
 import { MAX_GOAL_PLAN_LENGTH, validGoalCriteria, validGoalRef } from './chatGoal';
-import { maskMarkdownLiterals } from './chatMedia';
+import { maskMarkdownLiterals } from './markdownLiterals';
 
 const approvalNotice = '\n\nThe user has approved the following plan. Execute within the approved scope, follow existing approval rules, and verify each acceptance criterion one by one.\n\n';
 const legacyApprovalNotice = '\n\n用户已确认以下计划，请在确认的范围内执行，遵守现有审批，并逐项核对验收条件。\n\n';

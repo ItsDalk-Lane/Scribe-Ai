@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { posix } from 'node:path';
 import type { Message } from '../types';
-import { maskMarkdownLiterals } from './chatMedia';
+import { maskMarkdownLiterals } from './markdownLiterals';
 
 interface NoteObservation {
 	/** 只取同一次回执的连续正文，不把不同版本或不同授权片段拼在一起。 */

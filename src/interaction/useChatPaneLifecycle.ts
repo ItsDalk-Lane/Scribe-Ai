@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect } from 'react';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { RunState, ScribeServices, SessionController, SubagentSnapshot } from '../types';
 import type { ChatTabActivity } from './ChatTabs';
-import type { ChatPlan } from './chatPlan';
+import type { ChatPlan } from '../orchestration/chatPlan';
 import type { ParentPrompt } from './components/SubagentRequests';
 import { withSummaryUsage } from './context';
 import type { DisplayedRun } from './context';

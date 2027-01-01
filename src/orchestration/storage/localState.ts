@@ -2,7 +2,7 @@ import { readdir } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { App } from 'obsidian';
-import { restoreChatGoal } from '../../interaction/chatGoal';
+import { restoreChatGoal } from '../chatGoal';
 import { restoredTimelineExpansion } from '../../interaction/chatTimeline';
 import type { CommandRule, CommandScope, ConversationStore, ExecutionMode } from '../../types';
 import { matchesCommand, validCommandScope } from '../../tools/support/commandApproval';

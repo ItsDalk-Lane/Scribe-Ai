@@ -34,7 +34,7 @@ import ChatMarkdown from './components/ChatMarkdown';
 import BackgroundShellJobs from './components/BackgroundShellJobs';
 import { GeneratedVideoJobsProvider } from './components/GeneratedVideoJobs';
 import { confirmResume } from './ResumeConfirmModal';
-import { approvedPlanRequest, submittedPlan } from './chatPlan';
+import { approvedPlanRequest, submittedPlan } from '../orchestration/chatPlan';
 import { Button } from '../ui/Button';
 import { emptyExecution, updateExecution } from './context';
 import type { DisplayedRun } from './context';

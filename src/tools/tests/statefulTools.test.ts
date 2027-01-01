@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNumberedGoalReport } from '../../interaction/chatGoal';
+import { parseNumberedGoalReport } from '../../orchestration/chatGoal';
 import type { AutomationRule } from '../../orchestration/automation/rules';
 import { createTask } from '../../orchestration/taskManager';
 import { createReadDelivery } from '../../runtime/readDelivery';

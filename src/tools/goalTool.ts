@@ -1,4 +1,4 @@
-import { MAX_GOAL_CRITERIA, maxEvidenceLength, maxNotePaths, reportGoalToolName, validGoalReport } from '../interaction/chatGoal';
+import { MAX_GOAL_CRITERIA, maxEvidenceLength, maxNotePaths, reportGoalToolName, validGoalReport } from '../orchestration/chatGoal';
 import type { ToolModule } from '../types';
 import { defineTool, omitUnsetItemOptions, omitUnsetOptions, textOutput } from './defineTool';
 

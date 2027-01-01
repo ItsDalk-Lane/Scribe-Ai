@@ -1,5 +1,5 @@
 import type { App, TFile } from 'obsidian';
-import { maskMarkdownLiterals } from '../interaction/chatMedia';
+import { maskMarkdownLiterals } from './markdownLiterals';
 import { isPublicVaultPath } from '../interaction/vaultSuggestions';
 
 /** 快捷操作原地展开链接时，最多只再解析目标笔记内部嵌套的一层链接。 */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { approvedPlanRequest } from '../../../interaction/chatPlan';
+import { approvedPlanRequest } from '../../chatPlan';
 import { taskMessage } from '../../context/contextBuilder';
 import {
 	anchorFieldStatus, isMemoryCancellationInstruction, isNegativeMemoryDirective, isQuotedRequest,
