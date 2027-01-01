@@ -1,8 +1,8 @@
 import { Buffer } from 'node:buffer';
 import type { Message, SavedRun } from '../types';
 import { isSteeringMessage } from '../runtime/continuationText';
-import { stripGoalReport } from './chatGoal';
-import { stripPlanMarkers } from './chatPlan';
+import { stripGoalReport } from '../orchestration/chatGoal';
+import { stripPlanMarkers } from '../orchestration/chatPlan';
 
 const heading = '# Conversation history · ';
 const legacyHeading = '# 历史对话 · ';

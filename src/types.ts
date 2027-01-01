@@ -9,7 +9,7 @@ import type {
 	ThinkingLevel,
 } from '@earendil-works/pi-ai';
 import type { App } from 'obsidian';
-import type { ChatGoal } from './interaction/chatGoal';
+import type { ChatGoal } from './orchestration/chatGoal';
 import type { McpManager } from './tools/external/mcp';
 import type { McpSettings } from './tools/external/mcpConfig';
 import type { McpRun } from './tools/external/mcpTools';
@@ -135,6 +135,8 @@ export interface Message {
 	toolName?: string;
 	isError?: boolean;
 	skipped?: boolean;
+	/** 跳过结果的机器可读原因；旧记录缺省时按展示文字兼容读取。 */
+	skipReason?: 'not-executed-before-exit';
 	incomplete?: true;
 	truncated?: true;
 	metrics?: ModelMetrics;
@@ -216,6 +218,7 @@ export interface TaskTarget {
 
 export type Workspace = import('./orchestration/workspace').Workspace;
 
+/** 仅用于识别旧会话、队列和插话中的授权快照，不能授予当前记忆服务访问权。 */
 export interface TaskMemoryGrant {
 	allowed: boolean;
 	recipient: string;
@@ -227,7 +230,7 @@ export interface TaskRequest {
 	reading?: import('./orchestration/semantic/service').ReadingSnapshot;
 	/** 用户通过 /knowledge 明确触发的只读知识库检索；仅由界面写入并与本轮问题一致。 */
 	knowledgeLookup?: { query: string; mode?: 'fast' | 'deep'; limit?: number };
-	/** 提交/入队/插话时冻结的记忆授权与聊天接收方；缺省按旧任务保守不注入。 */
+	/** 旧任务的授权记录。恢复时保留拒绝语义，不为历史任务补授新权限。 */
 	memoryGrant?: TaskMemoryGrant;
 	/** 记忆各自目的、接收方与目标版本的持久授权记录；缺省视为旧任务无授权。 */
 	memoryV2Grant?: import('./orchestration/memoryV2/types').MemoryV2TaskGrant;
@@ -472,6 +475,22 @@ export interface MatchCursor {
 
 export type ToolCallOrigin = 'model' | 'history' | 'internal' | 'legacy';
 
+/** 单次模型请求经过场景过滤、预算筛选和最终声明后生成的唯一工具与记忆访问范围。 */
+export interface RequestToolScope {
+	/** 本次请求实际声明并允许直接调用的入口工具名集合；与 channelTargets 严格分离，不得合并。 */
+	readonly direct: ReadonlySet<string>;
+	/** 当 call_tool 在 direct 中时，允许经其间接调用的已合法发现目标集合；未声明 call_tool 时为空。 */
+	readonly channelTargets: ReadonlySet<string>;
+	/** 因声明硬上限或预算重整被本次请求裁减的工具名集合。 */
+	readonly trimmed: ReadonlySet<string>;
+	/** 必要控制工具超出模型声明硬上限导致本轮工具整体不可用。 */
+	readonly unavailable: boolean;
+	/** 本次请求实时授权计算出的旧版记忆权限标记。 */
+	readonly memoryAuthorized: boolean;
+	/** 本次请求实时入口、开关与授权交集计算出的记忆访问范围。 */
+	readonly memoryV2Access?: RunContext['memoryV2Access'];
+}
+
 export interface ToolCallContext {
 	/** 后台视频重开时用于核对发起模型的工具开关，不携带凭据或请求正文。 */
 	callerModel?: Pick<ModelRequest, 'providerId' | 'model'>;
@@ -484,10 +503,8 @@ export interface ToolCallContext {
 	subagentId?: string;
 	toolCallId?: string;
 	toolName?: string;
-	/** 当前请求允许执行的工具集合；执行器在直接与间接调用前复核。 */
-	toolAllowList?: ReadonlySet<string>;
-	/** 当 call_tool 实际声明时，允许经其调用的已合法发现目标集合。 */
-	channelTargetAllowList?: ReadonlySet<string>;
+	/** 本次模型请求对应的唯一工具与记忆访问范围；执行前复核直接入口与间接目标共用此结果。 */
+	toolScope?: RequestToolScope;
 	diagnosticOwner?: string;
 }
 
@@ -527,7 +544,6 @@ export interface ToolCollaboration {
 	conversationTools?: import('./tools/conversationTools').ConversationToolAccess;
 	recall?: RunContext['recall'];
 	knowledge?: RunContext['knowledge'];
-	memory?: RunContext['memory'];
 	memoryAuthorized?: RunContext['memoryAuthorized'];
 	memoryV2?: RunContext['memoryV2'];
 	memoryV2Access?: RunContext['memoryV2Access'];
@@ -773,11 +789,13 @@ export interface PrefixDiagnosticHost {
 }
 
 export interface ModelRequest {
+	/** 本次请求最终产出的唯一工具与记忆访问范围（直接入口、间接目标、被裁减能力与记忆访问）；不随协议序列化。 */
+	toolScope?: RequestToolScope;
 	/** 本轮实际允许执行的工具名（场景/权限允许集合减去硬上限裁掉或不可用的工具）；不随协议序列化。 */
 	toolExecutionAllowList?: readonly string[];
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
 	/** 记忆只记录引用与版本，不保存正文。 */
-	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
+	memoryTrace?: import('./orchestration/context/contextDelivery').LegacyMemoryTrace[];
 	memoryWrite?: true;
 	/** 提示中包含授权检索到的本地原文；没有会话记录接管时，独立调用轨迹只保留发送元数据。 */
 	containsLocalEvidence?: true;
@@ -799,7 +817,7 @@ export interface ModelRequest {
 	diagnosticOwner?: string;
 	requestCapture?: import('./communication/diagnostics').RequestCapture;
 	onDispatch?: (address: string, send: number, meta?: { requestId: string; attempt: number }) => Promise<void>;
-	/** 请求实际发出后提交本轮规划的工具声明窗口；试组装或发送前失败不会调用。返回的写入需要等完成。 */
+	/** 无派发通知的兼容通道在发送检查通过后推进工具窗口与普通上下文。此信号不能证明记忆已发送。 */
 	commitTools?: () => void | Promise<void>;
 	auditApprovalId?: string;
 	beforeSend?: (address: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => Promise<void>;
@@ -860,7 +878,7 @@ export interface RequestInputSource {
  */
 export interface ModelRequestSnapshot {
 	retrievalTrace?: import('./orchestration/semantic/recall').RetrievalTrace[];
-	memoryTrace?: import('./orchestration/memory/render').MemoryTrace[];
+	memoryTrace?: import('./orchestration/context/contextDelivery').LegacyMemoryTrace[];
 	memoryWrite?: true;
 	taskId: string;
 	/** 与本轮助手消息标识一致，便于把请求和回复对上。 */
@@ -1590,8 +1608,8 @@ export interface ConversationStore {
 	mediaVideoHistory?: import('./orchestration/storage/mediaVideoRecords').VideoJobHistory;
 	saveRunProgress(id: string, taskId: string, summary: RunSummary): Promise<void>;
 	chatTasks: ChatTaskStore;
-	readPlanDraft(id: string, taskId: string): Promise<import('./interaction/chatPlan').PlanDraft | undefined>;
-	savePlanDraft(id: string, taskId: string, draft: import('./interaction/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./interaction/chatPlan').PlanDraft>;
+	readPlanDraft(id: string, taskId: string): Promise<import('./orchestration/chatPlan').PlanDraft | undefined>;
+	savePlanDraft(id: string, taskId: string, draft: import('./orchestration/chatPlan').PlanDraft, expectedRevision?: string): Promise<import('./orchestration/chatPlan').PlanDraft>;
 	shellJobHistory: ShellJobHistory;
 	list(onlyId?: string, read?: Omit<HistoryRead, 'archived'> & { archived?: boolean }): Promise<ConversationSummary[]>;
 	historyPage?(query: HistoryQuery): Promise<HistoryPage>;
@@ -1759,7 +1777,7 @@ export interface SavedRun {
 	openAudit?: import('./orchestration/storage/interruptedAudit').OpenAuditRun;
 	destination?: { address: string; fingerprint?: string; route?: QueuedModelDestination };
 	request: TaskRequest;
-	planDraft?: import('./interaction/chatPlan').PlanDraft;
+	planDraft?: import('./orchestration/chatPlan').PlanDraft;
 	planArchived?: true;
 	model: RunContext['model'];
 	state: RunState;
@@ -1980,6 +1998,7 @@ export interface SessionController {
 	deleteWorkspaceGroup?(group: import('./orchestration/workspace').WorkspaceGroup, expected: ConversationSummary[]): Promise<void>;
 	changeWorkspace?(id: string, workspace: Workspace, expectedVersion?: string): Promise<void>;
 	activity: import('./orchestration/conversationActivity').ConversationActivity;
+	goals: import('./orchestration/chatGoalScheduler').ChatGoalScheduler;
 	setConversationArchived(id: string, archived: boolean, expected?: ConversationSummary): Promise<void>;
 	subagents?: SubagentController;
 	createConversation(rememberConversation?: boolean): Promise<string>;
@@ -1997,6 +2016,7 @@ export interface SessionController {
 		parentId: string; mode: ExecutionMode; model?: RunContext['model']; workspace?: Workspace;
 	}): SideChat;
 	submit(request: TaskRequest, observer?: RunObserver, replaceFromTaskId?: string, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
+	enqueue(id: string, message: QueuedMessage): Promise<QueuedMessage>;
 	submitQueued(message: QueuedMessage, observer: RunObserver, onStarted: () => void, options?: SessionRunOptions): { taskId: string; result: Promise<RunState> };
 	canSteer(conversationId: string, taskId: string): boolean;
 	steer(taskId: string, message: QueuedMessage): Promise<void>;
@@ -2183,20 +2203,14 @@ export interface RunContext {
 	writingRulesCurrent?: () => Promise<string | undefined>;
 	canDescribeTool?: PermissionPolicy['canCallTool'];
 	recall?: import('./orchestration/semantic/recall').Recall;
-	/** 记忆运行时；按入口授权提供：主 Agent、普通对话、计划、侧聊与启用记忆的子代理。审查与受限任务不注入。 */
-	memory?: import('./orchestration/memory/runtime').MemoryRun;
 	/** 记忆快速路径运行绑定：只给取得授权的入口提供；审查与受限任务不注入。 */
 	memoryV2?: import('./orchestration/memoryV2/quickTypes').MemoryV2RunContext;
-	/** 真实会话入口要求请求携带冻结授权；缺省用于直接组装测试。 */
-	memoryGrantRequired?: true;
 	/** 本轮实时开关与冻结授权取交集后的结果，供工具可见性和执行核对。 */
 	memoryAuthorized?: boolean;
 	/** 本轮已确认的模型接收方，用于发送前核验带记忆请求的实际地址。 */
 	modelDestination?: QueuedModelDestination;
-	/** 当前请求允许执行的工具集合；供执行前复核直接与间接调用。 */
-	toolAllowList?: ReadonlySet<string>;
-	/** 当 call_tool 实际声明时，允许经其调用的已合法发现目标集合。 */
-	channelTargetAllowList?: ReadonlySet<string>;
+	/** 本次模型请求对应的唯一工具与记忆访问范围；经统一入口传递给执行端，避免在多个上下文对象间逐项复制。 */
+	toolScope?: RequestToolScope;
 	/** 第四阶段记忆工具在当前入口与授权下的固定声明与执行许可；由上下文组装实时计算。 */
 	memoryV2Access?: {
 		query: boolean; write: boolean; deep: boolean;
@@ -2257,7 +2271,8 @@ export interface ModelCoordinator {
 	nextTurn(state: RunState, ctx: RunContext): Promise<ModelResponse & {
 		goalReportRequired?: true;
 		deliveredResults?: ReadonlySet<string>;
-		offeredTools?: ReadonlySet<string>;
+		/** 本次模型响应对应的唯一请求工具与记忆访问范围（经场景、预算与最终声明确定）。 */
+		toolScope?: RequestToolScope;
 		calculationDelivery?: true;
 		toolsAvailable?: boolean;
 	}>;
@@ -2315,7 +2330,7 @@ export interface ScribeSettings {
 	/** 本地知识库在聊天侧的检索偏好；索引范围与模型保存在库内独立配置。 */
 	knowledge?: import('./orchestration/knowledgeSettings').KnowledgeRetrievalSettings;
 	/** 保留旧版记忆配置，供定位旧资料和排除索引路径使用。 */
-	memory?: import('./orchestration/memory/settings').MemorySettings;
+	memory?: import('./orchestration/settings/legacyMemory').MemorySettings;
 	/** 默认加载 V2，历史旧版选择保持停用。 */
 	memoryV2?: import('./orchestration/memoryV2/settings').MemoryV2PluginSettings;
 	mcp?: McpSettings;
@@ -2391,10 +2406,6 @@ export interface ScribeServices {
 	localSearch: import('./orchestration/semantic/sourceIndex').SourceIndex;
 	memory: import('./orchestration/semantic/sourceIndex').SourceIndex;
 	retrieval: import('./orchestration/semantic/service').Retrieval;
-	longTermMemory?: import('./orchestration/memory/runtime').LongTermMemoryService;
-	memoryRetrospective?: import('./orchestration/memory/retrospective').MemoryRetrospectiveService;
-	memoryConsolidation?: import('./orchestration/memory/consolidation').MemoryConsolidationService;
-	memoryConsolidationTrigger?: import('./orchestration/memory/consolidationTrigger').MemoryConsolidationTrigger;
 	memoryV2?: import('./orchestration/memoryV2/service').MemoryV2Service;
 	mediaVideos?: import('./orchestration/mediaVideoJobs').MediaVideoJobs;
 	app: App;

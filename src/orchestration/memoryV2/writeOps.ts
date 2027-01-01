@@ -13,7 +13,7 @@ import { safeCardAlias } from './quickSelect';
 import {
 	anchorFieldStatus, isMemoryCancellationInstruction, isNegativeMemoryDirective, isQuotedRequest, meaningfulTokens,
 	memoryDirectiveText, unquotedInstruction,
-} from '../memory/userText';
+} from './userText';
 import { getOperationById, loadRecord, rowNumber, rowString } from './rows';
 import { assertPinEligible } from './dependencies';
 import { createRecord, correctRecord, supersedeRecord, disableRecord, forgetRecord, setPin, undoOperation } from './recordWrite';

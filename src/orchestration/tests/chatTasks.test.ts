@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { approvedPlanRequest, submittedPlan } from '../../interaction/chatPlan';
+import { approvedPlanRequest, submittedPlan } from '../chatPlan';
 import type { ConversationEntry, TaskRequest } from '../../types';
 import { createConversationStore } from '../storage/conversationStore';
 

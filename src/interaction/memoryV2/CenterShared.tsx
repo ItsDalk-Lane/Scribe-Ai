@@ -4,7 +4,7 @@ import { Icon } from '../../ui/Icon';
 import { Checkbox } from '../../ui/Checkbox';
 import { localizeUi, uiLanguage } from '../uiLanguage';
 import { tr } from '../locales/translate';
-import type { MemoryHost } from '../memory/memoryCommon';
+import type { MemoryHost } from './memoryCommon';
 import { MemoryV2Error, type MemoryV2Context, type MemoryV2DerivedItem, type MemoryV2Relation, type MemoryV2Record, type MemoryV2ManagementView,
 	type MemoryV2SettingsView, type MemoryV2ScopeType, type MemoryV2Kind } from '../../orchestration/memoryV2/types';
 import type { MemoryV2Service } from '../../orchestration/memoryV2/service';

@@ -2,8 +2,8 @@ import { registerModule } from './toolRegistry';
 import type { ToolDefinition, ToolModule } from '../types';
 import { defineTool, objectSchema, omitUnsetOptions, textOutput, type InferSchema } from './defineTool';
 import { nonEmptyText } from './support/toolInput';
-import { MAX_GOAL_CRITERIA, validGoalCriteria } from '../interaction/chatGoal';
-import { structuredPlanBody } from '../interaction/chatPlan';
+import { MAX_GOAL_CRITERIA, validGoalCriteria } from '../orchestration/chatGoal';
+import { structuredPlanBody } from '../orchestration/chatPlan';
 
 export const submitPlanToolName = 'SubmitPlan';
 

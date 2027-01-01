@@ -1,6 +1,6 @@
 import type { ConversationEntry, ConversationStore, RunContext } from '../types';
-import type { PlanDraft } from '../interaction/chatPlan';
-import { planRevision } from '../interaction/chatPlan';
+import type { PlanDraft } from './chatPlan';
+import { planRevision } from './chatPlan';
 import { ChatTaskBoard } from './storage/chatTasks';
 
 export function createSideRuntime(id: string, parent: string, parentModel?: RunContext['model']) {

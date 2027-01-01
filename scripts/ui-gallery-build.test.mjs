@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-test('release gate checks stripped identifiers and emitted development bytes separately', async t => {
+test('release gates check development identifiers, emitted bytes and build ID coverage before writing', async t => {
 	const root = fileURLToPath(new URL('../', import.meta.url));
 	const dir = await mkdtemp(path.join(tmpdir(), 'scribe-test-gallery-build-'));
 	t.after(() => rm(dir, { recursive: true, force: true }));
@@ -36,4 +36,9 @@ test('release gate checks stripped identifiers and emitted development bytes sep
 		assert.match(result.stderr, /Development UI gallery included/u);
 		assert.deepEqual(await readFile(bundle), before);
 	}
+	await writeFile(path.join(dir, 'docs/brand/extra.json'), '{"label":"test-only"}');
+	const missing = await build('export { default as extra } from "../docs/brand/extra.json";');
+	assert.notEqual(missing.status, 0);
+	assert.match(missing.stderr, /构建标识遗漏.*docs\/brand\/extra\.json/u);
+	assert.deepEqual(await readFile(bundle), before);
 });

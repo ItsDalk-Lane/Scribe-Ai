@@ -1,0 +1,32 @@
+Index: src/orchestration/context/contextBuilder.ts
+===================================================================
+--- src/orchestration/context/contextBuilder.ts
++++ src/orchestration/context/contextBuilder.ts
+@@ -933,13 +933,4 @@
+ 			const expanded = current.some(({ role, toolName, isError, skipped }) => role === 'tool' && toolName === deferredSearchName && !isError && !skipped);
+ 			const explicitProgram = /(?:程序化(?:只读(?:沙盒|工具)|工具调用|取证)|\b(?:PTC|run_code)\b)/iu.test(purpose);
+-			// A literal tag and a request for cited fields can be answered in one native query.
+-			// Restore the general catalogue after a gap, a failed search, or an explicit tool request.
+-			const tagEvidence = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !original.refs.length
+-				&& /#[\p{L}\p{N}_/-]+/u.test(instructionText) && /(?:行号|出处|line numbers?|citations?)/iu.test(instructionText)
+-				&& /(?:属性|小节|字段|propert(?:y|ies)|sections?|fields?)/iu.test(instructionText)
+-				&& /(?:不改笔记|只读|只交付表格|read.only|table only)/iu.test(instructionText)
+-				&& !/(?:全文|通读|子助手|分工|并行|命令|工具|技能|MCP|\b(?:Grep|Glob|agents?|shell|tools?)\b)/iu.test(purpose)
+-				&& !current.some(message => message.role === 'tool' && !finalEvidencePage(message));
+-			const search = tagEvidence ? registry.find(obsidianSearchToolName) : undefined;
+ 			const webSearch = dialog && !original.target ? registry.find(webSearchToolName) : undefined;
+ 			const primarySearchAvailable = Boolean(webSearch && describe(webSearch) && ctx.permissions.canCallTool(webSearch));
+@@ -999,5 +990,4 @@
+ 			const primaryTools = explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
+ 				: webFollowUp ? [webSearchToolName, webFetchToolName]
+-				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
+ 				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName]
+ 				: focusBrowser ? browserTaskTools(instructionText)
+@@ -1944,6 +1934,5 @@
+ 				text: 'Output only a Markdown table in the reply body. Follow the user-specified format for every column, and add no notes in status-only columns. Cite the exact source line for each quote; cite only the single line number for a single body line, counting section headings separately.' });
+ 			if (localTools && tools.some(({ name }) => name === deferredSearchName)) tail.push({ tag: 'system-reminder',
+-				text: (tagEvidence ? 'When cross-checking notes by tag, use one ObsidianSearch call with tag:#tag, path for the folder, and both properties and sections for the requested fields. ' : '')
+-					+ 'The application provides the tools directly needed for the current task first. If another clearly needed capability is unlisted, use search_tools to discover and expand available tools for the next step.' });
++				text: 'The application provides the tools directly needed for the current task first. If another clearly needed capability is unlisted, use search_tools to discover and expand available tools for the next step.' });
+ 			if (ctx.dialogAttachments && tools.some(({ name }) => name === 'Read')) {
+ 				const entries = [...ctx.dialogAttachments.entries];

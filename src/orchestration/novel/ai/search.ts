@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import type { ScribeServices } from '../../../types';
 import { evaluateScopePath, isPathWithinDirectory, tokenizeSearchQuery, type KnowledgeSearchHit } from '../../knowledge';
 import { SCRIBE_DATA_DIRECTORY } from '../../storage/paths';
-import { memoryRoots } from '../../memory/settings';
+import { memoryRoots } from '../../settings/legacyMemory';
 import { includedNote, type SearchOptions } from '../../semantic/sourceIndex';
 import type { Evidence } from '../../semantic/sources';
 import { pathKind } from '../format/schema';

@@ -28,21 +28,24 @@ import {
 import { buildSystemPrompt } from '../../orchestration/context/systemPrompt';
 import { buildWorkspaceSystemPrompt } from '../../orchestration/context/workspacePrompt';
 
-// T1：同一状态重复组装必须产生完全相同的字节。
+// T1：同一状态重复组装必须产生完全相同的字节（覆盖生产仍在用的四种模板与三种界面语言）。
 void test('system prompt is byte-stable across rebuilds', () => {
-	for (const kind of ['chat', 'focused', 'child', 'analysis', 'dialog', 'calculation'] as const) {
-		assert.equal(buildSystemPrompt(kind, 'en'), buildSystemPrompt(kind, 'en'));
-		assert.equal(buildSystemPrompt(kind, 'zh-CN'), buildSystemPrompt(kind, 'zh-CN'));
+	for (const ui of ['en', 'zh-CN', 'zh-TW'] as const) {
+		for (const kind of ['chat', 'child', 'dialog'] as const) {
+			assert.equal(buildSystemPrompt(kind, ui), buildSystemPrompt(kind, ui));
+		}
+		assert.equal(buildWorkspaceSystemPrompt(ui), buildWorkspaceSystemPrompt(ui));
 	}
-	assert.equal(buildWorkspaceSystemPrompt('en'), buildWorkspaceSystemPrompt('en'));
 });
 
 // T4：静态系统块禁止携带时钟、随机编号等每次都会变的内容。
 void test('system prompt carries no volatile clock or identifier content', () => {
-	const texts = [
-		buildSystemPrompt('chat', 'en'), buildSystemPrompt('chat', 'zh-CN'),
-		buildWorkspaceSystemPrompt('en'), buildWorkspaceSystemPrompt('zh-CN'),
-	];
+	const texts = (['en', 'zh-CN', 'zh-TW'] as const).flatMap((ui) => [
+		buildSystemPrompt('chat', ui),
+		buildSystemPrompt('child', ui),
+		buildSystemPrompt('dialog', ui),
+		buildWorkspaceSystemPrompt(ui),
+	]);
 	const volatile = [
 		/\d{4}-\d{2}-\d{2}/u, // ISO 日期
 		/\d{1,2}:\d{2}(:\d{2})?/u, // 时刻

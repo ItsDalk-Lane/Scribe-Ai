@@ -1,4 +1,4 @@
-import { planRevision, submittedPlan } from '../../interaction/chatPlan';
+import { planRevision, submittedPlan } from '../chatPlan';
 import { createRunContext } from '../runContext';
 import { conversationPlanFilename, SCRIBE_DATA_DIRECTORY } from '../storage/paths';
 import type { ConversationStore, PermissionPolicy, RunContext, SavedRun } from '../../types';

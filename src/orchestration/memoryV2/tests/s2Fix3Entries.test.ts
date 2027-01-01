@@ -61,7 +61,7 @@ async function createHarness(t: TestContext, suffix: string, options: { delay?: 
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection)!;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	const waitFor = async (check: () => boolean | Promise<boolean>, timeout = 4000) => {
 		const deadline = Date.now() + timeout;
@@ -95,7 +95,7 @@ void test('S2-FIX3 修复1c：总开关关闭期间的插话收窄整个任务�
 		request: { conversationId: 'conv-fix3-chain', instruction: '补充第一条普通插话', refs: [] },
 		destination: h.destination,
 	};
-	await h.store.enqueue('conv-fix3-chain', steerMessage1);
+	await h.sessions.enqueue('conv-fix3-chain', steerMessage1);
 	const queued1 = (await h.store.getQueued('conv-fix3-chain')).find(item => item.id === 'q-fix3-1')!;
 	const steer1 = h.sessions.steer(submitted.taskId, queued1);
 	void steer1.catch(() => undefined);
@@ -110,7 +110,7 @@ void test('S2-FIX3 修复1c：总开关关闭期间的插话收窄整个任务�
 		request: { conversationId: 'conv-fix3-chain', instruction: '继续整理', refs: [] },
 		destination: h.destination,
 	};
-	await h.store.enqueue('conv-fix3-chain', steerMessage2);
+	await h.sessions.enqueue('conv-fix3-chain', steerMessage2);
 	const queued2 = (await h.store.getQueued('conv-fix3-chain')).find(item => item.id === 'q-fix3-2')!;
 	const steer2 = h.sessions.steer(submitted.taskId, queued2);
 	void steer2.catch(() => undefined);

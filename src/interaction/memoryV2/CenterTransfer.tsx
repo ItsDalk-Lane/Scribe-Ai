@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { MemoryV2Error, type MemoryV2RebindPreview, type MemoryV2Record } from '../../orchestration/memoryV2/types';
 import type { MemoryV2Service } from '../../orchestration/memoryV2/service';
-import type { MemoryHost } from '../memory/memoryCommon';
+import type { MemoryHost } from './memoryCommon';
 import { Action, t, type CenterData } from './CenterShared';
 
 export function Rebind({service,host,busy,run,refresh}:{service:MemoryV2Service;host?:MemoryHost;busy:boolean;

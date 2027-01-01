@@ -19,7 +19,7 @@ import {
 import { openMemoryCenter } from '../MemoryManager';
 import { memoryV2ContextForApp } from '../memoryV2/MemoryV2Center';
 import { DeepMemoryPanel } from '../memoryV2/DeepMemoryPanel';
-import { memoryErrorText, type MemoryHost } from '../memory/memoryCommon';
+import { memoryErrorText, type MemoryHost } from '../memoryV2/memoryCommon';
 import { tr } from '../locales/translate';
 import { selectedMemoryPipeline } from '../../orchestration/memoryV2/runtime';
 

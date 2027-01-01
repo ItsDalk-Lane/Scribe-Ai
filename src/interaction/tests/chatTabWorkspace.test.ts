@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { ViewState, Workspace, WorkspaceLeaf } from 'obsidian';
 import { initializeLocalState, executionModeKey } from '../../orchestration/storage/localState';
 import type { CommandScope, ConversationSnapshot, ConversationSummary } from '../../types';
-import type { ChatGoal } from '../chatGoal';
+import type { ChatGoal } from '../../orchestration/chatGoal';
 import { replaceActiveTabPane, restoreChat } from '../chatTabWorkspace';
 import { readSubagentTabState, ConversationViews } from '../conversationViews';
 import { testSecretStorage } from '../../orchestration/tests/testSecretStorage';

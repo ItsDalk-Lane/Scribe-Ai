@@ -65,14 +65,17 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 			};
 			const allowEvidenceConfirmation = !state.messages.some(message => message.steerAt !== undefined || message.id?.startsWith('steer:'));
 			// 并发只读路径与串行路径共用必要运行上下文；审批、写盘与提问入口仅保留在串行屏障。
+			// 手动重试可能晚于下一次模型请求。沿用原批次的声明，执行权限仍由执行器实时复核。
+			const { toolScope, memoryAuthorized, memoryV2Access } = ctx;
+			const scope = { toolScope, memoryAuthorized, memoryV2Access };
 			const toolContext: ToolContext = {
 				callOrigin: ctx.callOrigin ?? 'model',
 				callerModel: { providerId: ctx.model.providerId, model: ctx.model.model },
-				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList,
+				sideChat: ctx.sideChat, allowEvidenceConfirmation, noteSourceMessages, app, task, diagnosticOwner: ctx.diagnosticOwner, ...scope,
 				signal, permissions, readFiles, readDelivery, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace,
 				projectRules: ctx.projectRules, conversationTools: ctx.conversationTools, recordAudit: ctx.recordAudit,
-				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge, memory: ctx.memory, memoryAuthorized: ctx.memoryAuthorized,
-				memoryV2: ctx.memoryV2, memoryV2Access: ctx.memoryV2Access, openMemoryWritePreview: ctx.openMemoryWritePreview, historySearch: ctx.historySearch,
+				readNoteAnnotations: ctx.readNoteAnnotations, recall: ctx.recall, knowledge: ctx.knowledge,
+				memoryV2: ctx.memoryV2, openMemoryWritePreview: ctx.openMemoryWritePreview, historySearch: ctx.historySearch,
 				skillRun: ctx.skillRun, mcpRun: ctx.mcpRun, subagents: ctx.subagents, subagentId: ctx.subagentId,
 				chatTasks: ctx.chatTasks, plan: ctx.plan, goalReport: ctx.goalReport,
 				attachmentReports: ctx.attachmentReports, dialogAttachments: ctx.dialogAttachments,
@@ -227,8 +230,8 @@ export function createToolCoordinator(app: App, executor: ToolExecutor, concurre
 							retrySignal.throwIfAborted();
 							spent = true;
 							ctx.checkModel?.();
-							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, toolAllowList: ctx.toolAllowList, channelTargetAllowList: ctx.channelTargetAllowList, memory: ctx.memory,
-								memoryAuthorized: ctx.memoryAuthorized, memoryV2: ctx.memoryV2, memoryV2Access: ctx.memoryV2Access, openMemoryWritePreview: ctx.openMemoryWritePreview,
+							return executor.execute(call, { app, task, callOrigin: toolContext.callOrigin, signal: retrySignal, cwd, vaultRoot: ctx.vaultRoot, checkWorkspace: ctx.checkWorkspace, projectRules: ctx.projectRules, permissions, retryApproval, ...scope,
+								memoryV2: ctx.memoryV2, openMemoryWritePreview: ctx.openMemoryWritePreview,
 								readFiles: new Map(), readDelivery, approve: async () => true, recordAudit: ctx.recordAudit,
 								recordApproval: ctx.recordApproval, recordFileChange, recordRollback: ctx.recordRollback });
 						},

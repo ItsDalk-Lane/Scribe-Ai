@@ -4,7 +4,7 @@ import test from 'node:test';
 import { within, waitFor, configure } from '@testing-library/react/pure';
 import { dispatchInDom, fireEvent, renderInDom } from '../../ui/tests/renderInDom';
 import { mockModalHost } from './modalHost';
-import type { MemoryHost } from '../memory/memoryCommon';
+import type { MemoryHost } from '../memoryV2/memoryCommon';
 import { makeService, ownerContext, tempVault, workspaceObject } from '../../orchestration/memoryV2/tests/fixtures';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';

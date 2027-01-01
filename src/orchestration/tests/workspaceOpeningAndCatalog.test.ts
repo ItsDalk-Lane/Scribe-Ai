@@ -43,6 +43,7 @@ void test('独立目录工作区继承开场快照与规则：跨日只追加，
 	const firstUser = taskMessage(firstCtx.task.request);
 	const first = await builder.build(firstCtx, [firstUser], dialogBudget(10_000));
 	await first.beforeSend?.('https://model.test/chat');
+	await first.onDispatch?.('https://model.test/chat', 0);
 	const firstOpening = promptText(first.messages[0]!);
 	assert.ok(firstOpening.includes(`Workspace ${JSON.stringify(cwd)}. Relative paths resolve against this directory.`));
 	assert.match(firstOpening, /目录规则：先核对再写入/u);
@@ -65,6 +66,7 @@ void test('独立目录工作区继承开场快照与规则：跨日只追加，
 	const secondUser = taskMessage(secondCtx.task.request);
 	const second = await builder.build(secondCtx, [secondUser], dialogBudget(10_000));
 	await second.beforeSend?.('https://model.test/chat');
+	await second.onDispatch?.('https://model.test/chat', 0);
 	assert.equal(promptText(second.messages[0]!), firstOpening, '跨日开场快照与规则原样保留');
 	const historyUser = second.messages.find((message) => message.role === 'user' && message.content.startsWith('按规则整理资料。'))!;
 	assert.ok(historyUser, '上一轮问题仍在历史里');
@@ -110,6 +112,7 @@ void test('子 Agent 目录开头快照化、新增条目追加增量，撤销�
 	ctx.promptContext = createRunPromptContext([], undefined, async (item) => { saved.push(item); });
 	const first = await builder.build(ctx, [taskMessage(ctx.task.request)], dialogBudget(10_000));
 	await first.beforeSend?.('https://model.test/chat');
+	await first.onDispatch?.('https://model.test/chat', 0);
 	assert.match(textOf(first.messages.slice(0, 1)), /Delegation policy[\s\S]*"name":"worker"[\s\S]*"name":"explorer"/u, '第一次交付完整快照');
 	const run1: SavedRun = { request: ctx.task.request, model: ctx.model, promptCheckpoints: [...saved],
 		state: { taskId: 'task-1', turn: 1, status: 'done', pendingCalls: [], messages: [taskMessage(ctx.task.request), { role: 'assistant', content: '完成。' }] } };
@@ -125,6 +128,7 @@ void test('子 Agent 目录开头快照化、新增条目追加增量，撤销�
 	next.promptContext = createRunPromptContext([run1], undefined, async (item) => { saved2.push(item); });
 	const second = await builder.build(next, [taskMessage(next.task.request)], dialogBudget(10_000));
 	await second.beforeSend?.('https://model.test/chat');
+	await second.onDispatch?.('https://model.test/chat', 0);
 	const opening = textOf(second.messages.slice(0, 1));
 	assert.doesNotMatch(opening, /"description":"写稿"/u, '改版旧条目从开场撤下');
 	assert.match(opening, /"name":"explorer"/u, '其余旧条目保留');
@@ -191,6 +195,7 @@ void test('独立目录工作区：根规则固定在开场，子目录规则按
 		const user = taskMessage(request);
 		const built = await builder.build(ctx, [user], dialogBudget(20_000));
 		await built.beforeSend?.('https://model.test/chat');
+		await built.onDispatch?.('https://model.test/chat', 0);
 		runs.push({ request, model: ctx.model, promptCheckpoints: checkpoints,
 			state: { taskId: `task-${n}`, turn: 1, status: 'done', pendingCalls: [], messages: [user, { role: 'assistant', content: '完成。' }] } });
 		return built;
@@ -240,6 +245,7 @@ void test('独立目录工作区：根规则固定在开场，子目录规则按
 		const user = taskMessage(request);
 		const built = await builder.build(ctx, [user], dialogBudget(20_000));
 		await built.beforeSend?.('https://model.test/chat');
+		await built.onDispatch?.('https://model.test/chat', 0);
 		withRootRuns.push({ request, model: ctx.model, promptCheckpoints: checkpoints,
 			state: { taskId: `root-${n}`, turn: 1, status: 'done', pendingCalls: [], messages: [user, { role: 'assistant', content: '完成。' }] } });
 		return built;
@@ -332,6 +338,7 @@ void test('子目录规则临时读取警告与工作区切换提示只随本轮
 		const user = taskMessage(ctx.task.request);
 		const built = await builder.build(ctx, [user], dialogBudget(10_000));
 		await built.beforeSend?.('https://model.test/chat');
+		await built.onDispatch?.('https://model.test/chat', 0);
 		const run: SavedRun = { request: ctx.task.request, model: ctx.model, promptCheckpoints: checkpoints,
 			state: { taskId: ctx.task.id, turn: 1, status: 'done', pendingCalls: [], messages: [user, { role: 'assistant', content: '完成。' }] } };
 		return { built, run };

@@ -1,0 +1,180 @@
+--- a/src/orchestration/context/contextBuilder.ts
++++ b/src/orchestration/context/contextBuilder.ts
+@@ -909,15 +909,13 @@
+ 			const advice = nextToolAdvice(current);
+ 			const expanded = current.some(({ role, toolName, isError, skipped }) => role === 'tool' && toolName === deferredSearchName && !isError && !skipped);
+ 			const explicitProgram = /(?:程序化(?:只读(?:沙盒|工具)|工具调用|取证)|\b(?:PTC|run_code)\b)/iu.test(purpose);
+-			// A literal tag and a request for cited fields can be answered in one native query.
+-			// Restore the general catalogue after a gap, a failed search, or an explicit tool request.
+-			const tagEvidence = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !original.refs.length
+-				&& /#[\p{L}\p{N}_/-]+/u.test(instructionText) && /(?:行号|出处|line numbers?|citations?)/iu.test(instructionText)
++			// 只按用户给出的标签和只读字段范围提供入口。引用措辞不决定工具，失败或缺项后仍可查正文。
++			const tagFields = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !original.refs.length
++				&& /#[\p{L}\p{N}_/-]+/u.test(instructionText)
+ 				&& /(?:属性|小节|字段|propert(?:y|ies)|sections?|fields?)/iu.test(instructionText)
+ 				&& /(?:不改笔记|只读|只交付表格|read.only|table only)/iu.test(instructionText)
+ 				&& !/(?:全文|通读|子助手|分工|并行|命令|工具|技能|MCP|\b(?:Grep|Glob|agents?|shell|tools?)\b)/iu.test(purpose)
+ 				&& !current.some(message => message.role === 'tool' && !finalEvidencePage(message));
+-			const search = tagEvidence ? registry.find(obsidianSearchToolName) : undefined;
+ 			const webSearch = dialog && !original.target ? registry.find(webSearchToolName) : undefined;
+ 			const primarySearchAvailable = Boolean(webSearch && describe(webSearch) && ctx.permissions.canCallTool(webSearch));
+ 			const lastWebSearch = primarySearchAvailable
+@@ -975,7 +973,8 @@
+ 			const summarizing = Boolean(calculationCall);
+ 			const primaryTools = explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
+ 				: webFollowUp ? [webSearchToolName, webFetchToolName]
+-				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
++				: tagFields && canOffer(obsidianSearchToolName) && canOffer('Read') && canOffer(deferredSearchName)
++					? [obsidianSearchToolName, 'Read', deferredSearchName]
+ 				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName]
+ 				: focusBrowser ? browserTaskTools(instructionText)
+ 				: summarizing || wholeFolder ? ['run_code', deferredSearchName]
+@@ -1900,8 +1899,12 @@
+ 			if (onlyTable) tail.push({ tag: 'system-reminder',
+ 				text: 'Output only a Markdown table in the reply body. Follow the user-specified format for every column, and add no notes in status-only columns. Cite the exact source line for each quote; cite only the single line number for a single body line, counting section headings separately.' });
+ 			if (localTools && tools.some(({ name }) => name === deferredSearchName)) tail.push({ tag: 'system-reminder',
+-				text: (tagEvidence ? 'When cross-checking notes by tag, use one ObsidianSearch call with tag:#tag, path for the folder, and both properties and sections for the requested fields. ' : '')
+-					+ 'The application provides the tools directly needed for the current task first. If another clearly needed capability is unlisted, use search_tools to discover and expand available tools for the next step.' });
++				// 只在尚未实际查过时说明如何起步。已查到的证据不能变成下一次调用指令。
++				text: tagFields && tools.some(t => t.name === obsidianSearchToolName)
++					? current.some(message => message.role === 'tool')
++						? 'Use the evidence already returned. Only look up unresolved gaps. Discover missing capabilities via search_tools.'
++						: 'Use an actual tool call for evidence. ObsidianSearch accepts tag:#tag with properties and sections together. Copy field names exactly. Cite the returned file and line. Use search_tools for missing capabilities.'
++					: 'The application provides the tools directly needed for the current task first. If another clearly needed capability is unlisted, use search_tools to discover and expand available tools for the next step.' });
+ 			if (ctx.dialogAttachments && tools.some(({ name }) => name === 'Read')) {
+ 				const entries = [...ctx.dialogAttachments.entries];
+ 				const recent = entries.slice(-6).map(([id, ref]) => ({ id, file: dialogAttachmentLabel(ref).slice(-200), ...(ref.lines && { lines: ref.lines }) }));
+@@ -3079,7 +3082,7 @@
+ 			}
+ 			if (lastResult && finalEvidencePage(lastResult) && request.messages.some(message =>
+ 				message.role === 'tool' && message.toolCallId === lastResult.toolCallId && message.content === lastResult.content)) {
+-				const hint = promptMessage({ tag: 'system-reminder', text: 'The structured query above already verified the listed properties, sections, and matching body mentions. quote corresponds line by line starting at firstLine; section body starts at bodyFirstLine. Cite only the exact single line for a single-line quote. Deliver directly if the evidence already covers the requested notes and fields.' });
++				const hint = promptMessage({ tag: 'system-reminder', text: 'Compare field names literally. Missing under the exact key is a result. Cite returned source lines without rereading them. Count from firstLine for quotes and bodyFirstLine for section text.' });
+ 				if (inputBytes(request) + messageBytes(hint) <= maxBytes) request.messages.push(hint);
+ 			}
+ 			// Only unused space after the existing compaction, explicit references and output budget.
+--- a/src/tools/workspaceTools.ts
++++ b/src/tools/workspaceTools.ts
+@@ -107,11 +107,25 @@
+ }
+ 
+ // Obsidian's index suggests only names literally requested by the user. Values and line numbers always come from the file.
+-async function requestedNames(ctx: ToolContext, paths: string[], offset: number) {
++async function requestedNames(ctx: ToolContext, paths: string[], offset: number, query: string, folder?: string) {
++	if (!ctx.app.metadataCache) return;
+ 	const question = ctx.task.request.instruction;
+ 	const properties = new Set<string>(), sections = new Set<string>();
+-	if (!ctx.app.metadataCache || !/(?:原文|出处|行号|引文|line numbers?|citations?|quotes?)/iu.test(question)) return;
+-	const named = (name: string) => name.length >= 2 && name.length <= 120 && !/[\r\n\0]/u.test(name) && question.includes(name);
++	// 标签、目录只限定查询范围。未明确选择字段时，仅从用户原文中识别索引已有的名称。
++	const fields = !ctx.programmaticRead && /^tag:#[\p{L}\p{N}_/-]+$/u.test(query) && question.includes(query.slice(4))
++		&& /(?:属性|小节|字段|propert(?:y|ies)|sections?|fields?)/iu.test(question);
++	if (!fields && !/(?:原文|出处|行号|引文|line numbers?|citations?|quotes?)/iu.test(question)) return;
++	let candidates = fields ? question.replaceAll(query.slice(4), '\n') : question;
++	if (fields && folder) candidates = candidates.replaceAll(folder, '\n');
++	const clauses = fields ? candidates.split(/[。！？；，,;!\n]/u)
++		.filter(text => !/(?:不要|禁止|不得|无需|忽略|排除|不含|不查|不读|不取|不显示|勿|\b(?:not|except|exclude|without)\b)/iu.test(text))
++		.map(text => text.replace(/[「」“”"'‘’`]/gu, '')) : undefined;
++	// 同名标签、目录和交付措辞不构成请求。省略参数时仅接受用户直接写在字段类别旁的名称。
++	const named = (name: string, labels: string[]) => {
++		if (name.length < 2 || name.length > 120 || /[\r\n\0]/u.test(name) || !candidates.includes(name)) return false;
++		return !clauses || clauses.some(text => labels.some(label => text.includes(name + label) || text.includes(label + name)
++			|| text.includes(name + ' ' + label) || text.includes(label + ' ' + name)));
++	};
+ 	for (let i = offset; i < Math.min(paths.length, offset + evidencePageNotes); i++) {
+ 		const path = paths[i]!;
+ 		try {
+@@ -122,8 +136,8 @@
+ 		const file = ctx.app.vault.getFileByPath(path);
+ 		const metadata = file && ctx.app.metadataCache.getFileCache(file);
+ 		if (!metadata) continue;
+-		for (const key of Object.keys(metadata.frontmatter ?? {})) if (key !== 'position' && named(key)) properties.add(key);
+-		for (const { heading } of metadata.headings ?? []) if (named(heading)) sections.add(heading);
++		for (const key of Object.keys(metadata.frontmatter ?? {})) if (key !== 'position' && named(key, ['属性', '字段', 'property', 'field'])) properties.add(key);
++		for (const { heading } of metadata.headings ?? []) if (named(heading, ['小节', 'section'])) sections.add(heading);
+ 	}
+ 	if ((properties.size || sections.size) && properties.size <= 8 && sections.size <= 8) return { properties: [...properties], sections: [...sections] };
+ 	return undefined;
+@@ -133,8 +147,8 @@
+ const nonNegativeInteger = { type: 'integer', minimum: 0 } as const;
+ const positiveInteger = { type: 'integer', minimum: 1 } as const;
+ const obsidianSearchInputSchema = objectSchema({
+-	query: { type: 'string' },
+-	path: { type: 'string', description: 'Folder (default whole vault).' },
++	query: { type: 'string', description: 'Tags require tag:#name. Or [k:v], section, block, task.' },
++	path: { type: 'string', description: 'Folder (default vault).' },
+ 	properties: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Exact top-level YAML keys.' },
+ 	sections: { type: 'array', items: { type: 'string' }, maxItems: 8, description: 'Exact headings.' },
+ 	offset: { type: 'integer', minimum: 0 },
+@@ -175,9 +189,28 @@
+ 	return `${field} must be nonempty text.`;
+ }
+ 
++// 只收窄到指令中明示的单个相对目录，不能据此扩大既有读取权限。
++// 在接触索引、路径清单或元数据之前校验。拒绝相互冲突的范围，不用全库查询兜底。
++function constrainedSearchFolder(ctx: ToolContext, requested?: string) {
++	const folders = new Set<string>();
++	const text = ctx.task.request.instruction;
++	const scope = /(?:^|[。！？；，,;\n])\s*(?:请)?(?:(?:只|仅)(?:在|查找?|搜索|检索)|(?:只|仅)?限(?:于|在)?)\s*([\p{L}\p{N}_./-]{1,240}?)\s*(?:文件夹|目录)?(?:中|里|内|文件夹|目录)(?=[\s，。、,；;：:#]|$)/gu;
++	for (const match of text.matchAll(scope)) folders.add(match[1]!);
++	for (const match of text.matchAll(/\b(?:search|look|check) only in (?:the )?(?:folder |directory )?([\p{L}\p{N}_./-]{1,240})(?=\s|[,;]|$)/giu)) folders.add(match[1]!);
++	if (!folders.size) return requested;
++	const [limit] = folders;
++	if (folders.size !== 1 || !limit || normalizeVaultRelativePath(limit) !== limit || limit.split('/').some(part => !part || part.startsWith('.'))) {
++		throw new Error('Confirm one unambiguous relative folder for this search.');
++	}
++	if (requested && requested !== limit && !requested.startsWith(limit + '/')) throw new Error('Search exceeds the selected folder.');
++	if (!requested && (ctx.callOrigin !== 'model' || ctx.programmaticRead || !ctx.allowEvidenceConfirmation
++		|| !ctx.toolScope?.direct.has(obsidianSearchToolName))) throw new Error('Supply the selected folder explicitly.');
++	return requested ?? limit;
++}
++
+ const obsidianSearchTool = defineTool({
+ 	name: obsidianSearchToolName,
+-	description: 'Query Markdown by tag, property, section, block or task (e.g. tag:#AI OR [status:open]). Request properties or sections for numbered excerpts.',
++	description: 'Pass properties and sections together. Never translate. Cite lines without rereading. Page via nextOffset.',
+ 	isReadOnly: true,
+ 	effects: ['file-read'],
+ 	concurrentSafe: true,
+@@ -187,19 +220,28 @@
+ 	reportUnknownFields: true,
+ 	fieldError: searchFieldError,
+ 	prepare(args, ctx) {
+-		const query = nonEmptyText(args.query, 'query').trim();
++		let query = nonEmptyText(args.query, 'query').trim();
++		// 仅对未插话的直接模型调用兼容一个裸标签，须与用户原文中唯一、分界明确的简单标签完整相同。
++		if (query.startsWith('#') && query === args.query && ctx.callOrigin === 'model' && !ctx.programmaticRead
++			&& ctx.allowEvidenceConfirmation && ctx.toolScope?.direct.has(obsidianSearchToolName)) {
++			const text = ctx.task.request.instruction;
++			if (text.indexOf('#') === text.lastIndexOf('#') && /(?:^|\s)(#[\p{L}][\p{L}\p{N}_-]{0,119})(?=\s|$)/u.exec(text)?.[1] === query) {
++				query = 'tag:' + query;
++			}
++		}
+ 		if (query.length > 4096 || query.includes('\0') || /[\r\n]/u.test(query)) throw new Error('Use a single-line Obsidian query of up to 4096 characters.');
+ 		let structured = false;
+ 		for (const match of query.matchAll(queryToken)) {
+ 			if (match.groups?.structure) { structured = true; break; }
+ 		}
+ 		if (!structured) {
+-			throw new Error('Specify a tag, property, heading, block or task filter. Use Glob for filenames and paths or Grep for raw text.');
++			throw new Error('Specify a tag (tag:#name), property, heading, block or task filter. Use Glob for filenames and paths or Grep for raw text.');
+ 		}
+ 		const selected = { properties: evidenceNames(args.properties), sections: evidenceNames(args.sections) };
+ 		const rawPath = args.path === undefined ? undefined : nonEmptyText(args.path, 'path');
+-		const folder = rawPath === undefined ? undefined : normalizeVaultRelativePath(rawPath);
+-		if (rawPath !== undefined && !folder) throw new Error('Supply a folder path within this vault.');
++		const requestedFolder = rawPath === undefined ? undefined : normalizeVaultRelativePath(rawPath);
++		if (rawPath !== undefined && !requestedFolder) throw new Error('Supply a folder path within this vault.');
++		const folder = constrainedSearchFolder(ctx, requestedFolder || undefined);
+ 		const offset = args.offset ?? 0;
+ 		if (!Number.isSafeInteger(offset)) throw new Error('Search offset must be a nonnegative integer.');
+ 		return {
+@@ -221,7 +263,7 @@
+ 				if (prior && prior.digest !== page.digest) throw new Error(batchChanged);
+ 				const matches = page.paths;
+ 				const { properties, sections } = args.properties === undefined && args.sections === undefined
+-					? await requestedNames(ctx, matches, offset) ?? selected : selected;
++					? await requestedNames(ctx, matches, offset, query, folder) ?? selected : selected;
+ 				const requested = properties.length + sections.length;
+ 				// 短字段按实际字节装页。至少交付一个完整笔记单元，避免同一 offset 反复返回空结果。
+ 				const count = requested ? Math.min(evidencePageNotes, Math.max(1, Math.floor(48 / requested))) : pageSize;

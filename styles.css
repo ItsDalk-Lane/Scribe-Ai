@@ -180,6 +180,7 @@ body {
 
   /* ---------- 动效：只用于响应用户操作 ---------- */
   --scribe-duration-fast: 100ms;
+  --scribe-control-motion-default: 120ms ease;
   --scribe-duration-base: 150ms;
   --scribe-duration-spin: 800ms; /* 加载指示转一圈，沿用模型获取状态原有节奏 */
   --scribe-chat-tab-spin-time: 1s;
@@ -317,7 +318,6 @@ body {
 }
 
 /* 让操作行读取当前弹窗内的宿主主题变量。 */
-.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
 .scribe-goal-modal .scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
 .scribe-skill-directory-content.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
   --scribe-padding-host-modal: var(--size-4-4, var(--scribe-space-4));
@@ -387,36 +387,36 @@ body {
 }
 
 /* 下面每条规则都写两种形态：元素自带 scribe- 类（按钮本身），以及处于 scribe- 容器内部。 */
-:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)),
-:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)) {
-	transition: background-color var(--scribe-control-motion, 120ms ease), color var(--scribe-control-motion, 120ms ease);
+:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):where(:not(.scribe-skill-directory-content button)),
+:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):where(:not(.scribe-skill-directory-content button)) {
+	transition: background-color var(--scribe-control-motion, var(--scribe-control-motion-default)), color var(--scribe-control-motion, var(--scribe-control-motion-default));
 }
 
 /* 普通控件：悬停浅染，按下加深 */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):hover:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)),
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):hover:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)) {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):hover:where(:not(.scribe-skill-directory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):hover:where(:not(.scribe-skill-directory-content button)) {
 	background-color: var(--scribe-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):active:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)),
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):active:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)) {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):active:where(:not(.scribe-skill-directory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):not(.mod-cta, .mod-warning, .scribe-settings-tab, .scribe-ui-button, .scribe-ui-input, .scribe-ui-popup-item, .scribe-annotation-icon, :disabled):active:where(:not(.scribe-skill-directory-content button)) {
 	background-color: var(--scribe-active);
 }
 
 /* 主按钮：强调色朝文字色混合，明暗主题下都比常态更"实" */
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)),
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)) {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover:where(:not(.scribe-skill-directory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):hover:where(:not(.scribe-skill-directory-content button)) {
 	background-color: var(--scribe-legacy-accent-hover);
 }
 
-:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)),
-:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)) {
+:is([class^="scribe-"], [class*=" scribe-"]):is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active:where(:not(.scribe-skill-directory-content button)),
+:is([class^="scribe-"], [class*=" scribe-"]) :is(button, [role="button"]):is(.mod-cta, .mod-warning):not(:disabled, .scribe-ui-button, .scribe-ui-popup-item):active:where(:not(.scribe-skill-directory-content button)) {
 	background-color: var(--scribe-accent-active);
 }
 
 /* 键盘焦点：任何主题下都看得见的环 */
-:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)),
-:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible:where(:not(:is(.scribe-memory-content, .scribe-skill-directory-content) button)) {
+:where([class^="scribe-"], [class*=" scribe-"]):is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible:where(:not(.scribe-skill-directory-content button)),
+:where([class^="scribe-"], [class*=" scribe-"]) :is(button, .clickable-icon, [role="button"], [role="tab"], [tabindex="0"]):where(:not(.scribe-ui-popup-item)):focus-visible:where(:not(.scribe-skill-directory-content button)) {
 	outline: 2px solid var(--scribe-legacy-accent-hover);
 	outline-offset: 1px;
 }
@@ -4431,7 +4431,6 @@ video.scribe-chat-player {
 	outline-offset: 2px;
 }
 
-.scribe-memory-content.scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions),
 .scribe-goal-modal .scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions),
 .scribe-skill-directory-content.scribe-ui :is(.scribe-ui-dialog-layout, .scribe-ui-dialog-actions) {
 	display: block;
@@ -4447,14 +4446,6 @@ video.scribe-chat-player {
 	overflow-wrap: normal;
 }
 
-.scribe-memory-content.scribe-ui .scribe-ui-empty-state {
-	margin: 1em 0;
-	padding: 0;
-	font: inherit;
-	color: inherit;
-}
-
-.scribe-memory-editor.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
 .scribe-goal-modal .scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child,
 .scribe-skill-directory-content.scribe-ui > .scribe-ui-dialog-layout > .scribe-ui-dialog-actions > .setting-item:first-child {
 	padding-top: var(--scribe-padding-host-modal);
@@ -9715,253 +9706,7 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	font-weight: var(--scribe-weight-semibold);
 }
 
-/* Memory center, settings and chat feedback */
-.modal.scribe-memory-manager.scribe-memory-center-modal {
-	inline-size: min(74em, 96vw);
-}
-
-.scribe-ui.scribe-memory-center {
-	block-size: min(88vh, var(--scribe-dialog-max-height));
-	max-block-size: min(88vh, var(--scribe-dialog-max-height));
-	min-block-size: 0;
-	min-inline-size: 0;
-	overflow: hidden;
-	gap: var(--scribe-space-2);
-}
-
-.scribe-memory-center-header {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-2);
-	min-inline-size: 0;
-}
-
-.scribe-memory-workspace-picker {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--scribe-space-1);
-	min-inline-size: 0;
-	font-size: var(--scribe-font-size-sm);
-}
-
-.scribe-memory-workspace-picker > span {
-	color: var(--scribe-text-muted);
-	white-space: nowrap;
-}
-
-.scribe-memory-feedback {
-	display: flex;
-	flex-wrap: wrap;
-	gap: var(--scribe-space-1) var(--scribe-space-3);
-	color: var(--scribe-text-muted);
-	font-size: var(--scribe-font-size-xs);
-	line-height: var(--scribe-leading-normal);
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-center-tabs {
-	flex-wrap: wrap;
-}
-
-.scribe-memory-tab-panel {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-2);
-	min-inline-size: 0;
-}
-
-.scribe-memory-center .scribe-ui-dialog-body {
-	min-block-size: min(18em, 34vh);
-	overflow: auto;
-}
-
-.scribe-memory-center-layout {
-	display: grid;
-	grid-template-columns: minmax(0, 18em) minmax(0, 1fr);
-	gap: var(--scribe-space-3);
-	align-items: start;
-}
-
-@media (max-width: 720px) {
-	.scribe-memory-center-layout {
-		grid-template-columns: minmax(0, 1fr);
-	}
-}
-
-.scribe-memory-list {
-	list-style: none;
-	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-1);
-	min-inline-size: 0;
-}
-
-.scribe-memory-list-row {
-	inline-size: 100%;
-	justify-content: space-between;
-	text-align: start;
-	white-space: normal;
-}
-
-.scribe-memory-list-main {
-	display: flex;
-	flex-direction: column;
-	min-inline-size: 0;
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-list-main small {
-	color: var(--scribe-text-muted);
-	font-size: var(--scribe-font-size-xs);
-}
-
-.scribe-memory-detail-panel {
-	min-inline-size: 0;
-}
-
-.scribe-memory-detail {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-2);
-	min-inline-size: 0;
-}
-
-.scribe-memory-detail h3,
-.scribe-memory-detail h4,
-.scribe-memory-retro-section h4,
-.scribe-memory-suggestions h4,
-.scribe-memory-merges h4,
-.scribe-memory-skill-targets h4 {
-	margin: var(--scribe-space-2) 0 0;
-}
-
-.scribe-memory-detail-section {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-1);
-	border-block-start: 1px solid var(--scribe-border);
-	padding-block-start: var(--scribe-space-2);
-	min-inline-size: 0;
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-source-row {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-1);
-	min-inline-size: 0;
-}
-
-.scribe-memory-form,
-.scribe-memory-diff,
-.scribe-memory-draft-preview,
-.scribe-memory-retro-section,
-.scribe-memory-suggestions,
-.scribe-memory-changes {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-1);
-	min-inline-size: 0;
-}
-
-.scribe-memory-form {
-	gap: var(--scribe-space-2);
-}
-
-.scribe-memory-form label {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-half);
-	min-inline-size: 0;
-	font-size: var(--scribe-font-size-sm);
-}
-
-.scribe-memory-form > label > :is(.scribe-ui-input, .scribe-ui-textarea, .scribe-ui-select-trigger) {
-	inline-size: 100%;
-}
-
-.scribe-memory-legacy-item {
-	display: flex;
-	flex-direction: column;
-	min-inline-size: 0;
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-legacy-item small {
-	color: var(--scribe-text-muted);
-	font-size: var(--scribe-font-size-xs);
-}
-
-.scribe-memory-retro-status {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--scribe-space-1) var(--scribe-space-2);
-	color: var(--scribe-text-muted);
-	font-size: var(--scribe-font-size-xs);
-}
-
-.scribe-memory-retro-conversations {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-half);
-	max-block-size: 12em;
-	overflow-y: auto;
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
-	padding: var(--scribe-space-1);
-}
-
-.scribe-memory-retro-estimate {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-half);
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
-	background: var(--scribe-surface-subtle);
-	padding: var(--scribe-space-2);
-	font-size: var(--scribe-font-size-xs);
-	line-height: var(--scribe-leading-normal);
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-diff-field {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-half);
-	border-block-start: 1px solid var(--scribe-border);
-	padding-block-start: var(--scribe-space-1);
-	min-inline-size: 0;
-}
-
-.scribe-memory-diff-text {
-	margin: 0;
-	padding: var(--scribe-space-2);
-	max-block-size: 20em;
-	overflow: auto;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	background: var(--scribe-surface-subtle);
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
-	font-size: var(--scribe-font-size-xs);
-	line-height: var(--scribe-leading-normal);
-	user-select: text;
-}
-
-.scribe-memory-draft-target {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: flex-end;
-	gap: var(--scribe-space-2);
-}
-
-.scribe-memory-draft-target label {
-	flex: 1 1 10em;
-}
-
+/* 聊天中的记忆反馈 */
 .scribe-memory-chat-feedback {
 	display: flex;
 	flex-direction: column;
@@ -9993,252 +9738,6 @@ pre.scribe-skill-preview { white-space: pre-wrap; }
 	flex-direction: column;
 	gap: var(--scribe-space-1);
 	min-inline-size: 0;
-}
-
-/* 记忆中心在狭窄窗口中的独立滚动、紧凑布局与可读行高。 */
-.scribe-memory-center-tabs-root {
-	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	min-block-size: 0;
-	min-inline-size: 0;
-}
-
-.scribe-memory-tab-panel {
-	flex: 1 1 auto;
-	min-block-size: 0;
-	overflow: hidden;
-}
-
-.scribe-memory-tab-panel > .scribe-ui-dialog-body,
-.scribe-memory-center .scribe-ui-dialog-body {
-	flex: 1 1 auto;
-	min-block-size: 0;
-	max-block-size: 100%;
-	overflow: auto;
-	overscroll-behavior: contain;
-}
-
-.scribe-ui .scribe-memory-center-tabs {
-	flex-wrap: wrap;
-	gap: var(--scribe-space-half) var(--scribe-space-1);
-	overflow: visible;
-}
-
-.scribe-ui .scribe-memory-center .scribe-settings-tabs .scribe-ui-tab.scribe-settings-tab {
-	height: auto;
-	min-block-size: var(--scribe-control-md);
-	white-space: normal;
-	line-height: var(--scribe-leading-tight);
-	text-align: center;
-}
-
-.scribe-ui .scribe-memory-center .scribe-settings-tabs .scribe-ui-tab.scribe-settings-tab[data-active] {
-	--scribe-button-fill: var(--scribe-surface-selected);
-	--scribe-button-ink: var(--scribe-text);
-	--scribe-button-edge: var(--scribe-accent);
-	background: var(--scribe-button-fill);
-	color: var(--scribe-button-ink);
-	font-weight: var(--scribe-weight-semibold);
-}
-
-.scribe-ui .scribe-ui-button.scribe-memory-list-row[data-size="sm"] {
-	height: auto;
-	min-height: var(--scribe-control-md);
-	block-size: auto;
-	max-block-size: none;
-	white-space: normal;
-	margin-block-end: 0;
-	align-items: flex-start;
-	justify-content: space-between;
-	gap: var(--scribe-space-2);
-	padding-block: var(--scribe-space-1);
-	padding-inline: var(--scribe-space-2);
-	line-height: var(--scribe-leading-normal);
-	white-space: normal;
-	overflow: visible;
-}
-
-.scribe-ui .scribe-ui-button.scribe-memory-list-row[data-size="sm"][data-variant="primary"] {
-	--scribe-button-fill: var(--scribe-surface-selected);
-	--scribe-button-hover: var(--scribe-surface-selected);
-	--scribe-button-pressed: var(--scribe-surface-selected);
-	--scribe-button-ink: var(--scribe-text);
-	--scribe-button-edge: var(--scribe-accent);
-	background: var(--scribe-surface-selected);
-	color: var(--scribe-text);
-	border-inline-start: 3px solid var(--scribe-accent);
-}
-
-.scribe-ui .scribe-memory-list .scribe-memory-list-main {
-	flex: 1 1 auto;
-	gap: 2px;
-	min-block-size: 0;
-	line-height: var(--scribe-leading-tight);
-}
-
-.scribe-ui .scribe-memory-list .scribe-memory-list-main small {
-	color: var(--scribe-text);
-	font-size: var(--scribe-font-size-xs);
-	line-height: var(--scribe-leading-normal);
-	opacity: 0.78;
-}
-
-.scribe-memory-list-badges {
-	display: flex;
-	flex: none;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: var(--scribe-space-half);
-	max-inline-size: 45%;
-}
-
-.scribe-memory-workspace-picker {
-	flex: 1 1 12em;
-	max-inline-size: 100%;
-}
-
-.scribe-memory-workspace-picker .scribe-ui-select-trigger {
-	min-inline-size: 0;
-	max-inline-size: min(26em, 72vw);
-}
-
-.scribe-memory-workspace-picker .scribe-ui-select-value {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.scribe-memory-supersedes {
-	gap: var(--scribe-space-2);
-}
-
-.scribe-memory-superseded-old {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-1);
-	padding: var(--scribe-space-1) var(--scribe-space-2);
-	border: 1px solid var(--scribe-border);
-	border-radius: var(--scribe-radius-md);
-	background: var(--scribe-surface-subtle);
-	min-inline-size: 0;
-}
-
-.scribe-memory-settings {
-	min-block-size: 0;
-}
-
-.scribe-memory-settings > .scribe-ui-dialog-body {
-	display: flex;
-	flex-direction: column;
-	gap: var(--scribe-space-2);
-	flex: 1 1 auto;
-	min-block-size: 0;
-	overflow: auto;
-	overscroll-behavior: contain;
-}
-
-.scribe-memory-settings .scribe-settings-group {
-	padding: var(--scribe-space-2) var(--scribe-space-3);
-	min-inline-size: 0;
-}
-
-.scribe-memory-settings .scribe-settings-group-title {
-	margin-inline: calc(-1 * var(--scribe-space-3));
-	padding-inline: var(--scribe-space-3);
-	min-block-size: var(--scribe-control-md);
-	flex-wrap: wrap;
-	gap: var(--scribe-space-1);
-}
-
-.scribe-memory-settings .setting-item {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--scribe-space-2);
-	padding: var(--scribe-space-2) 0;
-	border: 0;
-	min-inline-size: 0;
-}
-
-.scribe-memory-settings .setting-item-info {
-	flex: 1 1 12em;
-	min-inline-size: 0;
-	margin: 0;
-}
-
-.scribe-memory-settings .setting-item-name {
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-settings .setting-item-description {
-	line-height: var(--scribe-leading-normal);
-	overflow-wrap: anywhere;
-}
-
-.scribe-memory-settings .setting-item-control {
-	display: flex;
-	flex: 0 1 auto;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: flex-end;
-	gap: var(--scribe-space-1);
-	min-inline-size: 0;
-	max-inline-size: 100%;
-	margin: 0;
-}
-
-@media (max-width: 600px) {
-	.scribe-memory-center-header,
-	.scribe-memory-feedback,
-	.scribe-memory-center .scribe-source-controls {
-		gap: var(--scribe-space-1);
-	}
-
-	.scribe-memory-center .scribe-source-controls > .scribe-ui-input,
-	.scribe-memory-center .scribe-source-controls > .scribe-ui-select,
-	.scribe-memory-center .scribe-source-controls > .scribe-ui-select-trigger {
-		flex: 1 1 9em;
-		min-inline-size: 0;
-		max-inline-size: 100%;
-	}
-
-	.scribe-memory-center-layout {
-		gap: var(--scribe-space-2);
-	}
-
-	.scribe-memory-center .scribe-ui-dialog-body {
-		padding-inline-end: var(--scribe-space-1);
-	}
-
-	.scribe-memory-settings .scribe-settings-group {
-		padding: var(--scribe-space-2);
-	}
-
-	.scribe-memory-settings .scribe-settings-group-title {
-		margin-inline: calc(-1 * var(--scribe-space-2));
-		padding-inline: var(--scribe-space-2);
-	}
-
-	.scribe-memory-settings .setting-item {
-		align-items: flex-start;
-		gap: var(--scribe-space-1);
-	}
-
-	.scribe-memory-settings .setting-item-info {
-		flex-basis: 100%;
-	}
-
-	.scribe-memory-settings .setting-item-control {
-		justify-content: flex-start;
-		flex-basis: 100%;
-	}
-
-	.scribe-memory-settings .setting-item-control > .scribe-ui-input:not([type="checkbox"]) {
-		flex: 1 1 8em;
-		min-inline-size: 0;
-		max-inline-size: 100%;
-	}
 }
 
 /* @scribe-ui:start */

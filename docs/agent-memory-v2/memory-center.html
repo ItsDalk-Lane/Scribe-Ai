@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
-<title>记忆中心 · Scribe Ai 交互原型</title>
+<title>记忆中心 · Scribe Ai 旧版交互原型</title>
 <style>
 :root{color-scheme:light dark;--bg:#eeeef2;--paper:#fff;--soft:#f7f7fa;--ink:#22232b;--dim:#696a79;--line:#e5e5ed;--ac:#694fc0;--mark:#eeebfa;--green:#157055;--warn:#a75417;--red:#b3334c;--font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
 @media(prefers-color-scheme:dark){:root{--bg:#19191e;--paper:#25252c;--soft:#2b2b33;--ink:#efeff5;--dim:#b1b2bf;--line:#41414c;--ac:#baa4ff;--mark:#3a3357;--green:#79d9af;--warn:#f2b170;--red:#ff95a6}}
@@ -15,14 +15,14 @@
 </head>
 <body>
 <main>
-<header class="row"><div class="logo" id="logo"></div><h1>记忆中心</h1>
+<header class="row"><div class="logo" id="logo"></div><h1>记忆中心 · 旧版原型</h1>
 <label class="scope"><span>当前工作区</span><select id="workspace" aria-label="当前工作区"><option>写作工作室</option><option>产品研发</option><option>库根工作区</option></select></label>
 <div class="row push"><button data-action="newpin" id="newpin">新增常驻</button><button data-action="new" class="primary">＋ 新增记忆</button></div></header>
 <nav id="nav" aria-label="功能页"></nav>
 <div id="page" class="body"></div>
 <div id="bottom" class="bottom"></div>
 </main>
-<footer class="row spread"><span>Scribe Ai 交互原型　示例数据仅在本页临时保存，不连接模型或笔记库。</span><button class="link" data-action="reset">重置演示</button></footer>
+<footer class="row spread"><span>旧版交互示例　数据仅在本页临时保存，不连接模型或笔记库。现行设置见<a href="../guide/workflows/memory-v2.md">记忆指南</a>。</span><button class="link" data-action="reset">重置演示</button></footer>
 <dialog id="modal" aria-labelledby="dlgTitle"></dialog>
 <div id="toast" class="pop" role="status" hidden></div>
 <script>
@@ -108,7 +108,7 @@ function config(){
 panel('<h2>记忆设置</h2><p class="note">本地演示只改变下方的估算与预览，刷新页面可恢复初始值。</p>'+
  '<form id="cfg"><div class="split"><label><input id="master" type="checkbox" '+(master?'checked':'')+'>启用记忆</label><small>影响所有入口</small></div>'+
  '<div class="row spread section"><h3>加载预算</h3><select aria-label="配置范围" id="settingScope"><option value="all">全库默认值</option><option value="local" '+(by[w]?'selected':'')+'>仅'+w+'</option></select></div><div id="limits"></div>'+
- '<h3 class="section">后台与深度模型</h3><p class="sub">模拟状态为未授权。真实产品需分别配置接收方、费用与用量上限。</p>'+
+ '<h3 class="section">后台与深度模型</h3><p class="sub">这里演示旧版授权和额度设置，未连接实际接收方。</p>'+
  '<div class="actions"><button class="primary" type="submit">保存设置</button><button type="button" id="inherit">此工作区恢复继承</button></div></form>');
 function load(){
 const local=$('settingScope').value==='local',s=local?settings():defaults;

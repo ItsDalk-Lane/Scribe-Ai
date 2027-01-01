@@ -6,8 +6,8 @@ import { MemoryV2Error, type MemoryV2Record } from '../../orchestration/memoryV2
 import type { MemoryV2WritePreview } from '../../orchestration/memoryV2/toolTypes';
 import { Action, Check, dateText, reasonText, recordTitle, scopeLabel, statusLabel, t, useRead, type CenterData } from './CenterShared';
 import { pendingContexts } from './dispatchView';
-import { memoryWorkspaceRoot } from '../memory/memoryCommon';
-import { MemoryHistoryTab } from '../memory/MemoryHistoryTab';
+import { memoryWorkspaceRoot } from './memoryCommon';
+import { MemoryHistoryTab } from './MemoryHistoryTab';
 import { CenterQueue } from './CenterQueue';
 import { CenterExtraction } from './CenterExtraction';
 import { CenterSuggestions, CenterTopics } from './CenterTopics';

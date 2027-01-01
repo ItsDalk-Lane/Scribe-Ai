@@ -19,7 +19,7 @@ void test('Obsidian language selects command titles, skill UI, goals and named p
 	const { goalText } = await import('../useChatGoal');
 	const { previewMcpImport } = await import('../../tools/external/mcpConfig');
 	const { skillDiagnostic } = await import('../skills/skillDiagnostics');
-	const { MAX_GOAL_LENGTH } = await import('../chatGoal');
+	const { MAX_GOAL_LENGTH } = await import('../../orchestration/chatGoal');
 
 	const seen = new Map<string, ReturnType<typeof uiText>>();
 	for (const example of [

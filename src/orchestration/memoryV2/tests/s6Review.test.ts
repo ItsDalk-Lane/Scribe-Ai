@@ -84,7 +84,7 @@ void test('S6 M07 一次失败后重发成功与取消、未确认严格分开�
 
 void test('保存重开保留旧版导入目录，丢弃过期的设置预览，不改变 V2 配置', async () => {
 	const { normalizeSettings } = await import('../../settings/defaults');
-	const { memoryRoots } = await import('../../memory/settings');
+	const { memoryRoots } = await import('../../settings/legacyMemory');
 	const previous = {
 		memory: { enabled: true, root: '旧版资料', historicalRoots: ['更早的资料'] },
 		legacyMemoryPreview: { enabled: true, recall: { budgetTokens: 500, experienceBudgetTokens: 2400, limit: 7 } },

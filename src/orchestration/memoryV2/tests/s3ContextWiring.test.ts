@@ -109,7 +109,7 @@ export function openS3Host(t: TestContext, app: App, cwd: string, memory: Memory
 	});
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { sessions.dispose(); });
 	return { settings, requests, sessions, coordinator, registry, get attempts() { return attempts; }, settingsObject: settings };
 }
@@ -732,7 +732,7 @@ void test('S7 M07/M11/M14 默认三条已满，两次真实插话后并行结果
 	async function steer(i: number) {
 		const id = 'full-steer-' + i;
 		const instruction = i === 1 ? '补充发布前检查风险的负责人。' : '补充发布前检查风险的签收单。';
-		await env.store.enqueue(conversationId, { id, request: { conversationId, instruction, refs: [] }, destination });
+		await host.sessions.enqueue(conversationId, { id, request: { conversationId, instruction, refs: [] }, destination });
 		const queued = (await env.store.getQueued(conversationId)).find(item => item.id === id);
 		assert.ok(queued?.request.memoryV2Grant);
 		const pending = host.sessions.steer(taskId, queued);

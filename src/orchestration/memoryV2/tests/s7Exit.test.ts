@@ -5,7 +5,7 @@ import { realpath, readdir, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { mockModalHost } from '../../../interaction/tests/modalHost';
 import { fixture } from '../../../runtime/tests/agentFixture';
-import { normalizeMemorySettings } from '../../memory/settings';
+import { normalizeMemorySettings } from '../../settings/legacyMemory';
 import { normalizeSettings } from '../../settings/defaults';
 import { createConversationStore } from '../../storage/conversationStore';
 import { selectedMemoryPipeline, createMemoryLifetime } from '../runtime';
@@ -24,7 +24,11 @@ for(const mode of ['fresh','upgraded','legacy','rollback'] as const){
 		const settings=normalizeSettings(mode==='fresh'?null:{memory:normalizeMemorySettings(old),...(mode!=='upgraded'?{memoryV2:{runtime:'legacy',rolledBackFromV2:mode==='rollback'}}:{})});
 		const expected=mode==='legacy'||mode==='rollback'?'disabled':'v2';
 		assert.equal(selectedMemoryPipeline(settings),expected);
-		assert.equal(createMemoryLifetime(settings).active('legacy'),false);
+		const lifetime = createMemoryLifetime(settings);
+		assert.equal(lifetime.active('legacy'), false);
+		assert.equal(lifetime.available('extract'), expected === 'v2');
+		// @ts-expect-error 旧用途不能再注册，旧调用方在运行时也不能通过。
+		assert.equal(lifetime.available('legacy'), false);
 		const store=createConversationStore(join(f.cwd,'test-run'));
 		const s=createServices(f.app,settings,{id:'scribe-ai',name:'Scribe',version:'1.2.5',minAppVersion:'1.0.0'} as never,store,{
 			memoryScope:TEST_DEVICE,signWorkspace:()=>'',workspaceReceipt:()=>undefined,workspaceRecord:undefined,
@@ -32,14 +36,16 @@ for(const mode of ['fresh','upgraded','legacy','rollback'] as const){
 		} as never,join(f.cwd,'cache'),async()=>{},{} as never,async()=>{},async()=>{});
 		t.after(async()=>{await s.memoryRuntime?.stop('unload');s.orchestration.sessions.dispose();s.retrieval.dispose();s.knowledge.dispose();});
 		assert.equal(!!s.memoryV2,expected==='v2');
-		assert.ok(!s.longTermMemory&&!s.memoryRetrospective&&!s.memoryConsolidation&&!s.memoryConsolidationTrigger);
+		for (const key of ['longTermMemory', 'memoryRetrospective', 'memoryConsolidation', 'memoryConsolidationTrigger']) {
+			assert.equal(key in s, false);
+		}
 		if(s.memoryV2){
 			const lib=(await s.memoryV2.getSettings({actor:TEST_DEVICE})).library;
 			assert.equal(lib.masterEnabled,false);
 			assert.deepEqual([lib.residentLines,lib.residentBytes,lib.recallBudgetTokens,lib.recallLimit],[200,25000,800,3]);
 			assert.ok(!lib.deepAuthorized);
 		}
-		await s.orchestration.conversations.enqueue('test',{id:'q',request:{conversationId:'test',instruction:'请保留本条虚构指示',refs:[]}});
+		await s.orchestration.sessions.enqueue('test',{id:'q',request:{conversationId:'test',instruction:'请保留本条虚构指示',refs:[]}});
 		const q=(await store.getQueued('test'))[0]!;
 		assert.equal(q.request.memoryGrant,undefined);
 		assert.ok(q.request.memoryV2Disabled||q.request.memoryV2Grant?.purposes.read.decision==='denied');

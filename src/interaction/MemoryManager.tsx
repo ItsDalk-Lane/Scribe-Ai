@@ -1,7 +1,6 @@
 import type ScribeAiPlugin from '../main';
-import type { MemoryCenterTab } from './memory/MemoryCenter';
-import { memoryWorkspaceRoot, type MemoryHost } from './memory/memoryCommon';
-import { normalizeWorkspacePath } from '../orchestration/memory/paths';
+import { memoryWorkspaceRoot, type MemoryHost } from './memoryV2/memoryCommon';
+import { normalizeWorkspacePath } from '../orchestration/settings/memoryPaths';
 import { openMemoryV2Center, memoryV2ContextForApp } from './memoryV2/MemoryV2Center';
 import { Notice } from 'obsidian';
 import { selectUiText } from './uiLanguage';
@@ -9,7 +8,7 @@ import { tr } from './locales/translate';
 import { confirmAction } from './ConfirmModal';
 import { memoryRolledBackFromV2 } from '../orchestration/memoryV2/runtime';
 
-export type { MemoryCenterTab };
+export type MemoryCenterTab = 'preferences' | 'decisions' | 'experiences' | 'history' | 'pending' | 'suggestions' | 'changes';
 
 interface V2Target {
 	memoryTab?: 'list' | 'sent' | 'history' | 'settings';

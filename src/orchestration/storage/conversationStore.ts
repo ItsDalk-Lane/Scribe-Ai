@@ -16,9 +16,9 @@ import { archiveBlocks, archiveDecoder, archiveDigest, archiveFlag, archiveSuffi
 import { pipeline } from 'node:stream/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { parseChatGoal } from '../../interaction/chatGoal';
-import { matchesApprovedPlan, parsePlanMarkdown, planRevision, submittedPlan } from '../../interaction/chatPlan';
-import type { PlanDraft } from '../../interaction/chatPlan';
+import { parseChatGoal } from '../chatGoal';
+import { matchesApprovedPlan, parsePlanMarkdown, planRevision, submittedPlan } from '../chatPlan';
+import type { PlanDraft } from '../chatPlan';
 import { SAVED_SHELL_JOB_LIMIT } from '../../tools/external/shellJobs';
 import type { SavedShellJob } from '../../tools/external/shellJobs';
 import { sameVersion } from '../../tools/support/pathUtils';

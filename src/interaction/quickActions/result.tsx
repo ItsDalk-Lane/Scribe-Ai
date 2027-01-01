@@ -2,12 +2,13 @@ import { tr } from '../locales/translate';
 import { ButtonComponent, Component, htmlToMarkdown, MarkdownRenderer, Modal, Notice, setTooltip } from 'obsidian';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type ScribeAiPlugin from '../../main';
+import { maskMarkdownLiterals } from '../../orchestration/markdownLiterals';
 import { streamQuickAction, type QuickReceiver } from '../../orchestration/quickAction';
 import type { AnnotationKind } from '../../orchestration/annotations/model';
 import type { QuickAction } from '../../orchestration/settings/quickActions';
 import { Button } from '../../ui/Button';
 import { createModalContentRoot } from '../../ui/host/createModalContentRoot';
-import { deferChatMediaEmbeds, maskMarkdownLiterals } from '../chatMedia';
+import { deferChatMediaEmbeds } from '../chatMedia';
 import { errorText } from '../skills/dialog';
 import { quickModelLabel } from './actionEditor';
 

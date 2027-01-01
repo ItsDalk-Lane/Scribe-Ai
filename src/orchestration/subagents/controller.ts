@@ -8,7 +8,7 @@ import { normalizeSubagentSettings, BUILTIN_SUBAGENT_ROLES } from '../settings/s
 import { inheritedMessages } from '../context/memoryHistory';
 import { historicalMessages, manualSummaryContext } from '../context/conversationHistory';
 import { foldCompletedReceipts } from '../context/receiptProjection';
-import { validGoalRef } from '../../interaction/chatGoal';
+import { validGoalRef } from '../chatGoal';
 import { replayConversation } from '../storage/taskStore';
 import { canResumeRun, pauseRun, wasSharedRef } from '../runResume';
 import { subagentSubmissionInstruction } from '../../tools/subagentTools';

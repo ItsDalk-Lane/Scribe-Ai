@@ -58,7 +58,7 @@ function stubContext(overrides: Partial<RunContext> = {}): RunContext {
 }
 
 void test('all user-facing system prompts are English, include the user-language rule, and dynamically name the UI status language', () => {
-	const modes = ['chat', 'focused', 'dialog', 'child'] as const;
+	const modes = ['chat', 'dialog', 'child'] as const;
 	const cases = [
 		{ ui: 'en' as const, name: 'English' },
 		{ ui: 'zh-CN' as const, name: 'Simplified Chinese' },
@@ -140,10 +140,24 @@ void test('contextBuilder isolates per-run uiLanguage across concurrent sessions
 	});
 	const wsReq = await builder.build(wsCtx, [{ role: 'user', content: 'Inspect src/index.ts' }], 32_000);
 	const dlgReq = await builder.build(dialogCtx, [{ role: 'user', content: 'Explain CRDTs' }], 32_000);
+	const childCtx = stubContext({
+		uiLanguage: 'zh-TW',
+		subagentId: 'sub-iso-1',
+		task: {
+			id: 'child-task',
+			status: 'running',
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+			request: { conversationId: 'conv-child', instruction: '核对笔记要点', refs: [] },
+		},
+	});
+	const childReq = await builder.build(childCtx, [{ role: 'user', content: '核对笔记要点' }], 32_000);
 	assert.match(wsReq.system ?? '', /in Traditional Chinese \(the current UI language\)/u);
 	assert.equal(han.test(wsReq.system ?? ''), false);
 	assert.match(dlgReq.system ?? '', /in Simplified Chinese \(the current UI language\)/u);
 	assert.equal(han.test(dlgReq.system ?? ''), false);
+	assert.match(childReq.system ?? '', /in Traditional Chinese \(the current UI language\)/u);
+	assert.equal(han.test(childReq.system ?? ''), false);
 });
 
 void test('normalizeModelIntent, fallbackToolIntent, and splitResponseIntent enforce UI language while preserving paths/URLs/code', () => {

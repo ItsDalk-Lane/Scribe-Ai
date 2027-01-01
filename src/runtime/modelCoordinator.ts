@@ -4,11 +4,12 @@ import { redactModelError } from '../communication/requestSnapshot';
 import { diagnostics } from '../communication/diagnostics';
 import type { RequestCapture } from '../communication/diagnostics';
 import { sanitizeMemoryToolInput } from '../orchestration/memoryV2/sanitize';
-import { reportGoalToolName } from '../interaction/chatGoal';
+import { reportGoalToolName } from '../orchestration/chatGoal';
 import { contextUsage } from '../orchestration/context/promptContext';
 import { setTimeout as delay } from 'node:timers/promises';
 import { collaborationUpdatePrefix, ContextBudgetError, inputBytes } from '../orchestration/context/contextBuilder';
 import { SkillAccessChangedError, SkillSteeringError } from '../skills/mentions';
+import { createRequestToolScope, declaredToolNames } from '../tools/toolScope';
 import { ContextOverflowError, RetryableModelError } from '../types';
 import type { ContextBuilder, ModelCoordinator, ModelRequest, ModelService, ReportedUsage, StreamBatch, StreamDelta } from '../types';
 import { auditUsage, modelUsageAttempts } from './modelUsageAttempts';
@@ -226,10 +227,14 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 						await input.onTransmission?.(address);
 					},
 					onDispatch: async (address, send) => {
-						await usage.transmitted(address, ctx.signal, send);
 						sentNow = transmitted = true;
-						await input.onDispatch?.(address, send, { requestId: messageId, attempt: attemptIndex });
-						await input.commitTools?.();
+						try {
+							await usage.transmitted(address, ctx.signal, send);
+						} finally {
+							// 上次用量保存失败也不能抹去本次已发生的派发，原错误仍交由传输层处理。
+							if (input.onDispatch) await input.onDispatch(address, send, { requestId: messageId, attempt: attemptIndex });
+							else await input.commitTools?.();
+						}
 					},
 					maxRetries: 0,
 					beforeSend: async (address: string, destinationFingerprint?: string, routeFingerprint?: string, search?: string) => {
@@ -504,15 +509,9 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 					ctx.resumeEvidence?.accept(request.messages);
 					await ctx.promptContext?.acceptNotes(request.messages);
 					await ctx.skillRun?.accept(request.messages);
-					const offeredNames = request.toolExecutionAllowList
-						? new Set(request.toolExecutionAllowList)
-						: new Set(request.tools.map(({ name }) => name));
-					if (!request.toolExecutionAllowList) {
-						for (const message of request.messages) {
-							for (const name of message.toolsRemoved ?? []) offeredNames.delete(name);
-							for (const tool of message.toolsAdded ?? []) offeredNames.add(tool.name);
-						}
-					}
+					const toolScope = request.toolScope ?? createRequestToolScope({
+						direct: request.toolExecutionAllowList ?? declaredToolNames(request),
+					});
 					const deliveredResults = new Set((ctx.inbox?.() ?? []).flatMap((note) => {
 						if (note.kind !== 'result' || note.review?.status !== 'passed') return [];
 						const text = collaborationUpdatePrefix + JSON.stringify([note]);
@@ -520,10 +519,10 @@ export function createModelCoordinator(service: Pick<ModelService, 'stream' | 'c
 							section.tag === 'collaboration-update' && section.text === text)) ? [note.id] : [];
 					}));
 					return { ...response, id: messageId, attempt: requested - 1, send: capture?.lastDispatch?.send ?? Math.max(0, (capture?.sends ?? 1) - 1),
-						deliveredResults, toolsAvailable: request.tools.length > 0,
+						deliveredResults, toolsAvailable: !toolScope.unavailable && toolScope.direct.size > 0,
 						...(request.calculationDelivery && { calculationDelivery: true as const }),
-						offeredTools: offeredNames,
-						goalReportRequired: [...offeredNames].includes(reportGoalToolName) ? true : undefined };
+						toolScope,
+						goalReportRequired: toolScope.direct.has(reportGoalToolName) ? true : undefined };
 				} catch (error) {
 					const { response: http } = attempt.capture ?? {};
 					delete attempt.capture;

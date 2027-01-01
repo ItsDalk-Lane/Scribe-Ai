@@ -4,7 +4,7 @@ import { Select, SelectOption } from '../../ui/Select';
 import { tr } from '../locales/translate';
 import { estimateTextTokens } from '../../orchestration/memoryV2/budget';
 import { describeSource, legacySourceRef, queryFromLocator } from '../../orchestration/memoryV2/sources';
-import { taskRequestUserText, userMessageText } from '../../orchestration/memory/userText';
+import { taskRequestUserText, userMessageText } from '../../orchestration/memoryV2/userText';
 import { MemoryV2Error, type MemoryV2Record, type MemoryV2Source, type MemoryV2PurgePreview, type MemoryV2Relation } from '../../orchestration/memoryV2/types';
 import { Action, Check, dateText, kindLabel, loadingMode, reasonText, recordTitle, scopeLabel, statusLabel, t, useRead, verification, workspaceLabel, type CenterData } from './CenterShared';
 import { CenterLastRequest } from './CenterLastRequest';

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import { reportGoalToolName } from '../../interaction/chatGoal';
+import { reportGoalToolName } from '../../orchestration/chatGoal';
 import { createRunContext } from '../../orchestration/runContext';
 import { createTask } from '../../orchestration/taskManager';
 import { createToolRegistry } from '../../tools';

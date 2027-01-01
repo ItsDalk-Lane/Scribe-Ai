@@ -1,6 +1,6 @@
 import { obsidianSearchToolName } from './workspaceTools';
 import { workspaceToolDescription } from '../orchestration/context/workspacePrompt';
-import { reportGoalToolName } from '../interaction/chatGoal';
+import { reportGoalToolName } from '../orchestration/chatGoal';
 import { chatTaskToolNames } from './chatTaskTools';
 import { conversationToolNames } from './conversationTools';
 import { planToolNames } from './planTools';
@@ -10,7 +10,7 @@ import type { RunContext, ToolContext, ToolDefinition } from '../types';
 
 /** 发送与执行共用的场景字段，避免两处各自判断出现分歧。 */
 export type ToolScene = Pick<ToolContext, 'task' | 'permissions' | 'skillRun' | 'chatTasks' | 'plan'
-	| 'goalReport' | 'recall' | 'knowledge' | 'memory' | 'memoryAuthorized' | 'memoryV2' | 'memoryV2Access' | 'historySearch' | 'conversationTools' | 'subagents' | 'subagentId' | 'sideChat' | 'automationDraft'>
+	| 'goalReport' | 'recall' | 'knowledge' | 'memoryAuthorized' | 'memoryV2' | 'memoryV2Access' | 'historySearch' | 'conversationTools' | 'subagents' | 'subagentId' | 'sideChat' | 'automationDraft'>
 	& { canDescribeTool?: RunContext['canDescribeTool'] };
 
 /** 本场景可用的工具。执行按需调用时重新算一遍，权限中途变化立即生效。 */

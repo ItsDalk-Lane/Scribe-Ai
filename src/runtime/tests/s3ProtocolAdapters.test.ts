@@ -155,7 +155,7 @@ async function createProtocolVault(t: test.TestContext, options: ProtocolHostOpt
 		createAgent: bindAgent(createAgentLoop(coordinator, tools)),
 	};
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { app, cwd, transcripts, store, memory, settings, sessions, models };
 }

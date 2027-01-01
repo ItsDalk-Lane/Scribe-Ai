@@ -13,17 +13,16 @@ import { createRunPromptContext } from './context/promptContext';
 import { createRecall, workspaceKey } from './semantic/recall';
 import { createKnowledgeCommandCall, createKnowledgeRun } from './knowledge/chatRun';
 import type { KnowledgeHost } from './knowledgeHost';
-import type { LongTermMemoryService } from './memory/runtime';
-import { memoryGrantWasDenied } from './memory/grant';
 import { createDirectoryRules } from './context/writingRules';
 import type { LocalState } from './storage/localState';
 import { guardModelConnection, queuedModelDestination, sameQueuedDestination, withPreparedModels } from './settings/modelConnection';
-import { confirmedGoalReport, goalCommandCallPrefix, goalExitCommand, hasMechanicalGoalCriteria } from '../interaction/chatGoal';
+import { confirmedGoalReport, goalCommandCallPrefix, goalExitCommand, hasMechanicalGoalCriteria } from './chatGoal';
+import { createChatGoalScheduler } from './chatGoalScheduler';
 import { configuredShellTool } from '../tools/external/shellTool';
 import { FOREGROUND_WAIT_MS } from '../tools/external/shellJobs';
-import type { ChatGoal } from '../interaction/chatGoal';
+import type { ChatGoal } from './chatGoal';
 import { reviewGoalCompletion } from './context/goalReview';
-import { matchesApprovedPlan, submittedPlan } from '../interaction/chatPlan';
+import { matchesApprovedPlan, submittedPlan } from './chatPlan';
 import { connectPlanRun } from './context/planRun';
 import { obsidianSearchToolName } from '../tools/workspaceTools';
 import { chatTaskReadTools } from '../tools/chatTaskTools';
@@ -51,7 +50,7 @@ import { createVideoAnalysis } from './context/videoAnalysis';
 import { transcodableVideo } from './context/videoEncoding';
 import { videoSourceKind, videoSources } from './context/videoAttachments';
 import { conversationHistory, historyAfterFreshPlan, runsAfterManualCompaction, sideReferenceCount } from './context/conversationHistory';
-import { committedMemoryV2State, contextDeliveryKey, latestDelivery } from './context/contextDelivery';
+import { latestDelivery, restoreDeliveryState } from './context/contextDelivery';
 import { memoryV2ReceiptMarker } from './memoryV2/toolReceipts';
 import { sanitizeMessageMemoryArgs } from './memoryV2/sanitize';
 import { createHistorySummarizer, searchHistory } from './context/historySummary';
@@ -81,7 +80,7 @@ import type { ModelRequestSnapshot } from '../types';
 import { createFileTally } from './context/fileTally';
 import type { HookTurn } from './automation/hookRules';
 import type {
-	ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskMemoryGrant, TaskRequest,
+	ConversationEntry, ConversationSnapshot, ConversationStore, ConversationSummary, ExecutionMode, ModelService, QueuedMessage, QueuedModelDestination, RunContext, RunObserver, RunState, RuntimeLayer, SavedMediaAnalysisItem, SavedRun, ScribeSettings, SessionController, SkillMention, Task, TaskRequest,
 } from '../types';
 
 type SideRuntime = ReturnType<typeof createSideRuntime> & {
@@ -173,8 +172,6 @@ function failedRun(task: Task, signal: AbortSignal, error: unknown): RunState {
 		error: signal.aborted ? undefined : error instanceof Error ? error.message : String(error),
 	};
 }
-
-const memoryGrantWrappedStores = new WeakSet<object>();
 
 async function runTask(
 	task: Task,
@@ -470,7 +467,6 @@ async function runTask(
 				}
 				: undefined;
 			ctx.reasoningLevels = models?.thinkingOptions?.(selection).levels;
-			ctx.memoryGrantRequired = true;
 			ctx.previousWorkspace = saved.runs.at(-1)?.request.workspace ?? (saved.runs.length ? vaultWorkspace(vaultRoot) : undefined);
 			if (!generic && annotations) {
 				const sharedNotes = new Map<string, [number, number] | undefined>();
@@ -647,10 +643,6 @@ async function runTask(
 				const keep=(item:{kind:string})=>sharedChat || item.kind.startsWith('memory-v2');
 				// 续做时沿用被续做那一轮自己的记录：内容不变就不重复写。
 				const own = restored ? loaded.runs.at(-1)?.deliveries?.filter(keep) : undefined;
-				const ownV2 = committedMemoryV2State(own);
-				const seeded = (kind: 'tasks' | 'materials' | 'skills' | 'mcp' | 'recall' | 'directory-rules' | 'images' | 'knowledge' | 'memory-receipts' | 'receipt-fold') => {
-					const latest = latestDelivery(own, kind); return latest && contextDeliveryKey(latest);
-				};
 				ctx.delivered = {
 					saved: new Map(deliveredRuns.flatMap((run) => run.deliveries?.length ? [[run.state.taskId, run.deliveries.filter(keep)] as const] : [])),
 					record: async deliveries => {
@@ -658,12 +650,8 @@ async function runTask(
 						if (visible.length) await conversations.append(conversationId,
 							visible.map(delivery => ({type:'context-delivery',taskId:task.id,delivery})));
 					},
-					...(own?.length && { committed: { tasks: seeded('tasks'), materials: seeded('materials'), skills: seeded('skills'), mcp: seeded('mcp'),
-						recall: seeded('recall'), 'directory-rules': seeded('directory-rules'), images: seeded('images'), knowledge: seeded('knowledge'),
-						'memory-receipts': seeded('memory-receipts'), 'receipt-fold': seeded('receipt-fold'),
-						...(ownV2.signature ? { 'memory-v2': ownV2.signature } : {}) } }),
-					...(ownV2.attemptKeys.length && { committedAttempts: new Set(ownV2.attemptKeys) }),
 				};
+				restoreDeliveryState(ctx.delivered, own);
 			}
 			// 主会话前缀稳定性诊断与缓存保温状态记录：子代理、侧聊与笔记审查隔离，不共享基准。
 			if (!child && !side && !sideSnapshot && intent !== 'review') {
@@ -1027,7 +1015,6 @@ export function createSessionController(
 	/** 笔记批注：引用笔记时把批注段落紧接在笔记原文之后。 */
 	annotations?: Pick<import('./annotations/service').AnnotationService, 'block' | 'prepareEdit' | 'checkUnboundEdit'>,
 	getUiLanguage?: () => UiLanguage,
-	_retiredMemory?: LongTermMemoryService,
 	knowledge?: KnowledgeHost,
 	/** 主聊天打开旧会话时提前准备已授权 MCP 连接（不阻塞打开、不调用工具）。 */
 	mcp?: Pick<import('../tools/external/mcp').McpManager, 'prepareSaved'>,
@@ -1036,9 +1023,8 @@ export function createSessionController(
 ): SessionController {
 	let disposed = false;
 	const loadedMode = selectedMemoryPipeline(settings);
-	const runtimeActive = (mode: 'legacy' | 'v2') => !disposed && loadedMode === mode
-		&& selectedMemoryPipeline(settings) === mode && (memoryRuntime?.active(mode) ?? true);
-	const memoryV2Active = () => Boolean(memoryV2) && runtimeActive('v2');
+	const memoryV2Active = () => Boolean(memoryV2) && !disposed && loadedMode === 'v2'
+		&& selectedMemoryPipeline(settings) === 'v2' && (memoryRuntime?.active('v2') ?? true);
 	if (models && thinkingOptions && !models.thinkingOptions) models = { ...models, thinkingOptions };
 	// 主装配已提供动态授权。独立会话构造时同样只允许实时收窄。
 	if (!memoryRuntime && memoryV2Active()) memoryV2?.setAuthorizationProvider?.(() => ({
@@ -1054,7 +1040,7 @@ export function createSessionController(
 		delete request.memoryV2Grant;
 	}
 	function retainDenial(target:TaskRequest, original:TaskRequest) {
-		if (memoryGrantWasDenied(original) || original.memoryGrant?.allowed===false || original.memoryV2Disabled ||
+		if (original.memoryGrant?.allowed===false || original.memoryV2Disabled ||
 			!memoryV2Active()) target.memoryV2Disabled=true;
 	}
 	async function captureV2ForRequest(request: TaskRequest, capturedBy: 'submit' | 'queue' | 'steer', destination?: QueuedModelDestination, options: {
@@ -1133,49 +1119,6 @@ export function createSessionController(
 				console.error('Scribe Ai 记忆会话来源复核失败。');
 			}
 		}
-	}
-	let restoreEnqueue: (() => void) | undefined;
-	if (conversations && typeof conversations.enqueue === 'function' && !memoryGrantWrappedStores.has(conversations)) {
-		memoryGrantWrappedStores.add(conversations);
-		// 保存原方法的身份以便卸载时还原。下方两次转发均显式绑定原存储对象。
-		// eslint-disable-next-line @typescript-eslint/unbound-method -- 仅保留方法身份，调用处显式传入原存储对象。
-		const originalEnqueue = conversations.enqueue;
-		const enqueue: ConversationStore['enqueue'] = async (id, message) => {
-			if (disposed) return originalEnqueue.call(conversations, id, message);
-			retainDenial(message.request,message.request);
-			const legacySnapshot = message.request.memoryGrant !== undefined || memoryGrantWasDenied(message.request);
-			const destination = message.destination
-				?? queuedModelDestination({ providerId: settings.providerId, model: settings.model }, models?.modelConnection);
-			delete message.request.memoryGrant;
-			if (memoryV2Active()) {
-				let workspace: Workspace | undefined;
-				try { workspace = await projectLocation(id); } catch { workspace = message.request.workspace; }
-				if (message.request.memoryV2Grant) {
-					// 输入入口已捕获的授权只补齐工作区绑定，不替换既有拒绝或撤销状态。
-					const existing = message.request.memoryV2Grant;
-					let latest = await memoryV2!.getGrant(existing.id).catch(() => undefined);
-					if (!latest) {
-						markUnavailable(message.request);
-					} else {
-						if (message.request.conversationKind !== 'dialog' && !latest.workspaceKey && workspace) {
-							try {
-								const binding = await memoryV2!.resolveWorkspace(workspace);
-								latest = await memoryV2!.bindGrantWorkspace({ actor: memoryOwnerContext() }, latest.id, binding.key);
-							} catch { /* 留给队列启动复核 */ }
-						}
-						message.request.memoryV2Grant = latest;
-					}
-				} else if (!legacySnapshot) {
-					await captureV2ForRequest(message.request, 'queue', destination, { workspace, replace: true });
-				} else markUnavailable(message.request);
-			}
-			return originalEnqueue.call(conversations, id, message);
-		};
-		conversations.enqueue = enqueue;
-		restoreEnqueue = () => {
-			if (conversations.enqueue === enqueue) conversations.enqueue = originalEnqueue;
-			memoryGrantWrappedStores.delete(conversations);
-		};
 	}
 	const activity = createConversationActivity();
 	const active = new Map<string, ManagedRun & { conversationId: string; controller: AbortController; steering: Steering }>();
@@ -1261,6 +1204,7 @@ export function createSessionController(
 			active.delete(taskId);
 			if (activity.activeRun(conversationId)) activity.changed();
 			else activity.indexChanged(conversationId, rewritesHistory);
+			goals.nudge(conversationId);
 		}) };
 	}
 	const savedModes = new Map<string, ExecutionMode>();
@@ -1293,6 +1237,13 @@ export function createSessionController(
 			await checkWorkspace(workspace, localState?.memoryScope);
 			return workspace;
 		} });
+	const goals = createChatGoalScheduler({
+		store: conversations,
+		localState,
+		canStart: (id) => !disposed && !deleting.has(id.toLowerCase()) && !archiving.has(id.toLowerCase())
+			&& !conversationIsBusy(id.toLowerCase()) && !subagents.busy(id),
+		onDefinitionChanged: (id) => { activity.indexChanged(id); },
+	});
 	/** 父对话空闲时用一条来稿新起一轮；忙碌时交给现有的一轮，不打断。 */
 	async function wakeConversation(request: TaskRequest): Promise<'started' | 'busy' | 'unavailable'> {
 		const key = request.conversationId.toLowerCase();
@@ -1373,6 +1324,7 @@ export function createSessionController(
 		activity.forgetReply(id);
 		activity.conversationDeleted(id);
 		subagents.forget(id);
+		goals.forget(id);
 		shellJobs?.forgetConversation(id);
 		models?.resetPrefixSession?.(id);
 		let memoryUpdateFailed = false;
@@ -1532,14 +1484,13 @@ export function createSessionController(
 			}
 		},
 	});
-	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], memoryGrant?: TaskMemoryGrant, requestOverride?: TaskRequest) {
+	function acceptSteering(steering: Steering, message: QueuedMessage, forwarded?: true, evidence?: ReviewEvidence, targetDestination?: SavedRun['destination'], requestOverride?: TaskRequest) {
 		return new Promise<void>((resolve, reject) => {
 			const sourceRequest = requestOverride ?? message.request;
-			const baseRequest = steering.workspace?.mode === 'directory'
+			const request = steering.workspace?.mode === 'directory'
 				? { ...sourceRequest, workspace: steering.workspace, imageSourcePath: undefined, skillNotePaths: [] }
 				: forwarded || sourceRequest.skillNotePaths || !skills ? sourceRequest
 					: { ...sourceRequest, skillNotePaths: skills.notePaths(sourceRequest.refs, '') };
-			const request = memoryGrant ? { ...baseRequest, memoryGrant } : baseRequest;
 			steering.pending.set(message.id, { message, request, resolve, reject, forwarded, evidence, targetDestination });
 			const changed = steering.changed;
 			steering.changed = new AbortController();
@@ -1613,6 +1564,7 @@ export function createSessionController(
 		} : undefined;
 	return {
 		activity,
+		goals,
 		...(localState && workspaceStatus && {
 			workspaceStatus,
 			...(commandExecutionAvailable(settings.shellPreference) && {
@@ -1978,7 +1930,7 @@ export function createSessionController(
 		},
 		submit(request, observer = {}, replaceFromTaskId, { model, rememberConversation, executionMode, goal, requireExistingConversation, interactiveTitle } = {}) {
 			const selection = initialSelection(model);
-			const memoryDeniedAtCapture = memoryGrantWasDenied(request) || request.memoryGrant?.allowed===false || request.memoryV2Disabled;
+			const memoryDeniedAtCapture = request.memoryGrant?.allowed===false || request.memoryV2Disabled;
 			const hasLegacySnapshot = request.memoryGrant !== undefined;
 			const task = mainTask(request, replaceFromTaskId !== undefined);
 			retainDenial(task.request,request);
@@ -2015,6 +1967,54 @@ export function createSessionController(
 			}, replaceFromTaskId !== undefined);
 			return observeInteractiveTurn(submitted, request, interactiveTitle);
 		},
+		async enqueue(id, message) {
+			if (disposed) throw new Error('插件已关闭。');
+			if (message.request.selection) throw new Error('选区问答已停用，请新建普通提问。');
+			const request: TaskRequest = { ...message.request };
+			retainDenial(request, message.request);
+			const legacySnapshot = message.request.memoryGrant !== undefined;
+			const destination = message.destination
+				?? queuedModelDestination({ providerId: settings.providerId, model: settings.model }, models?.modelConnection);
+			delete request.memoryGrant;
+			let workspace: Workspace | undefined;
+			try { workspace = await projectLocation(id); } catch { workspace = request.workspace; }
+			if (disposed) throw new Error('插件已关闭。');
+			if (request.workspace?.version && workspace && request.workspace.version !== workspace.version) {
+				throw new Error('对话工作区已变化，请重新核对排队消息。');
+			}
+			if (workspace?.mode === 'directory' && !request.workspace) request.workspace = workspace;
+			if (memoryV2Active()) {
+				if (request.memoryV2Grant) {
+					// 输入入口已捕获的授权只补齐工作区绑定，不替换既有拒绝或撤销状态。
+					const existing = request.memoryV2Grant;
+					let latest = await memoryV2!.getGrant(existing.id).catch(() => undefined);
+					if (disposed) throw new Error('插件已关闭。');
+					if (!latest) {
+						markUnavailable(request);
+					} else {
+						if (request.conversationKind !== 'dialog' && !latest.workspaceKey && workspace) {
+							try {
+								const binding = await memoryV2!.resolveWorkspace(workspace);
+								latest = await memoryV2!.bindGrantWorkspace({ actor: memoryOwnerContext() }, latest.id, binding.key);
+							} catch { /* 留给队列启动复核 */ }
+						}
+						request.memoryV2Grant = latest;
+					}
+				} else if (!legacySnapshot) {
+					await captureV2ForRequest(request, 'queue', destination, { workspace, replace: true });
+				} else {
+					markUnavailable(request);
+				}
+			}
+			if (disposed) throw new Error('插件已关闭。');
+			const queued: QueuedMessage = {
+				...message,
+				...(destination && !message.destination ? { destination } : {}),
+				request,
+			};
+			await conversations.enqueue(id, queued);
+			return queued;
+		},
 		submitQueued(message, observer, onStarted, { model, rememberConversation, executionMode, confirmQueuedDestination, interactiveTitle } = {}) {
 			const initial = initialSelection(model);
 			const task = mainTask(message.request, true);
@@ -2023,7 +2023,10 @@ export function createSessionController(
 			const submitted = launch(message.request.conversationId, task.id, async (signal, steering, managed) => {
 				const current = await projectLocation(message.request.conversationId);
 				await checkWorkspace(current, localState?.memoryScope);
-				if (message.request.workspace?.version && message.request.workspace.version !== current.version) {
+				const queuedWorkspace = message.request.workspace;
+				if ((queuedWorkspace?.version && queuedWorkspace.version !== current.version)
+					|| (queuedWorkspace && queuedWorkspace.mode !== current.mode)
+					|| (current.mode === 'directory' && queuedWorkspace?.version !== current.version)) {
 					throw new Error('排队消息属于另一个工作区。请在当前工作区重新发送。');
 				}
 				const selection = models?.prepareModel ? await prepareSelection(initial, signal) : initial;
@@ -2041,8 +2044,24 @@ export function createSessionController(
 						if (!sameQueuedDestination(destination, queuedModelDestination(selection, models.modelConnection))) {
 							throw new Error('确认后模型地址再次变更，请重新确认。');
 						}
+						await checkWorkspace(current, localState?.memoryScope);
 					}
 					address = destination.baseUrl;
+				}
+				const pdfPaths = pdfSources(task.request);
+				const pdfAvailable = Boolean(models && settings.pdfModel && isPdfAnalysisModelAvailable(settings, settings.pdfModel, models));
+				const imageFallback = Boolean(imageAttachmentSources(task.request).length
+					&& models?.modelCapabilities?.(selection.providerId, selection.model).imageInput === false);
+				const filePaths = fileAttachmentSources(task.request, !pdfAvailable, imageFallback);
+				if (pdfAvailable && pdfPaths.length) {
+					const pdf = settings.pdfModel;
+					if (pdf && models?.prepareModel) await models.prepareModel(pdf, signal);
+					signal.throwIfAborted();
+					checkQueuedPdfDestination(message, settings.pdfModel, models?.modelConnection);
+				}
+				if (filePaths.length) {
+					signal.throwIfAborted();
+					checkQueuedFileDestination(message, settings);
 				}
 				if (memoryV2Active()) {
 					if (message.request.memoryV2Grant) {
@@ -2071,21 +2090,6 @@ export function createSessionController(
 					}
 				} else {
 					steering.memoryV2Grant = undefined;
-				}
-				const pdfPaths = pdfSources(task.request);
-				const pdfAvailable = Boolean(models && settings.pdfModel && isPdfAnalysisModelAvailable(settings, settings.pdfModel, models));
-				const imageFallback = Boolean(imageAttachmentSources(task.request).length
-					&& models?.modelCapabilities?.(selection.providerId, selection.model).imageInput === false);
-				const filePaths = fileAttachmentSources(task.request, !pdfAvailable, imageFallback);
-				if (pdfAvailable && pdfPaths.length) {
-					const pdf = settings.pdfModel;
-					if (pdf && models?.prepareModel) await models.prepareModel(pdf, signal);
-					signal.throwIfAborted();
-					checkQueuedPdfDestination(message, settings.pdfModel, models?.modelConnection);
-				}
-				if (filePaths.length) {
-					signal.throwIfAborted();
-					checkQueuedFileDestination(message, settings);
 				}
 				return runTask(task, app, settings, runtime, conversations, selection, signal, activityObserver(observer, task.request.conversationId), {
 					managed, management, queued: { message, address, onStarted() { accepted = true; onStarted(); } }, steering, rememberConversation,
@@ -2144,7 +2148,7 @@ export function createSessionController(
 					// 实时收窄立即生效并作为后续插话的父约束。
 					running.steering.memoryV2Grant = steeringRequest.memoryV2Grant;
 				}
-				await acceptSteering(running.steering, message, undefined, undefined, undefined, undefined, steeringRequest);
+				await acceptSteering(running.steering, message, undefined, undefined, undefined, steeringRequest);
 			} catch (error) {
 				const reason = error instanceof Error ? error.message : String(error);
 				try { await conversations.rejectQueued(conversationId, message.id, reason); }
@@ -2190,7 +2194,7 @@ export function createSessionController(
 		},
 		dispose() {
 			disposed = true;
-			restoreEnqueue?.();
+			goals.dispose();
 			models?.cancelCacheWarming?.('unload');
 			turnEndListeners.clear();
 			for (const { controller } of active.values()) controller.abort(pauseRun);

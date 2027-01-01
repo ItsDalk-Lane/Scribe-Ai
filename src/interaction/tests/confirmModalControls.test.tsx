@@ -1,3 +1,4 @@
+import { createChatGoalScheduler } from '../../orchestration/chatGoalScheduler';
 import { createConversationActivity } from '../../orchestration/conversationActivity';
 import { dispatchInDom, renderInDom } from '../../ui/tests/renderInDom';
 import { testWindow } from '../../ui/tests/domWindow';
@@ -31,13 +32,14 @@ void test('chat removal confirmation uses shared content and saves the checkbox 
 	const pendingDelete = new Promise<void>(resolve => { finishDelete = resolve; });
 	const onDelete = t.mock.fn((_id: string, _expected?: import('../../types').ConversationSummary) => pendingDelete);
 	const settings = { providerModels: {}, providerId: '', model: '', thinkingByModel: {}, confirmChatRemoval: true, confirmChatDeletion: true, communication: { credentialIds: {} } };
+	const goals = createChatGoalScheduler({ store: { loadGoal: async () => undefined, saveGoal: async () => {} } });
 	const plugin = {
 		app: { secretStorage: { getSecret: () => null, setSecret: () => {} } },
 		activeNote: { note: () => null },
 		services: {
-			app, settings, orchestration: { sessions: { activity: createConversationActivity() }, conversations: { load: async () => ({ runs: [] }), chatTasks: { list: async () => [], subscribe: () => noop } } },
+			app, settings, orchestration: { sessions: { activity: createConversationActivity(), goals }, conversations: { load: async () => ({ runs: [] }), chatTasks: { list: async () => [], subscribe: () => noop } } },
 			communication: { models: {}, modelCatalog: { subscribeProtocols: () => noop } },
-			localState: { restoreGoal: async () => ({}) }, tools: {},
+			localState: {}, tools: {},
 		},
 		subscribeSettings: () => noop, saveSettings,
 	} as unknown as ScribeAiPlugin;

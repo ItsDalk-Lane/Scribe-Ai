@@ -16,7 +16,7 @@ const preview: MemoryV2WritePreview = {
 
 void test('记忆写入预览在确认前明确未保存，确认与取消只提交一次', async t => {
 	mockModalHost(t);
-	const { MemoryV2WritePreviewContent } = await import('../memory/MemoryV2WritePreview');
+	const { MemoryV2WritePreviewContent } = await import('../memoryV2/MemoryV2WritePreview');
 	let confirmCalls = 0;
 	let cancelCalls = 0;
 	const actions = {
@@ -48,7 +48,7 @@ void test('记忆写入预览在确认前明确未保存，确认与取消只提
 
 void test('记忆写入预览取消后不保存，不把预览显示为已保存', async t => {
 	mockModalHost(t);
-	const { MemoryV2WritePreviewContent } = await import('../memory/MemoryV2WritePreview');
+	const { MemoryV2WritePreviewContent } = await import('../memoryV2/MemoryV2WritePreview');
 	let confirmCalls = 0;
 	let cancelCalls = 0;
 	const actions = {

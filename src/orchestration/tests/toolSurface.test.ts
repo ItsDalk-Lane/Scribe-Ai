@@ -28,7 +28,8 @@ import { repeatedOperation } from '../../tools/toolCatalog';
 import { createContextBuilder } from '../context/contextBuilder';
 import { promptText } from '../context/promptXml';
 import { createSkillRegistry } from '../context/skills';
-import { workspaceToolDescription } from '../context/workspacePrompt';
+import { buildSystemPrompt } from '../context/systemPrompt';
+import { buildWorkspaceSystemPrompt, workspaceToolDescription } from '../context/workspacePrompt';
 import { createSessionController } from '../sessionController';
 import { queuedModelDestination } from '../settings/modelConnection';
 import { normalizeSettings } from '../settings/defaults';
@@ -86,7 +87,8 @@ function recorder(service: Pick<ModelService, 'modelOrigin'>, decide: (request: 
 }
 
 /** 生产装配的等价搭建：全量工具层、真实模型资料、真实技能与本机状态。 */
-async function assembly(t: TestContext, stream: ModelService['stream'], configured = false, vaultExtensions: string[] = [], browserEnabled?: boolean) {
+async function assembly(t: TestContext, stream: ModelService['stream'], configured = false, vaultExtensions: string[] = [], browserEnabled?: boolean,
+	ui?: Parameters<typeof buildSystemPrompt>[1]) {
 	const root = await realpath(await mkdtemp(join(tmpdir(), 'scribe-tool-surface-')));
 	t.after(() => rm(root, { recursive: true, force: true, maxRetries: 3 }));
 	const cwd = join(root, 'vault');
@@ -148,7 +150,8 @@ async function assembly(t: TestContext, stream: ModelService['stream'], configur
 	}
 	// 辅助请求（摘要、审核、媒体）不在量测范围内，真发出去就当作搭建错误。
 	const sessions = createSessionController(app, settings, runtime, store, service.thinkingOptions,
-		{ ...service, send: () => assert.fail('量测不应发起辅助模型请求') }, tools.shellJobs, skills, undefined, localState);
+		{ ...service, send: () => assert.fail('量测不应发起辅助模型请求') }, tools.shellJobs, skills, undefined, localState,
+		undefined, undefined, ui && (() => ui));
 	t.after(() => { sessions.dispose(); mcp.dispose(); });
 	return { sessions, store, cwd, registry: tools.registry, settings, localState, destination: queuedModelDestination({ providerId, model }, service.modelConnection) };
 }
@@ -179,6 +182,79 @@ const asking: RunObserver = { askUser: { available: () => true, request: () => a
 
 function calls(items: ToolCall[]): ModelResponse {
 	return emptyModelResponse('', fixtureToolIntents(items));
+}
+
+for (const ui of ['en', 'zh-CN', 'zh-TW'] as const) {
+	void test(`真实出站请求按场景选择系统提示，计算转写作只撤下任务提醒（${ui}）`, async t => {
+		let parent: string | undefined;
+		const { requests, stream } = recorder({ modelOrigin: () => 'https://api.openai.com' }, request => {
+			if (request.calculationDelivery) return calls([{ id: 'calc', name: 'run_code', input: {
+				source: { path: 'inputs' }, deliver: true,
+				code: 'return {groups:{total:data.values.length},ids:data.values.map(r=>r.id).sort()};',
+			} }]);
+			if (parent && request.sessionId === parent && !request.messages.some(m => m.toolCallId === 'spawn')) {
+				return calls([{ id: 'spawn', name: 'spawn_agent', input: { agent_type: 'worker', message: '核对指定资料。' } }]);
+			}
+			return emptyModelResponse('已完成。');
+		});
+		const { sessions, cwd } = await assembly(t, stream, false, [], undefined, ui);
+		await mkdir(join(cwd, 'inputs'));
+		for (const id of ['a', 'b']) await writeFile(join(cwd, 'inputs', id + '.json'), JSON.stringify({ id }));
+		const submit = async (instruction: string, conversationId?: string, conversationKind?: 'dialog') => {
+			const id = conversationId ?? await sessions.createConversation();
+			const before = requests.length;
+			const result = await sessions.submit({ conversationId: id, instruction, conversationKind, refs: [] },
+				asking, undefined, { executionMode: 'full-access' }).result;
+			assert.equal(result.status, 'done', result.error);
+			const request = requests[before]!;
+			if (request.calculationDelivery) {
+				assert.equal(requests.length, before + 1);
+				assert.equal(result.messages.at(-1)?.content, '{"groups":{"total":2},"ids":["a","b"]}');
+			}
+			return request;
+		};
+		const plain = await submit('请简述工作流要点。');
+		const focusedPrompt = '只读，查找 #资料 各笔记的属性和小节并标注出处。';
+		const focused = await submit(focusedPrompt);
+		const repeated = await submit(focusedPrompt);
+		assert.ok(focused.focusedTools && focused.tools.some(tool => tool.name === 'ObsidianSearch'));
+		assert.equal(JSON.stringify(repeated.tools), JSON.stringify(focused.tools));
+		const id = await sessions.createConversation();
+		const calc = await submit('请分析「inputs」目录的全部数据文件。统计各组条数，返回 {"groups":{名称:数量},"ids":[标识,...]}。只读。仅回复 JSON 对象。', id);
+		const write = await submit('请写一首关于春天的诗。', id);
+		const analysis = await submit('请分析「inputs」目录的全部数据文件，统计各组条数并整理文字结论。只读。');
+		const program = (request: ModelRequest) => request.tools.find(tool => tool.name === 'run_code');
+		assert.ok(calc.calculationDelivery && program(calc));
+		for (const request of [plain, focused, repeated, calc, write, analysis]) {
+			assert.equal(request.system, buildSystemPrompt('chat', ui));
+			if (request !== calc) assert.equal(request.calculationDelivery, undefined);
+		}
+		for (const request of [calc, analysis]) {
+			assert.ok(request.focusedTools);
+			const reminders = request.messages.filter(m => m.transient).map(promptText).join('\n');
+			assert.match(reminders, /Compute once in run_code/u);
+			assert.match(reminders, /The host records files, coverage and validation separately/u);
+			assert.doesNotMatch(reminders, /\p{Script=Han}/u);
+		}
+		assert.deepEqual(program(write), program(calc));
+		assert.deepEqual(program(analysis), program(calc));
+		assert.doesNotMatch(JSON.stringify(write.messages), /Compute once in run_code|Suggested run_code patterns/u);
+		const dialog = await submit('请解释什么是幂等性。', undefined, 'dialog');
+		assert.equal(dialog.system, buildSystemPrompt('dialog', ui));
+		assert.equal(program(dialog), undefined);
+		const outside = join(dirname(cwd), 'workspace');
+		await mkdir(outside);
+		const workspaceId = await sessions.createConversation();
+		const { workspace } = await sessions.previewWorkspace!(outside);
+		await sessions.changeWorkspace!(workspaceId, workspace);
+		const directory = await submit('请说明目录结构。', workspaceId);
+		assert.equal(directory.system, buildWorkspaceSystemPrompt(ui));
+		assert.doesNotMatch(JSON.stringify(directory.tools), /ObsidianSearch|\bvault\b/iu);
+		parent = await sessions.createConversation();
+		await submit('请委派一个子助手核对资料。', parent);
+		const child = sessions.subagents!.snapshot(parent).agents[0]!;
+		assert.equal(requests.find(r => r.sessionId === child.id)?.system, buildSystemPrompt('child', ui));
+	});
 }
 
 /** 主对话一轮：默认执行模式由界面传入 ask。 */

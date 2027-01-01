@@ -61,7 +61,7 @@ async function createHarness(t: TestContext, suffix: string) {
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection)!;
 	void destination;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 	const waitFor = async (check: () => boolean, timeout = 3000) => {
 		const deadline = Date.now() + timeout;
@@ -99,7 +99,7 @@ void test('S2-FIX2 修复6a：排队授权撤销或缺失时转为插话不得�
 		request: { conversationId: 'conv-6a', instruction: '补充一条中途指令', refs: [] },
 		destination: h1.destination,
 	};
-	await h1.store.enqueue('conv-6a', queuedMessage1);
+	await h1.sessions.enqueue('conv-6a', queuedMessage1);
 	const queued1 = (await h1.store.getQueued('conv-6a')).find(item => item.id === 'q-6a-1')!;
 	assert.ok(queued1.request.memoryV2Grant, '入队时应有授权快照');
 	await h1.service.revokeGrant({ actor: '' }, { grantId: queued1.request.memoryV2Grant.id, purposes: ['read'], reason: '撤销队列读取' });
@@ -172,7 +172,7 @@ void test('S2-FIX2 修复6c：已捕获并撤销的提交授权不被控制器�
 	const destination = queuedModelDestination({ providerId: settings.providerId, model: settings.model }, connection)!;
 	void destination;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, service);
+		undefined, undefined, undefined, undefined, undefined, undefined, service);
 	await service.updateLibrarySettings({ actor: '' }, { masterEnabled: true });
 
 	// 真实输入入口先捕获，随后撤权；控制器提交时不得替换成新的允许授权。

@@ -19,10 +19,9 @@ export function captureReading(plugin: ScribeAiPlugin, request: TaskRequest, des
 /** 在新输入进入提交或队列时冻结记忆授权与聊天接收方；旧任务缺少该记录时保守不注入。 */
 export async function captureMemoryGrant(plugin: ScribeAiPlugin, request: TaskRequest, destination?: QueuedModelDestination, persistDenial = false) {
 	const pipeline = selectedMemoryPipeline(plugin.services.settings);
-	const v2Selected = pipeline === 'v2';
 	if (pipeline==='disabled') { request.memoryV2Disabled=true; return; }
 	const memoryV2 = plugin.services.memoryV2;
-	if (memoryV2 && request.memoryV2Grant === undefined && v2Selected) {
+	if (memoryV2 && request.memoryV2Grant === undefined) {
 		const ownerContext = plugin.services.localState?.memoryScope ?? '';
 		// 提取与整理接收方必须与主聊天接收方分别绑定；后台实际发往哪个模型，提交时就授权哪个模型。
 		const receivers = memoryV2.backgroundReceivers();
@@ -38,7 +37,7 @@ export async function captureMemoryGrant(plugin: ScribeAiPlugin, request: TaskRe
 		});
 		if (captured) request.memoryV2Grant = captured;
 	}
-	if (v2Selected && !request.memoryV2Grant) request.memoryV2Disabled=true;
+	if (!request.memoryV2Grant) request.memoryV2Disabled=true;
 }
 
 export function confirmRetrieval(plugin: ScribeAiPlugin, title: string, message: string, confirmText: string, cancelText = tr('cancel')) {

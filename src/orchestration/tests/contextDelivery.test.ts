@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { boundedReadableReports, commitDeliveries, contextDeliveryKey, flushDeliveries, isSavedContextDelivery, memoryAnchorKey, savedTaskChain, savedTaskState,
+import { boundedReadableReports, commitDeliveries, contextDeliveryKey, flushDeliveries, restoreDeliveryState, isSavedContextDelivery, memoryAnchorKey, savedTaskChain, savedTaskState,
 	type DeliveryHost, type SavedContextDelivery, type SavedMemoryDelivery, type SavedTaskDelivery, type TaskDelivery } from '../context/contextDelivery';
 import { fullTaskList, placeTaskList, type TaskListState } from '../context/taskListContext';
-import type { Message } from '../../types';
+import type { Message, ModelRequest } from '../../types';
+import { createRunPromptContext } from '../context/promptContext';
+import { RequestDelivery, TaskDeliveries } from '../context/requestDelivery';
 
 const section = (text: string) => ({ tag: 'reference-material' as const, text });
 /** 增量锚定在本轮第 1 条消息之后；记录自身的 after 只是提交位置。 */
@@ -14,7 +16,7 @@ const memory = (ids: string[], distilled = false): SavedMemoryDelivery => ({ kin
 		scores: [0.5], distilled })) });
 const texts = (disk: readonly SavedContextDelivery[]) => disk.flatMap((item) => item.kind === 'tasks' ? [item.update?.section.text ?? item.base?.text ?? '(开头)'] : []);
 
-void test('交付记录只在派发后写入：内容不变不重复写，写失败留到下次提交或本轮结束补写，已被取代的不再补写', async () => {
+void test('交付记录只在派发后写入：内容不变不重复写，写失败留到下次提交或本轮结束补写，按序补齐中间增量', async () => {
 	const disk: SavedContextDelivery[] = [];
 	let failures = 0;
 	const host: DeliveryHost = { saved: new Map(), record: async (deliveries) => {
@@ -29,31 +31,31 @@ void test('交付记录只在派发后写入：内容不变不重复写，写失
 	await commitDeliveries(undefined, [task(3, '二')]);
 	assert.equal(disk.length, 1, '没有记录入口的隔离场景不写');
 
-	// 写失败不影响已发出的请求；之后的提交按最新内容重试，与已落盘相同时旧的那份作废。
+	// 写失败不影响已发出的请求；后续真实增量即使改回原值，也不能吞掉中间状态。
 	failures = 1;
 	await commitDeliveries(host, [task(3, '二')]);
 	assert.equal(host.unsaved?.length, 1, '写失败留给之后的提交或本轮结束时补写');
 	await commitDeliveries(host, [task(5, '一')]);
 	assert.equal(host.unsaved, undefined);
-	assert.deepEqual(texts(disk), ['一'], '已被取代的内容不能补写');
+	assert.deepEqual(texts(disk), ['一', '二', '一'], '不能把待办增量当作完整快照相互覆盖');
 
 	// 仍是最新状态的没写成：本轮结束时补写一次，成功后才算已保存。
 	failures = 1;
 	await commitDeliveries(host, [task(5, '三')]);
 	await flushDeliveries(host);
-	assert.deepEqual(texts(disk), ['一', '三']);
+	assert.deepEqual(texts(disk), ['一', '二', '一', '三']);
 	await flushDeliveries(host);
-	assert.equal(disk.length, 2);
+	assert.equal(disk.length, 4);
 	failures = 2;
 	await commitDeliveries(host, [task(6, '四')]);
 	await flushDeliveries(host);
 	await flushDeliveries(host);
-	assert.deepEqual(texts(disk), ['一', '三'], '一直写不进去就只沿用上次成功的那份');
+	assert.deepEqual(texts(disk), ['一', '二', '一', '三'], '一直写不进去就只沿用上次成功的那份');
 	assert.equal((host.unsaved as SavedContextDelivery[] | undefined)?.length, 1, '最终写盘失败不得静默清掉待写内容');
 	assert.equal(host.unconfirmed, true, '写盘最终失败必须标出无法确认');
 	failures = 0;
 	await flushDeliveries(host);
-	assert.deepEqual(texts(disk), ['一', '三'], '本轮结束时的补写只做一次，不为补记重发或反复写盘');
+	assert.deepEqual(texts(disk), ['一', '二', '一', '三'], '本轮结束时的补写只做一次，不为补记重发或反复写盘');
 });
 
 void test('记忆提醒按锚点合并：同一条链上先后交付的形式只留最新，没变化的锚点不重复写', async () => {
@@ -270,4 +272,79 @@ void test('共享待办的回退：只记录实际交付的段落，清空与重
 	assert.equal(record(next.delivery).reset, undefined, '接得上时不再记重新开始');
 	assert.match(fullTaskList(next.delivery.latest).text, /"id":"2"/u);
 	assert.doesNotMatch(record(next.delivery).update?.section.text ?? '', /"id":"1"/u, '增量只带变化');
+});
+
+void test('前一次写入未结束时收到新一批交付和收尾，增量按顺序补齐，同文不同位置的目录分别保留', async () => {
+	const disk: SavedContextDelivery[] = [];
+	let writes = 0;
+	let resume!: () => void;
+	const blocked = new Promise<void>(resolve => { resume = resolve; });
+	const host: DeliveryHost = { saved: new Map(), record: async items => {
+		if (++writes === 1) {
+			await blocked;
+			throw new Error('第一次写入失败');
+		}
+		disk.push(...items);
+	} };
+	const mcp = (after: number) => ({ kind: 'mcp' as const, after, key: 'a'.repeat(64), entries: [
+		{ kind: 'tool' as const, server: 'test', connection: 'b'.repeat(64), name: 'list', label: '查询' },
+	] });
+	const skills = (path: string) => ({ kind: 'skills' as const, after: 1, scope: [], paths: [path], selected: [], receipts: [], listings: [] });
+	const first = commitDeliveries(host, [task(1, '开始'), mcp(1), skills('甲.md')]);
+	const second = commitDeliveries(host, [task(2, '完成'), mcp(2), skills('乙.md')]);
+	const closing = flushDeliveries(host);
+	await Promise.resolve();
+	assert.equal(writes, 1);
+	resume();
+	await Promise.all([first, second, closing]);
+	assert.equal(writes, 2);
+	assert.deepEqual(texts(disk), ['开始', '完成']);
+	assert.deepEqual(disk.filter(item => item.kind === 'mcp').map(item => item.after), [1, 2]);
+	assert.deepEqual(disk.filter(item => item.kind === 'skills'), [skills('乙.md')]);
+	const reopened: DeliveryHost = { saved: new Map(), record: items => host.record(items) };
+	restoreDeliveryState(reopened, disk);
+	await commitDeliveries(reopened, [task(2, '完成'), mcp(2), skills('乙.md')]);
+	assert.equal(writes, 2);
+});
+
+void test('派发后才加载的图片通过同一队列补写，重复回调不再写入', async () => {
+	const disk: SavedContextDelivery[] = [];
+	let writes = 0;
+	const host: DeliveryHost = { saved: new Map(), record: async items => {
+		if (++writes === 1) throw new Error('图片落盘失败');
+		disk.push(...items);
+	} };
+	const request: ModelRequest = { providerId: 'test', model: 'test', messages: [], tools: [] };
+	const pending = new RequestDelivery(new TaskDeliveries(), host);
+	pending.bind(request, () => {});
+	await request.onDispatch!('https://model.test', 0);
+	assert.equal(writes, 0);
+	const reference = { kind: 'images' as const, after: 1, route: 'a'.repeat(64), credentials: [{
+		messageIndex: 0, role: 'user' as const, imageIndex: 0, kind: 'file' as const, path: '虚构.png',
+		fingerprint: 'b'.repeat(64), source: { kind: 'file' as const, path: '虚构.png' },
+	}] };
+	await pending.images(reference);
+	assert.equal(host.unconfirmed, true);
+	await flushDeliveries(host);
+	await pending.images(reference);
+	assert.equal(host.unconfirmed, false);
+	assert.equal(writes, 2);
+	assert.deepEqual(disk, [reference]);
+});
+
+void test('同一请求的多个提示检查点遇到写入失败时排队，收尾按原顺序补齐', async () => {
+	const disk: string[] = [];
+	let writes = 0;
+	const journal = createRunPromptContext([], undefined, async item => {
+		if (++writes === 1) throw new Error('暂时不可写');
+		disk.push(item.key);
+	});
+	const items = ['甲', '乙'].map(key => ({ after: 1, key, section: { tag: 'system-reminder' as const, text: key } }));
+	await journal.record(items);
+	assert.equal(writes, 1);
+	assert.deepEqual(journal.updates(items), []);
+	assert.equal(await journal.flush(), true);
+	await journal.record(items);
+	assert.deepEqual(disk, ['甲', '乙']);
+	assert.equal(writes, 3);
 });

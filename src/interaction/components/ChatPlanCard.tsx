@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Button } from '../../ui/Button';
 import { ListItem } from '../../ui/ListItem';
 import { Textarea } from '../../ui/Textarea';
-import type { ChatPlan } from '../chatPlan';
+import type { ChatPlan } from '../../orchestration/chatPlan';
 import ChatMarkdown from './ChatMarkdown';
 
 export default function ChatPlanCard({ app, plan, disabled, onRevise, onSave, onExecute }: {

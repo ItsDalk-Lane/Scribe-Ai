@@ -31,7 +31,8 @@ import type {
 	RunObserver, SubagentNote, TaskRequest, ToolCall, ToolModule, Transport,
 } from '../../types';
 import { createAgentLoop } from '../agentLoop';
-import { chatAcknowledgement, tableOnlyReply } from '../explicitReply';
+import { chatAcknowledgement } from '../../orchestration/sessionEntry';
+import { tableOnlyReply } from '../explicitReply';
 import { mayHaveStoppedEarly } from '../continuationText';
 import { createModelCoordinator, InitialContextBudgetError } from '../modelCoordinator';
 import { explicitNoteTargets } from '../noteTargets';
@@ -75,6 +76,10 @@ void test('普通对话先执行一条网页搜索，再依据返回结果发起
 	assert.equal(state.status, 'done', state.error);
 	assert.deepEqual(executed, [first.input.query, followUp.input.query]);
 	assert.equal(state.messages.at(-1)?.content, '已核对用法。');
+	const saved = (await sessions.openConversation('serial-search'))?.runs[0]?.state;
+	assert.deepEqual(saved?.messages.filter(m => m.role === 'tool').map(m => [m.toolCallId, Boolean(m.skipped)]),
+		[[local.id, true], [first.id, false], [duplicate.id, true], [followUp.id, false]]);
+	assert.deepEqual(saved?.pendingCalls, []);
 });
 
 void test('只留存在聊天里的记录直接确认并保存，含写入指令的正常任务仍交给模型', async t => {
@@ -112,12 +117,42 @@ void test('只交表格时交付并保存完整表格，不显示或重放正文
 	assert.equal(seen[1]?.messages.find(m => m.role === 'assistant')?.content, table);
 });
 
+void test('纯表格请求跨过一次工具调用，重开时保留原始签名且只回放整理后的最终正文', async t => {
+	const { app } = await fixture(t);
+	const input = { i: '核对数量' };
+	const call = { id: 'count', name: 'ReadCount', input };
+	const first = emptyModelResponse('', [call]);
+	const block = { type: 'toolCall' as const, ...call, thoughtSignature: 'signed-call' };
+	first.raw.content.push(block);
+	const table = '| 数量 |\n| --- |\n| 3 |';
+	let sent = 0;
+	const sessions = sessionsFor(app, { stream: () => fakeStream(++sent === 1
+		? first : emptyModelResponse('前言\n\n' + table + '\n\n备注')) },
+	[() => [{ name: call.name, description: '核对数量', inputSchema: {}, isReadOnly: true, effects: [],
+		prepare: () => ({ run: () => '3' }) }]]);
+	const conversationId = 'signed-table';
+	const text: string[] = [];
+	const state = await sessions.submit({ conversationId, instruction: '核对数量，只交付表格。', refs: [] }, {
+		onEvent(event) { if (event.type === 'text-delta') text.push(event.text); },
+	}).result;
+	assert.equal(state.status, 'done', state.error);
+	assert.equal(sent, 2);
+	assert.deepEqual(text, []);
+	const saved = (await sessions.openConversation(conversationId))!.runs[0]!.state.messages;
+	assert.deepEqual(saved.find(m => m.toolCalls?.length)?.rawAssistant?.content.at(-1), block);
+	assert.equal(saved.find(m => m.role === 'tool')?.content, '3');
+	assert.equal(saved.at(-1)?.content, table);
+	assert.equal(saved.at(-1)?.rawAssistant, undefined);
+});
+
 void test('表格里的精确原句引用以同一路径结构回执的正文行号为准', () => {
 	const page: Message = { role: 'tool', toolName: 'ObsidianSearch', content: JSON.stringify({ notes: [{
 		path: '纪要/A.md', fields: [{ kind: 'section', matches: [
 			{ firstLine: 7, lastLine: 8, bodyFirstLine: 8, quote: '## 决定\n保留纸质副本。' },
 		] }],
 	}] }), isError: false };
+	const paragraph = '纪要\n---\n保留纸质副本。\n附注';
+	assert.equal(tableOnlyReply(paragraph, [page]), paragraph);
 	const headers = '| 笔记 | 决定 |\n| --- | --- |\n';
 	const quote = '| [[纪要/A.md\\|甲]] | “保留纸质副本。”（第 7 行） |';
 	const other = '| [[其他/纪要/A.md]] | 保留纸质副本。（7–8） |';

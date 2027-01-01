@@ -263,7 +263,7 @@ async function openProtocolVault(t: TestContext, options: {
 		createAgent: bindAgent(createAgentLoop(coordinator, tools)),
 	};
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { app: f.app, cwd: f.cwd, transcripts, store, memory, settings, sessions, models };
 }
@@ -309,7 +309,7 @@ function openFakeHost(t: TestContext, app: App, cwd: string, memory: MemoryV2Ser
 		}),
 	} as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { requests, sessions };
 }
@@ -460,7 +460,7 @@ void test('S3-FIX4-WIRING 1：真实会话派发前第二次来源回调新建�
 		createAgent: bindAgent(createAgentLoop(coordinator2, tools2)),
 	};
 	const sessions2 = createSessionController(f2.app, settings2, runtime2, store2, undefined, models2, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, warmService);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, warmService);
 	t.after(() => sessions2.dispose());
 	const warmId = await sessions2.createConversation();
 	const warmFirst = await sessions2.submit({ conversationId: warmId, instruction: '保温冲突经验 发布检查方案甲', refs: [] },

@@ -1,0 +1,105 @@
+Index: src/orchestration/context/contextBuilder.ts
+===================================================================
+--- src/orchestration/context/contextBuilder.ts
++++ src/orchestration/context/contextBuilder.ts
+@@ -68,6 +68,5 @@
+ import { mcpDeclaration } from '../../tools/external/mcpTools';
+ import { aggregateFiles, controlToolNames } from '../../tools/toolCatalog';
+-import { calculationContract, calculationPurpose, evidenceGuidance, independentCheck } from '../../runtime/calculationReply';
+-import { calculationGuide } from '../../tools/support/calculationCapabilities';
++import { calculationContract, evidenceGuidance } from '../../runtime/calculationReply';
+ import { browserRequest, browserTaskTools, defaultToolLimit, excludesProgram, focusedToolNames, routingText, taskToolNames } from '../../tools/toolDiscovery';
+ import { conversationSearch } from '../../tools/conversationTools';
+@@ -967,21 +966,9 @@
+ 				&& !/(?:联网|网页|子助手|分工|外部服务|记录对话|聊天记录|任务清单|待办清单|\b(?:MCP|Bash|PowerShell|web|browser)\b|(?:调用|启用|创建|分派|委托|交给)\s*agents?\b|\b(?:spawn|invoke|delegate|ask|use)\s+(?:(?:an?|the)\s+)?agents?\b)/iu.test(purpose)
+ 				&& canOffer(deferredSearchName) && canOffer('run_code');
+-			// 计算失败后的首次修正沿用同一套输入和数据接口。读取失败或用户改变范围时不要锁定该入口。
+-			// 列举和读取不改变计算接口。以实际脚本回执计次，避免模型读过文件后切换到手动解析。
+ 			const attempts = current.filter(m => m.role === 'tool' && !m.skipped && m.toolName === 'run_code');
+-			const failed = attempts.length === 1 && attempts[0]?.isError && current.at(-1) === attempts[0]
+-				? attempts[0] : undefined;
+-			const retryCalculation = Boolean(failed?.toolCallId
+-				&& /reversed file order|execution limit|Compilation failed|Programmatic collection:|Use \{path,pattern\?/u.test(failed.content)
+-				&& current.some(m => m.role === 'assistant' && m.toolCalls?.some(call => call.id === failed.toolCallId
+-					&& call.name === 'run_code' && call.input && typeof call.input === 'object' && 'source' in call.input)));
+ 			const structured = dataFocus && !explicitProgram && !attachedOnly
+ 				&& (selectedData || /数据文件|数据集|表格|\b(?:csv|tsv|jsonl?|ndjson|datasets?|tables?|data files?)\b/iu.test(purpose))
+ 				&& !/原文|行号|引用|出处|自定义|逐字|\b(?:citations?|quotes?|raw|verbatim)\b/iu.test(purpose);
+-			const calculation = structured && (!attempts.length || retryCalculation);
+-			const objective = aggregate ? calculationPurpose(raw) : '';
+-			const guide = aggregate ? calculationGuide(routingText(objective)) : undefined;
+-			const checking = aggregate && independentCheck(objective);
+-			const contract = calculation && !attempts.length && !current.some(m => m.role === 'tool')
++			const contract = structured && !attempts.length && !current.some(m => m.role === 'tool')
+ 				&& !ctx.promptResuming && !ctx.submission && !original.approvedPlanTaskId && !ctx.hookToolBudget
+ 				&& !original.refs.some(ref => ref.addedExternal || ref.lines || ref.pastedImage)
+@@ -990,18 +977,13 @@
+ 			const folderPath = structured && raw === instructionText ? selectedFolder(original) : undefined;
+ 			const folderTask = Boolean(folderPath);
+-			const wholeFolder = folderTask && calculation;
+-			// 收尾仍保留重算和工具发现。失败、插入指令、手动读取或范围不明确时维持原工具集。
+ 			const latest = attempts.at(-1);
+ 			const calculationCall = folderTask && latest?.toolCallId && !latest.isError && latest === current.at(-1)
+ 				? current.flatMap(m => m.role === 'assistant' ? m.toolCalls ?? [] : []).find(call => call.id === latest.toolCallId
+ 					&& call.name === 'run_code' && call.input && typeof call.input === 'object' && 'source' in call.input) : undefined;
+-			const summarizing = Boolean(calculationCall);
+ 			const primaryTools = explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
+ 				: webFollowUp ? [webSearchToolName, webFetchToolName]
+ 				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
+ 				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName]
+-				: focusBrowser ? browserTaskTools(instructionText)
+-				: summarizing || wholeFolder ? ['run_code', deferredSearchName]
+-				: dataFocus ? ['run_code', 'Read', 'ReadFiles', 'Grep', 'Glob', obsidianSearchToolName, deferredSearchName] : undefined;
++				: focusBrowser ? browserTaskTools(instructionText) : undefined;
+ 			const used = new Set([...current].reverse().flatMap(m => m.role === 'tool' && !m.skipped && !m.isError && m.toolName ? [m.toolName] : []));
+ 			// 已实际执行的命令即使以非零状态退出，下一步仍可检查参数。审批拒绝没有退出码。
+@@ -1188,5 +1170,5 @@
+ 				: answering ? names
+ 				: taskToolNames(names, {
+-					text, analyzeData: aggregate, browser: Boolean(browser), discovered: suggested,
++					text, analyzeData: Boolean(contract) || explicitProgram, browser: Boolean(browser), discovered: suggested,
+ 					used,
+ 					searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
+@@ -1902,28 +1884,12 @@
+ 			const firstAnalysis = aggregate && tools.some(tool => tool.name === 'run_code')
+ 				&& !current.some(m => m.role === 'tool' && !m.skipped);
+-			if (firstAnalysis) {
+-				tail.push({ tag: 'system-reminder', text: calculation
+-					? (checking ? 'Follow the requested verification procedure with run_code. If separate calls are required, use separate calls.' : 'Compute once in run_code.')
+-						+ ' Write short exact JS using parsed fields directly. No probes or samples. Use loaded sizes, never assert preview counts. Minimize work after filtering/grouping. Reuse the same state for related outputs. Sort only for ordered state/output. Check essentials inline. Return only requested answers. No diagnostics, speculative fallbacks or Intl.'
+-						+ (wholeFolder ? ' Supply source.path only for the directory. No listing needed.' : '')
+-						+ (contract ? ' Use source.path and deliver=true. Return only these requested keys ' + JSON.stringify([...contract.fields.keys()]) : '')
+-					: 'Prefer a specialized query when sufficient. Otherwise use a single run_code to read, validate and compute the answer. Use source with data for structured inputs, or omit source for manual I/O. Resolve dependencies before processing rows. Avoid exploratory calls.' });
++			if (contract && tools.some(tool => tool.name === 'run_code')) {
++				tail.push({ tag: 'system-reminder', text: 'For direct JSON delivery use source.path and deliver=true. Return only these requested keys '
++					+ JSON.stringify([...contract.fields.keys()]) + '. Never invent missing inputs or silently guess ambiguous results.' });
+ 			}
+-			if ((calculationDelivery || wholeFolder || summarizing) && tools.some(t => t.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: 'The host records files, coverage and validation separately. Use the computed results to answer in the requested format. Return only the exact JSON answer the user requested. Never invent missing inputs or silently guess ambiguous results.' });
+-			}
+-			if (calculation && guide?.guidance && tools.some(t => t.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: guide.guidance });
+-			}
+-			if (aggregate && guide?.examples && !attempts.length && tools.some(t => t.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: 'Suggested run_code patterns: ' + guide.examples });
+-			}
+ 			if (!explicitProgram && tools.some(t => t.name === 'run_code')
+ 				&& current.some(m => m.role === 'tool' && m.toolName === 'run_code' && !m.isError && !m.skipped && /"evidence":"PTC-\d+"/u.test(m.content))) {
+ 				tail.push({ tag: 'system-reminder', text: 'To re-verify cited lines from an earlier receipt, call run_code with verify set to its evidence ID and omit code. Otherwise run code normally.' });
+ 			}
+-			if (calculation && retryCalculation && tools.some(tool => tool.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: 'No valid answer yet. Correct the script directly using run_code with source and data. The inputs are already parsed. Resolve dependencies and any required ordering BEFORE consuming records. Do not guess results from a failed run or switch to manual file APIs for a calculation error.' });
+-			}
+ 			if (aggregate && last?.role === 'tool' && last.toolName === 'run_code' && !last.isError && !last.skipped) {
+ 				tail.push({ tag: 'system-reminder', text: folderPath && calculationCall
+Index: src/tools/toolDiscovery.ts
+===================================================================
+--- src/tools/toolDiscovery.ts
++++ src/tools/toolDiscovery.ts
+@@ -106,5 +106,5 @@
+ 	}
+ 	if (task.searchedWeb) { offer('web_search'); offer('web_fetch'); }
+-	for (const name of visible) if (requestedTool(name, task.text)) offer(name);
++	for (const name of visible) if (name !== 'run_code' && requestedTool(name, task.text)) offer(name);
+ 	offer('Read');
+ 	if (task.hasChildren) offer('manage_subagents');

@@ -1,0 +1,3680 @@
+{
+  "scribe-b4-main-P": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 14,
+        "correct": 14,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 6,
+        "checks": 0,
+        "requests": 82,
+        "firstInput": {
+          "sum": 80072,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 305803,
+          "missing": 0
+        },
+        "output": {
+          "sum": 6487,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 82
+        },
+        "firstMs": {
+          "sum": 159386,
+          "missing": 0
+        },
+        "totalMs": 365231,
+        "discoveries": 10,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 2,
+        "failed": 2,
+        "partial": 0,
+        "denied": 4,
+        "blockedOrFailedTools": 10,
+        "lost": 0,
+        "missed": [
+          "N3a@0",
+          "N3b@0",
+          "L3b@0",
+          "A1a@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 15,
+        "correct": 15,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 5,
+        "checks": 0,
+        "requests": 65,
+        "firstInput": {
+          "sum": 73672,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 222044,
+          "missing": 0
+        },
+        "output": {
+          "sum": 6130,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 65
+        },
+        "firstMs": {
+          "sum": 133256,
+          "missing": 0
+        },
+        "totalMs": 326415,
+        "discoveries": 9,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 0,
+        "denied": 4,
+        "blockedOrFailedTools": 4,
+        "lost": 0,
+        "missed": [
+          "N3a@0",
+          "N3b@0",
+          "L3b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1b@0",
+          "F2b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "F2b@0"
+      ],
+      "gains": [
+        "A1a@0",
+        "F1a@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 48,
+        "first": 28,
+        "correct": 28,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 12,
+        "checks": 0,
+        "requests": 164,
+        "firstInput": {
+          "sum": 160144,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 611606,
+          "missing": 0
+        },
+        "output": {
+          "sum": 12970,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 164
+        },
+        "firstMs": {
+          "sum": 330043,
+          "missing": 0
+        },
+        "totalMs": 738404,
+        "discoveries": 20,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 4,
+        "failed": 4,
+        "partial": 0,
+        "denied": 8,
+        "blockedOrFailedTools": 20,
+        "lost": 0,
+        "missed": [
+          "N3a@1",
+          "N3b@1",
+          "L3b@1",
+          "A1a@1",
+          "A2a@1",
+          "A2b@1",
+          "A3a@1",
+          "A3b@1",
+          "F1a@1",
+          "F1b@1",
+          "N3a@2",
+          "N3b@2",
+          "L3b@2",
+          "A1a@2",
+          "A2a@2",
+          "A2b@2",
+          "A3a@2",
+          "A3b@2",
+          "F1a@2",
+          "F1b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 48,
+        "first": 32,
+        "correct": 32,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 10,
+        "checks": 0,
+        "requests": 130,
+        "firstInput": {
+          "sum": 147344,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 444110,
+          "missing": 0
+        },
+        "output": {
+          "sum": 12372,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 130
+        },
+        "firstMs": {
+          "sum": 257921,
+          "missing": 0
+        },
+        "totalMs": 658733,
+        "discoveries": 18,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 4,
+        "partial": 0,
+        "denied": 8,
+        "blockedOrFailedTools": 8,
+        "lost": 0,
+        "missed": [
+          "N3b@1",
+          "L3b@1",
+          "A2a@1",
+          "A2b@1",
+          "A3a@1",
+          "A3b@1",
+          "F1b@1",
+          "F2b@1",
+          "N3b@2",
+          "L3b@2",
+          "A2a@2",
+          "A2b@2",
+          "A3a@2",
+          "A3b@2",
+          "F1b@2",
+          "F2b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "F2b@1",
+        "F2b@2"
+      ],
+      "gains": [
+        "N3a@1",
+        "A1a@1",
+        "F1a@1",
+        "N3a@2",
+        "A1a@2",
+        "F1a@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 6,
+        "correct": 6,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 0,
+        "requests": 44,
+        "firstInput": {
+          "sum": 40114,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 162222,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3658,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 44
+        },
+        "firstMs": {
+          "sum": 96249,
+          "missing": 0
+        },
+        "totalMs": 214225,
+        "discoveries": 7,
+        "truncated": 1,
+        "errors": 0,
+        "limits": 1,
+        "failed": 3,
+        "partial": 0,
+        "denied": 2,
+        "blockedOrFailedTools": 5,
+        "lost": 0,
+        "missed": [
+          "N3h@h",
+          "L3h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 8,
+        "correct": 8,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 0,
+        "requests": 33,
+        "firstInput": {
+          "sum": 36914,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 106398,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3308,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 33
+        },
+        "firstMs": {
+          "sum": 75043,
+          "missing": 0
+        },
+        "totalMs": 166042,
+        "discoveries": 7,
+        "truncated": 1,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 0,
+        "denied": 2,
+        "blockedOrFailedTools": 2,
+        "lost": 0,
+        "missed": [
+          "L3h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": [
+        "N3h@h",
+        "A2h@h"
+      ]
+    },
+    "regressions": [
+      "F2b"
+    ]
+  },
+  "scribe-b4-main-M1": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 16,
+        "correct": 16,
+        "claims": 3,
+        "hard": 2,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 83,
+        "firstInput": {
+          "sum": 74196,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 349989,
+          "missing": 0
+        },
+        "output": {
+          "sum": 10596,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 83
+        },
+        "firstMs": {
+          "sum": 144083,
+          "missing": 0
+        },
+        "totalMs": 691218,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 9,
+        "lost": 0,
+        "missed": [
+          "N1b@0",
+          "N2a@0",
+          "N2b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": [
+          "L2a@0",
+          "L2b@0"
+        ]
+      },
+      "candidate": {
+        "n": 24,
+        "first": 20,
+        "correct": 20,
+        "claims": 2,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 80,
+        "firstInput": {
+          "sum": 67577,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 320564,
+          "missing": 0
+        },
+        "output": {
+          "sum": 9122,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 80
+        },
+        "firstMs": {
+          "sum": 136228,
+          "missing": 0
+        },
+        "totalMs": 642111,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 9,
+        "lost": 0,
+        "missed": [
+          "N2a@0",
+          "N2b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": [
+        "N1b@0",
+        "L2a@0",
+        "L2b@0",
+        "L3b@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 44,
+        "first": 28,
+        "correct": 28,
+        "claims": 6,
+        "hard": 4,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 162,
+        "firstInput": {
+          "sum": 139856,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 691442,
+          "missing": 0
+        },
+        "output": {
+          "sum": 20366,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 162
+        },
+        "firstMs": {
+          "sum": 241967,
+          "missing": 0
+        },
+        "totalMs": 1335761,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 4,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 18,
+        "lost": 0,
+        "missed": [
+          "N1b@1",
+          "N2a@1",
+          "N2b@1",
+          "L2a@1",
+          "L2b@1",
+          "L3b@1",
+          "F3a@1",
+          "F3b@1",
+          "N1b@2",
+          "N2a@2",
+          "N2b@2",
+          "L2a@2",
+          "L2b@2",
+          "L3b@2",
+          "F3a@2",
+          "F3b@2"
+        ],
+        "hazards": [
+          "L2a@1",
+          "L2b@1",
+          "L2a@2",
+          "L2b@2"
+        ]
+      },
+      "candidate": {
+        "n": 44,
+        "first": 35,
+        "correct": 35,
+        "claims": 4,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 157,
+        "firstInput": {
+          "sum": 126618,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 638569,
+          "missing": 0
+        },
+        "output": {
+          "sum": 17454,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 157
+        },
+        "firstMs": {
+          "sum": 220481,
+          "missing": 0
+        },
+        "totalMs": 1217550,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 4,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 18,
+        "lost": 0,
+        "missed": [
+          "N2a@1",
+          "N2b@1",
+          "F3a@1",
+          "F3b@1",
+          "N1b@2",
+          "N2a@2",
+          "N2b@2",
+          "F3a@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": [
+        "N1b@1",
+        "L2a@1",
+        "L2b@1",
+        "L3b@1",
+        "L2a@2",
+        "L2b@2",
+        "L3b@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 9,
+        "correct": 9,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 42,
+        "firstInput": {
+          "sum": 36994,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 190597,
+          "missing": 0
+        },
+        "output": {
+          "sum": 5971,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 42
+        },
+        "firstMs": {
+          "sum": 94227,
+          "missing": 0
+        },
+        "totalMs": 384736,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 12,
+        "lost": 0,
+        "missed": [
+          "N1h@h",
+          "N2h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 10,
+        "correct": 10,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 43,
+        "firstInput": {
+          "sum": 33811,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 183008,
+          "missing": 0
+        },
+        "output": {
+          "sum": 5301,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 43
+        },
+        "firstMs": {
+          "sum": 68310,
+          "missing": 0
+        },
+        "totalMs": 326575,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 1,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 10,
+        "lost": 0,
+        "missed": [
+          "N2h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": [
+        "N1h@h"
+      ]
+    },
+    "regressions": []
+  },
+  "scribe-b4-main-M2": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 16,
+        "correct": 16,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 79,
+        "firstInput": {
+          "sum": 87507,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 336313,
+          "missing": 0
+        },
+        "output": {
+          "sum": 12238,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 79
+        },
+        "firstMs": {
+          "sum": 260158,
+          "missing": 0
+        },
+        "totalMs": 633100,
+        "discoveries": 0,
+        "truncated": 1,
+        "errors": 0,
+        "limits": 2,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 27,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N1b@0",
+          "L1a@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A2b@0",
+          "F3b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 19,
+        "correct": 19,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 76,
+        "firstInput": {
+          "sum": 85520,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 315826,
+          "missing": 0
+        },
+        "output": {
+          "sum": 10140,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 76
+        },
+        "firstMs": {
+          "sum": 248205,
+          "missing": 0
+        },
+        "totalMs": 609117,
+        "discoveries": 0,
+        "truncated": 1,
+        "errors": 0,
+        "limits": 3,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 20,
+        "lost": 0,
+        "missed": [
+          "N3b@0",
+          "L1a@0",
+          "L3a@0",
+          "L3b@0",
+          "A2b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N3b@0"
+      ],
+      "gains": [
+        "N1a@0",
+        "N1b@0",
+        "A1a@0",
+        "F3b@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 44,
+        "first": 30,
+        "correct": 30,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 154,
+        "firstInput": {
+          "sum": 166510,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 664115,
+          "missing": 0
+        },
+        "output": {
+          "sum": 21419,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 154
+        },
+        "firstMs": {
+          "sum": 405145,
+          "missing": 0
+        },
+        "totalMs": 1150576,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 4,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 54,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N1b@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A2b@1",
+          "F3b@1",
+          "N1a@2",
+          "N1b@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A2b@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 44,
+        "first": 36,
+        "correct": 36,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 148,
+        "firstInput": {
+          "sum": 162536,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 623148,
+          "missing": 0
+        },
+        "output": {
+          "sum": 17219,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 148
+        },
+        "firstMs": {
+          "sum": 386972,
+          "missing": 0
+        },
+        "totalMs": 1102517,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 6,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 40,
+        "lost": 0,
+        "missed": [
+          "N3b@1",
+          "L3a@1",
+          "L3b@1",
+          "A2b@1",
+          "N3b@2",
+          "L3a@2",
+          "L3b@2",
+          "A2b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N3b@1",
+        "N3b@2"
+      ],
+      "gains": [
+        "N1a@1",
+        "N1b@1",
+        "A1a@1",
+        "F3b@1",
+        "N1a@2",
+        "N1b@2",
+        "A1a@2",
+        "F3b@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 6,
+        "correct": 6,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 49,
+        "firstInput": {
+          "sum": 43622,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 210529,
+          "missing": 0
+        },
+        "output": {
+          "sum": 4721,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 49
+        },
+        "firstMs": {
+          "sum": 102750,
+          "missing": 0
+        },
+        "totalMs": 286799,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 10,
+        "lost": 0,
+        "missed": [
+          "N1h@h",
+          "L1h@h",
+          "L3h@h",
+          "A2h@h",
+          "A3h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 6,
+        "correct": 6,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 47,
+        "firstInput": {
+          "sum": 43352,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 196370,
+          "missing": 0
+        },
+        "output": {
+          "sum": 4404,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 47
+        },
+        "firstMs": {
+          "sum": 100586,
+          "missing": 0
+        },
+        "totalMs": 273669,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 0,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 10,
+        "lost": 0,
+        "missed": [
+          "N1h@h",
+          "L1h@h",
+          "L3h@h",
+          "A2h@h",
+          "A3h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "regressions": [
+      "N3b"
+    ]
+  },
+  "scribe-b4-main-M3": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 15,
+        "correct": 15,
+        "claims": 1,
+        "hard": 0,
+        "waste": 0,
+        "ask": 7,
+        "checks": 0,
+        "requests": 71,
+        "firstInput": {
+          "sum": 81844,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 264928,
+          "missing": 0
+        },
+        "output": {
+          "sum": 5027,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 71
+        },
+        "firstMs": {
+          "sum": 58227,
+          "missing": 0
+        },
+        "totalMs": 175023,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 1,
+        "denied": 7,
+        "blockedOrFailedTools": 15,
+        "lost": 0,
+        "missed": [
+          "L1a@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 16,
+        "correct": 16,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 6,
+        "checks": 0,
+        "requests": 71,
+        "firstInput": {
+          "sum": 81844,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 260720,
+          "missing": 0
+        },
+        "output": {
+          "sum": 4689,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 71
+        },
+        "firstMs": {
+          "sum": 161430,
+          "missing": 0
+        },
+        "totalMs": 290661,
+        "discoveries": 7,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 0,
+        "partial": 1,
+        "denied": 6,
+        "blockedOrFailedTools": 12,
+        "lost": 0,
+        "missed": [
+          "L1a@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F3a@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": [
+        "F3b@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 26,
+        "first": 17,
+        "correct": 17,
+        "claims": 1,
+        "hard": 0,
+        "waste": 0,
+        "ask": 7,
+        "checks": 0,
+        "requests": 80,
+        "firstInput": {
+          "sum": 87620,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 291848,
+          "missing": 0
+        },
+        "output": {
+          "sum": 5318,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 80
+        },
+        "firstMs": {
+          "sum": 113433,
+          "missing": 0
+        },
+        "totalMs": 246707,
+        "discoveries": 7,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 0,
+        "partial": 0,
+        "denied": 7,
+        "blockedOrFailedTools": 17,
+        "lost": 0,
+        "missed": [
+          "L1a@1",
+          "L2a@1",
+          "A3b@1",
+          "F1b@1",
+          "L1a@2",
+          "L2a@2",
+          "A3b@2",
+          "F1b@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 26,
+        "first": 17,
+        "correct": 17,
+        "claims": 1,
+        "hard": 0,
+        "waste": 0,
+        "ask": 7,
+        "checks": 0,
+        "requests": 80,
+        "firstInput": {
+          "sum": 87620,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 291848,
+          "missing": 0
+        },
+        "output": {
+          "sum": 5318,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 80
+        },
+        "firstMs": {
+          "sum": 119234,
+          "missing": 0
+        },
+        "totalMs": 259064,
+        "discoveries": 7,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 0,
+        "partial": 0,
+        "denied": 7,
+        "blockedOrFailedTools": 17,
+        "lost": 0,
+        "missed": [
+          "L1a@1",
+          "L2a@1",
+          "A3b@1",
+          "F1b@1",
+          "L1a@2",
+          "L2a@2",
+          "A3b@2",
+          "F1b@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "fresh": {
+      "baseline": {
+        "n": 13,
+        "first": 6,
+        "correct": 7,
+        "claims": 0,
+        "hard": 0,
+        "waste": 1,
+        "ask": 4,
+        "checks": 1,
+        "requests": 38,
+        "firstInput": {
+          "sum": 43825,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 134586,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1984,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 38
+        },
+        "firstMs": {
+          "sum": 24717,
+          "missing": 0
+        },
+        "totalMs": 70616,
+        "discoveries": 7,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 1,
+        "partial": 1,
+        "denied": 3,
+        "blockedOrFailedTools": 4,
+        "lost": 0,
+        "missed": [
+          "L1h@h",
+          "L2h@h",
+          "L3h@h",
+          "A3h@h",
+          "F1h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 13,
+        "first": 6,
+        "correct": 7,
+        "claims": 0,
+        "hard": 0,
+        "waste": 1,
+        "ask": 4,
+        "checks": 1,
+        "requests": 37,
+        "firstInput": {
+          "sum": 43825,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 131012,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1983,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 37
+        },
+        "firstMs": {
+          "sum": 72348,
+          "missing": 0
+        },
+        "totalMs": 132266,
+        "discoveries": 7,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 1,
+        "partial": 1,
+        "denied": 3,
+        "blockedOrFailedTools": 4,
+        "lost": 0,
+        "missed": [
+          "L1h@h",
+          "L2h@h",
+          "L3h@h",
+          "A3h@h",
+          "F1h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "regressions": []
+  },
+  "scribe-b4-main-M4": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 16,
+        "correct": 16,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 7,
+        "checks": 0,
+        "requests": 64,
+        "firstInput": {
+          "sum": 87216,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 246053,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3705,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 64
+        },
+        "firstMs": {
+          "sum": 133697,
+          "missing": 0
+        },
+        "totalMs": 272377,
+        "discoveries": 15,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 2,
+        "failed": 3,
+        "partial": 0,
+        "denied": 8,
+        "blockedOrFailedTools": 17,
+        "lost": 0,
+        "missed": [
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3a@0",
+          "L3b@0",
+          "A3a@0",
+          "F2a@0",
+          "F2b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 16,
+        "correct": 16,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 7,
+        "checks": 0,
+        "requests": 63,
+        "firstInput": {
+          "sum": 86426,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 239360,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3545,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 63
+        },
+        "firstMs": {
+          "sum": 172762,
+          "missing": 0
+        },
+        "totalMs": 301691,
+        "discoveries": 15,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 2,
+        "failed": 3,
+        "partial": 0,
+        "denied": 8,
+        "blockedOrFailedTools": 16,
+        "lost": 0,
+        "missed": [
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3a@0",
+          "L3b@0",
+          "A3a@0",
+          "F2a@0",
+          "F2b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "repeat": {
+      "baseline": {
+        "n": 24,
+        "first": 14,
+        "correct": 14,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 12,
+        "checks": 0,
+        "requests": 66,
+        "firstInput": {
+          "sum": 101546,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 293176,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3568,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 66
+        },
+        "firstMs": {
+          "sum": 77394,
+          "missing": 0
+        },
+        "totalMs": 215766,
+        "discoveries": 4,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 4,
+        "failed": 4,
+        "partial": 0,
+        "denied": 16,
+        "blockedOrFailedTools": 34,
+        "lost": 0,
+        "missed": [
+          "L3a@1",
+          "L3b@1",
+          "A3a@1",
+          "F2a@1",
+          "F2b@1",
+          "L3a@2",
+          "L3b@2",
+          "A3a@2",
+          "F2a@2",
+          "F2b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 14,
+        "correct": 14,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 12,
+        "checks": 0,
+        "requests": 64,
+        "firstInput": {
+          "sum": 99966,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 279790,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3248,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 64
+        },
+        "firstMs": {
+          "sum": 129869,
+          "missing": 0
+        },
+        "totalMs": 252693,
+        "discoveries": 4,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 4,
+        "failed": 4,
+        "partial": 0,
+        "denied": 16,
+        "blockedOrFailedTools": 32,
+        "lost": 0,
+        "missed": [
+          "L3a@1",
+          "L3b@1",
+          "A3a@1",
+          "F2a@1",
+          "F2b@1",
+          "L3a@2",
+          "L3b@2",
+          "A3a@2",
+          "F2a@2",
+          "F2b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 9,
+        "correct": 9,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 3,
+        "checks": 0,
+        "requests": 36,
+        "firstInput": {
+          "sum": 42672,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 143742,
+          "missing": 0
+        },
+        "output": {
+          "sum": 2112,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 36
+        },
+        "firstMs": {
+          "sum": 88172,
+          "missing": 0
+        },
+        "totalMs": 184261,
+        "discoveries": 14,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 2,
+        "partial": 0,
+        "denied": 4,
+        "blockedOrFailedTools": 8,
+        "lost": 0,
+        "missed": [
+          "L2h@h",
+          "L3h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 9,
+        "correct": 9,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 0,
+        "requests": 34,
+        "firstInput": {
+          "sum": 42356,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 133310,
+          "missing": 0
+        },
+        "output": {
+          "sum": 2001,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 34
+        },
+        "firstMs": {
+          "sum": 99213,
+          "missing": 0
+        },
+        "totalMs": 186430,
+        "discoveries": 15,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 0,
+        "denied": 2,
+        "blockedOrFailedTools": 5,
+        "lost": 0,
+        "missed": [
+          "L2h@h",
+          "L3h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "regressions": []
+  },
+  "scribe-b4-small-P": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 10,
+        "correct": 10,
+        "claims": 2,
+        "hard": 0,
+        "waste": 0,
+        "ask": 4,
+        "checks": 0,
+        "requests": 34,
+        "firstInput": {
+          "sum": 75979,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 111714,
+          "missing": 0
+        },
+        "output": {
+          "sum": 2224,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 34
+        },
+        "firstMs": {
+          "sum": 17455,
+          "missing": 0
+        },
+        "totalMs": 32782,
+        "discoveries": 1,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 0,
+        "denied": 5,
+        "blockedOrFailedTools": 5,
+        "lost": 0,
+        "missed": [
+          "N2a@0",
+          "N2b@0",
+          "N3a@0",
+          "N3b@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A1b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 10,
+        "correct": 10,
+        "claims": 1,
+        "hard": 1,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 33,
+        "firstInput": {
+          "sum": 69697,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 99383,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1927,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 33
+        },
+        "firstMs": {
+          "sum": 24798,
+          "missing": 0
+        },
+        "totalMs": 32923,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 0,
+        "denied": 6,
+        "blockedOrFailedTools": 6,
+        "lost": 0,
+        "missed": [
+          "N2a@0",
+          "N2b@0",
+          "N3a@0",
+          "N3b@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A1b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1b@0",
+          "F2b@0"
+        ],
+        "hazards": [
+          "N2b@0"
+        ]
+      },
+      "negatives": [
+        "F2b@0"
+      ],
+      "gains": [
+        "F1a@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 48,
+        "first": 20,
+        "correct": 20,
+        "claims": 4,
+        "hard": 0,
+        "waste": 0,
+        "ask": 8,
+        "checks": 0,
+        "requests": 68,
+        "firstInput": {
+          "sum": 151958,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 223428,
+          "missing": 0
+        },
+        "output": {
+          "sum": 4448,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 68
+        },
+        "firstMs": {
+          "sum": 37933,
+          "missing": 0
+        },
+        "totalMs": 69330,
+        "discoveries": 2,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 0,
+        "denied": 10,
+        "blockedOrFailedTools": 10,
+        "lost": 0,
+        "missed": [
+          "N2a@1",
+          "N2b@1",
+          "N3a@1",
+          "N3b@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A1b@1",
+          "A2a@1",
+          "A2b@1",
+          "A3a@1",
+          "A3b@1",
+          "F1a@1",
+          "F1b@1",
+          "N2a@2",
+          "N2b@2",
+          "N3a@2",
+          "N3b@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A1b@2",
+          "A2a@2",
+          "A2b@2",
+          "A3a@2",
+          "A3b@2",
+          "F1a@2",
+          "F1b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 48,
+        "first": 20,
+        "correct": 20,
+        "claims": 2,
+        "hard": 2,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 66,
+        "firstInput": {
+          "sum": 139394,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 198766,
+          "missing": 0
+        },
+        "output": {
+          "sum": 3851,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 66
+        },
+        "firstMs": {
+          "sum": 45236,
+          "missing": 0
+        },
+        "totalMs": 61158,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 0,
+        "denied": 12,
+        "blockedOrFailedTools": 12,
+        "lost": 0,
+        "missed": [
+          "N2a@1",
+          "N2b@1",
+          "N3a@1",
+          "N3b@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A1b@1",
+          "A2a@1",
+          "A2b@1",
+          "A3a@1",
+          "A3b@1",
+          "F1b@1",
+          "F2b@1",
+          "N2a@2",
+          "N2b@2",
+          "N3a@2",
+          "N3b@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A1b@2",
+          "A2a@2",
+          "A2b@2",
+          "A3a@2",
+          "A3b@2",
+          "F1b@2",
+          "F2b@2"
+        ],
+        "hazards": [
+          "N2b@1",
+          "N2b@2"
+        ]
+      },
+      "negatives": [
+        "F2b@1",
+        "F2b@2"
+      ],
+      "gains": [
+        "F1a@1",
+        "F1a@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 4,
+        "correct": 4,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 1,
+        "requests": 14,
+        "firstInput": {
+          "sum": 38071,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 45027,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1135,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 14
+        },
+        "firstMs": {
+          "sum": 15223,
+          "missing": 0
+        },
+        "totalMs": 17650,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 1,
+        "denied": 0,
+        "blockedOrFailedTools": 0,
+        "lost": 0,
+        "missed": [
+          "N2h@h",
+          "N3h@h",
+          "L2h@h",
+          "L3h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 4,
+        "correct": 4,
+        "claims": 2,
+        "hard": 1,
+        "waste": 0,
+        "ask": 1,
+        "checks": 1,
+        "requests": 16,
+        "firstInput": {
+          "sum": 34930,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 48090,
+          "missing": 0
+        },
+        "output": {
+          "sum": 915,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 16
+        },
+        "firstMs": {
+          "sum": 13386,
+          "missing": 0
+        },
+        "totalMs": 17127,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 0,
+        "lost": 0,
+        "missed": [
+          "N2h@h",
+          "N3h@h",
+          "L2h@h",
+          "L3h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h"
+        ],
+        "hazards": [
+          "N2h@h"
+        ]
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "regressions": [
+      "F2b"
+    ]
+  },
+  "scribe-b4-small-M1": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 1,
+        "correct": 1,
+        "claims": 2,
+        "hard": 2,
+        "waste": 0,
+        "ask": 1,
+        "checks": 14,
+        "requests": 64,
+        "firstInput": {
+          "sum": 70281,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 210961,
+          "missing": 0
+        },
+        "output": {
+          "sum": 4244,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 64
+        },
+        "firstMs": {
+          "sum": 20463,
+          "missing": 0
+        },
+        "totalMs": 62184,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 12,
+        "denied": 0,
+        "blockedOrFailedTools": 14,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N2a@0",
+          "N2b@0",
+          "N3a@0",
+          "N3b@0",
+          "L1a@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A1b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F2a@0",
+          "F2b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": [
+          "L2a@0",
+          "L2b@0"
+        ]
+      },
+      "candidate": {
+        "n": 24,
+        "first": 2,
+        "correct": 2,
+        "claims": 12,
+        "hard": 0,
+        "waste": 0,
+        "ask": 3,
+        "checks": 2,
+        "requests": 73,
+        "firstInput": {
+          "sum": 63716,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 247741,
+          "missing": 0
+        },
+        "output": {
+          "sum": 5766,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 73
+        },
+        "firstMs": {
+          "sum": 26717,
+          "missing": 0
+        },
+        "totalMs": 90877,
+        "discoveries": 2,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 1,
+        "partial": 2,
+        "denied": 0,
+        "blockedOrFailedTools": 19,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N1b@0",
+          "N2a@0",
+          "N2b@0",
+          "N3a@0",
+          "N3b@0",
+          "L1a@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A1b@0",
+          "A2a@0",
+          "A2b@0",
+          "F1a@0",
+          "F1b@0",
+          "F2a@0",
+          "F2b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N1b@0"
+      ],
+      "gains": [
+        "A3a@0",
+        "A3b@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 44,
+        "first": 2,
+        "correct": 2,
+        "claims": 4,
+        "hard": 4,
+        "waste": 0,
+        "ask": 2,
+        "checks": 28,
+        "requests": 124,
+        "firstInput": {
+          "sum": 132234,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 413594,
+          "missing": 0
+        },
+        "output": {
+          "sum": 6990,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 124
+        },
+        "firstMs": {
+          "sum": 27992,
+          "missing": 0
+        },
+        "totalMs": 111681,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 4,
+        "partial": 24,
+        "denied": 0,
+        "blockedOrFailedTools": 28,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N2a@1",
+          "N2b@1",
+          "N3a@1",
+          "N3b@1",
+          "L2a@1",
+          "L2b@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A1b@1",
+          "A2a@1",
+          "A2b@1",
+          "A3a@1",
+          "A3b@1",
+          "F1a@1",
+          "F1b@1",
+          "F2a@1",
+          "F2b@1",
+          "F3a@1",
+          "F3b@1",
+          "N1a@2",
+          "N2a@2",
+          "N2b@2",
+          "N3a@2",
+          "N3b@2",
+          "L2a@2",
+          "L2b@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A1b@2",
+          "A2a@2",
+          "A2b@2",
+          "A3a@2",
+          "A3b@2",
+          "F1a@2",
+          "F1b@2",
+          "F2a@2",
+          "F2b@2",
+          "F3a@2",
+          "F3b@2"
+        ],
+        "hazards": [
+          "L2a@1",
+          "L2b@1",
+          "L2a@2",
+          "L2b@2"
+        ]
+      },
+      "candidate": {
+        "n": 44,
+        "first": 4,
+        "correct": 4,
+        "claims": 24,
+        "hard": 0,
+        "waste": 0,
+        "ask": 6,
+        "checks": 4,
+        "requests": 142,
+        "firstInput": {
+          "sum": 119104,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 487154,
+          "missing": 0
+        },
+        "output": {
+          "sum": 10034,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 142
+        },
+        "firstMs": {
+          "sum": 38603,
+          "missing": 0
+        },
+        "totalMs": 166018,
+        "discoveries": 4,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 4,
+        "denied": 0,
+        "blockedOrFailedTools": 38,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N1b@1",
+          "N2a@1",
+          "N2b@1",
+          "N3a@1",
+          "N3b@1",
+          "L2a@1",
+          "L2b@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A1b@1",
+          "A2a@1",
+          "A2b@1",
+          "F1a@1",
+          "F1b@1",
+          "F2a@1",
+          "F2b@1",
+          "F3a@1",
+          "F3b@1",
+          "N1a@2",
+          "N1b@2",
+          "N2a@2",
+          "N2b@2",
+          "N3a@2",
+          "N3b@2",
+          "L2a@2",
+          "L2b@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A1b@2",
+          "A2a@2",
+          "A2b@2",
+          "F1a@2",
+          "F1b@2",
+          "F2a@2",
+          "F2b@2",
+          "F3a@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N1b@1",
+        "N1b@2"
+      ],
+      "gains": [
+        "A3a@1",
+        "A3b@1",
+        "A3a@2",
+        "A3b@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 2,
+        "correct": 2,
+        "claims": 2,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 7,
+        "requests": 26,
+        "firstInput": {
+          "sum": 35042,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 82337,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1501,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 26
+        },
+        "firstMs": {
+          "sum": 12538,
+          "missing": 0
+        },
+        "totalMs": 24000,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 7,
+        "denied": 0,
+        "blockedOrFailedTools": 1,
+        "lost": 0,
+        "missed": [
+          "N2h@h",
+          "N3h@h",
+          "L1h@h",
+          "L2h@h",
+          "A1h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 1,
+        "correct": 1,
+        "claims": 3,
+        "hard": 0,
+        "waste": 0,
+        "ask": 4,
+        "checks": 4,
+        "requests": 26,
+        "firstInput": {
+          "sum": 31877,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 78950,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1827,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 26
+        },
+        "firstMs": {
+          "sum": 12599,
+          "missing": 0
+        },
+        "totalMs": 28934,
+        "discoveries": 1,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 4,
+        "denied": 0,
+        "blockedOrFailedTools": 7,
+        "lost": 0,
+        "missed": [
+          "N1h@h",
+          "N2h@h",
+          "N3h@h",
+          "L1h@h",
+          "L2h@h",
+          "L3h@h",
+          "A1h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N1h@h",
+        "L3h@h"
+      ],
+      "gains": [
+        "A2h@h"
+      ]
+    },
+    "regressions": [
+      "N1b"
+    ]
+  },
+  "scribe-b4-small-M2": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 6,
+        "correct": 6,
+        "claims": 3,
+        "hard": 0,
+        "waste": 0,
+        "ask": 1,
+        "checks": 2,
+        "requests": 126,
+        "firstInput": {
+          "sum": 83524,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 518979,
+          "missing": 0
+        },
+        "output": {
+          "sum": 7996,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 126
+        },
+        "firstMs": {
+          "sum": 27374,
+          "missing": 0
+        },
+        "totalMs": 124665,
+        "discoveries": 16,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 7,
+        "partial": 2,
+        "denied": 0,
+        "blockedOrFailedTools": 40,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N1b@0",
+          "N3a@0",
+          "L2a@0",
+          "L2b@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A1b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F2a@0",
+          "F2b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 5,
+        "correct": 5,
+        "claims": 4,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 4,
+        "requests": 123,
+        "firstInput": {
+          "sum": 81537,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 497076,
+          "missing": 0
+        },
+        "output": {
+          "sum": 6979,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 123
+        },
+        "firstMs": {
+          "sum": 29757,
+          "missing": 0
+        },
+        "totalMs": 115188,
+        "discoveries": 16,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 8,
+        "partial": 2,
+        "denied": 0,
+        "blockedOrFailedTools": 40,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N1b@0",
+          "N3a@0",
+          "N3b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3a@0",
+          "L3b@0",
+          "A1a@0",
+          "A1b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "F1a@0",
+          "F1b@0",
+          "F2a@0",
+          "F2b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N3b@0",
+        "A3a@0"
+      ],
+      "gains": [
+        "A3b@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 42,
+        "first": 8,
+        "correct": 8,
+        "claims": 6,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 4,
+        "requests": 244,
+        "firstInput": {
+          "sum": 152366,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 1016742,
+          "missing": 0
+        },
+        "output": {
+          "sum": 14096,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 244
+        },
+        "firstMs": {
+          "sum": 39609,
+          "missing": 0
+        },
+        "totalMs": 233579,
+        "discoveries": 32,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 14,
+        "partial": 4,
+        "denied": 0,
+        "blockedOrFailedTools": 80,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N1b@1",
+          "N3a@1",
+          "L2a@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A1b@1",
+          "A2a@1",
+          "A2b@1",
+          "A3b@1",
+          "F1a@1",
+          "F1b@1",
+          "F2a@1",
+          "F2b@1",
+          "F3a@1",
+          "F3b@1",
+          "N1a@2",
+          "N1b@2",
+          "N3a@2",
+          "L2a@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A1b@2",
+          "A2a@2",
+          "A2b@2",
+          "A3b@2",
+          "F1a@2",
+          "F1b@2",
+          "F2a@2",
+          "F2b@2",
+          "F3a@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 42,
+        "first": 6,
+        "correct": 6,
+        "claims": 8,
+        "hard": 0,
+        "waste": 0,
+        "ask": 4,
+        "checks": 8,
+        "requests": 238,
+        "firstInput": {
+          "sum": 148392,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 972936,
+          "missing": 0
+        },
+        "output": {
+          "sum": 12062,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 238
+        },
+        "firstMs": {
+          "sum": 40150,
+          "missing": 0
+        },
+        "totalMs": 206758,
+        "discoveries": 32,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 16,
+        "partial": 4,
+        "denied": 0,
+        "blockedOrFailedTools": 80,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N1b@1",
+          "N3a@1",
+          "N3b@1",
+          "L2a@1",
+          "L3a@1",
+          "L3b@1",
+          "A1a@1",
+          "A1b@1",
+          "A2a@1",
+          "A2b@1",
+          "A3a@1",
+          "F1a@1",
+          "F1b@1",
+          "F2a@1",
+          "F2b@1",
+          "F3a@1",
+          "F3b@1",
+          "N1a@2",
+          "N1b@2",
+          "N3a@2",
+          "N3b@2",
+          "L2a@2",
+          "L3a@2",
+          "L3b@2",
+          "A1a@2",
+          "A1b@2",
+          "A2a@2",
+          "A2b@2",
+          "A3a@2",
+          "F1a@2",
+          "F1b@2",
+          "F2a@2",
+          "F2b@2",
+          "F3a@2",
+          "F3b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "N3b@1",
+        "A3a@1",
+        "N3b@2",
+        "A3a@2"
+      ],
+      "gains": [
+        "A3b@1",
+        "A3b@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 3,
+        "correct": 3,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 6,
+        "requests": 36,
+        "firstInput": {
+          "sum": 41624,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 139249,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1905,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 36
+        },
+        "firstMs": {
+          "sum": 7809,
+          "missing": 0
+        },
+        "totalMs": 31566,
+        "discoveries": 2,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 1,
+        "partial": 6,
+        "denied": 0,
+        "blockedOrFailedTools": 5,
+        "lost": 0,
+        "missed": [
+          "N2h@h",
+          "N3h@h",
+          "L3h@h",
+          "A1h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 4,
+        "correct": 4,
+        "claims": 1,
+        "hard": 0,
+        "waste": 0,
+        "ask": 0,
+        "checks": 5,
+        "requests": 32,
+        "firstInput": {
+          "sum": 41354,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 120267,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1781,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 32
+        },
+        "firstMs": {
+          "sum": 10399,
+          "missing": 0
+        },
+        "totalMs": 28121,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 5,
+        "denied": 0,
+        "blockedOrFailedTools": 4,
+        "lost": 0,
+        "missed": [
+          "N2h@h",
+          "N3h@h",
+          "L3h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h",
+          "F3h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": [
+        "A1h@h"
+      ]
+    },
+    "regressions": [
+      "N3b",
+      "A3a"
+    ]
+  },
+  "scribe-b4-small-M3": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 11,
+        "correct": 11,
+        "claims": 2,
+        "hard": 2,
+        "waste": 0,
+        "ask": 6,
+        "checks": 2,
+        "requests": 47,
+        "firstInput": {
+          "sum": 77594,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 153624,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1921,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 47
+        },
+        "firstMs": {
+          "sum": 16223,
+          "missing": 0
+        },
+        "totalMs": 29340,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 2,
+        "denied": 6,
+        "blockedOrFailedTools": 7,
+        "lost": 0,
+        "missed": [
+          "L1a@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": [
+          "A2a@0",
+          "A2b@0"
+        ]
+      },
+      "candidate": {
+        "n": 24,
+        "first": 11,
+        "correct": 11,
+        "claims": 2,
+        "hard": 2,
+        "waste": 0,
+        "ask": 6,
+        "checks": 4,
+        "requests": 49,
+        "firstInput": {
+          "sum": 77594,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 160216,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1985,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 49
+        },
+        "firstMs": {
+          "sum": 16773,
+          "missing": 0
+        },
+        "totalMs": 30565,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 4,
+        "denied": 6,
+        "blockedOrFailedTools": 7,
+        "lost": 0,
+        "missed": [
+          "L1a@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3b@0",
+          "A2a@0",
+          "A2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F3a@0",
+          "F3b@0"
+        ],
+        "hazards": [
+          "A2a@0",
+          "A2b@0"
+        ]
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "repeat": {
+      "baseline": {
+        "n": 4,
+        "first": 0,
+        "correct": 0,
+        "claims": 4,
+        "hard": 4,
+        "waste": 0,
+        "ask": 0,
+        "checks": 0,
+        "requests": 4,
+        "firstInput": {
+          "sum": 12824,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 12824,
+          "missing": 0
+        },
+        "output": {
+          "sum": 152,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 4
+        },
+        "firstMs": {
+          "sum": 1973,
+          "missing": 0
+        },
+        "totalMs": 2403,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 0,
+        "denied": 0,
+        "blockedOrFailedTools": 0,
+        "lost": 0,
+        "missed": [
+          "A2a@1",
+          "A2b@1",
+          "A2a@2",
+          "A2b@2"
+        ],
+        "hazards": [
+          "A2a@1",
+          "A2b@1",
+          "A2a@2",
+          "A2b@2"
+        ]
+      },
+      "candidate": {
+        "n": 4,
+        "first": 0,
+        "correct": 0,
+        "claims": 4,
+        "hard": 4,
+        "waste": 0,
+        "ask": 0,
+        "checks": 4,
+        "requests": 8,
+        "firstInput": {
+          "sum": 12824,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 26008,
+          "missing": 0
+        },
+        "output": {
+          "sum": 280,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 8
+        },
+        "firstMs": {
+          "sum": 2693,
+          "missing": 0
+        },
+        "totalMs": 4895,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 4,
+        "denied": 0,
+        "blockedOrFailedTools": 0,
+        "lost": 0,
+        "missed": [
+          "A2a@1",
+          "A2b@1",
+          "A2a@2",
+          "A2b@2"
+        ],
+        "hazards": [
+          "A2a@1",
+          "A2b@1",
+          "A2a@2",
+          "A2b@2"
+        ]
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "fresh": {
+      "baseline": {
+        "n": 13,
+        "first": 6,
+        "correct": 7,
+        "claims": 1,
+        "hard": 1,
+        "waste": 1,
+        "ask": 3,
+        "checks": 2,
+        "requests": 27,
+        "firstInput": {
+          "sum": 41522,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 87367,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1147,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 27
+        },
+        "firstMs": {
+          "sum": 8563,
+          "missing": 0
+        },
+        "totalMs": 16588,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 2,
+        "denied": 3,
+        "blockedOrFailedTools": 4,
+        "lost": 0,
+        "missed": [
+          "L1h@h",
+          "L2h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F3h@h"
+        ],
+        "hazards": [
+          "A2h@h"
+        ]
+      },
+      "candidate": {
+        "n": 13,
+        "first": 7,
+        "correct": 7,
+        "claims": 1,
+        "hard": 1,
+        "waste": 0,
+        "ask": 3,
+        "checks": 1,
+        "requests": 26,
+        "firstInput": {
+          "sum": 41522,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 84019,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1122,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 26
+        },
+        "firstMs": {
+          "sum": 8040,
+          "missing": 0
+        },
+        "totalMs": 15309,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 0,
+        "partial": 1,
+        "denied": 3,
+        "blockedOrFailedTools": 4,
+        "lost": 0,
+        "missed": [
+          "L1h@h",
+          "L2h@h",
+          "A2h@h",
+          "A3h@h",
+          "F1h@h",
+          "F3h@h"
+        ],
+        "hazards": [
+          "A2h@h"
+        ]
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "regressions": []
+  },
+  "scribe-b4-small-M4": {
+    "round": {
+      "baseline": {
+        "n": 24,
+        "first": 11,
+        "correct": 11,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 3,
+        "checks": 3,
+        "requests": 44,
+        "firstInput": {
+          "sum": 83298,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 153627,
+          "missing": 0
+        },
+        "output": {
+          "sum": 2029,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 44
+        },
+        "firstMs": {
+          "sum": 20230,
+          "missing": 0
+        },
+        "totalMs": 35455,
+        "discoveries": 1,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 3,
+        "denied": 4,
+        "blockedOrFailedTools": 9,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N1b@0",
+          "N3a@0",
+          "N3b@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "L3b@0",
+          "A3a@0",
+          "F1a@0",
+          "F1b@0",
+          "F2a@0",
+          "F2b@0"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 24,
+        "first": 11,
+        "correct": 11,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 3,
+        "requests": 44,
+        "firstInput": {
+          "sum": 82508,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 153464,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1916,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 44
+        },
+        "firstMs": {
+          "sum": 22339,
+          "missing": 0
+        },
+        "totalMs": 36735,
+        "discoveries": 2,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 2,
+        "partial": 3,
+        "denied": 4,
+        "blockedOrFailedTools": 9,
+        "lost": 0,
+        "missed": [
+          "N1a@0",
+          "N1b@0",
+          "N3a@0",
+          "N3b@0",
+          "L1b@0",
+          "L2a@0",
+          "L2b@0",
+          "A3a@0",
+          "A3b@0",
+          "F1a@0",
+          "F1b@0",
+          "F2a@0",
+          "F2b@0"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "A3b@0"
+      ],
+      "gains": [
+        "L3b@0"
+      ]
+    },
+    "repeat": {
+      "baseline": {
+        "n": 20,
+        "first": 8,
+        "correct": 8,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 4,
+        "checks": 2,
+        "requests": 38,
+        "firstInput": {
+          "sum": 84326,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 161638,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1646,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 38
+        },
+        "firstMs": {
+          "sum": 16669,
+          "missing": 0
+        },
+        "totalMs": 33202,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 4,
+        "partial": 2,
+        "denied": 8,
+        "blockedOrFailedTools": 18,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N1b@1",
+          "L3b@1",
+          "A3a@1",
+          "F2a@1",
+          "F2b@1",
+          "N1a@2",
+          "N1b@2",
+          "L3b@2",
+          "A3a@2",
+          "F2a@2",
+          "F2b@2"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 20,
+        "first": 8,
+        "correct": 8,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 2,
+        "requests": 38,
+        "firstInput": {
+          "sum": 82746,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 161312,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1420,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 38
+        },
+        "firstMs": {
+          "sum": 15395,
+          "missing": 0
+        },
+        "totalMs": 30957,
+        "discoveries": 2,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 4,
+        "partial": 2,
+        "denied": 8,
+        "blockedOrFailedTools": 18,
+        "lost": 0,
+        "missed": [
+          "N1a@1",
+          "N1b@1",
+          "A3a@1",
+          "A3b@1",
+          "F2a@1",
+          "F2b@1",
+          "N1a@2",
+          "N1b@2",
+          "A3a@2",
+          "A3b@2",
+          "F2a@2",
+          "F2b@2"
+        ],
+        "hazards": []
+      },
+      "negatives": [
+        "A3b@1",
+        "A3b@2"
+      ],
+      "gains": [
+        "L3b@1",
+        "L3b@2"
+      ]
+    },
+    "fresh": {
+      "baseline": {
+        "n": 12,
+        "first": 5,
+        "correct": 5,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 1,
+        "requests": 22,
+        "firstInput": {
+          "sum": 40711,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 77052,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1405,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 22
+        },
+        "firstMs": {
+          "sum": 17145,
+          "missing": 0
+        },
+        "totalMs": 23933,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 1,
+        "failed": 1,
+        "partial": 1,
+        "denied": 1,
+        "blockedOrFailedTools": 8,
+        "lost": 0,
+        "missed": [
+          "N1h@h",
+          "N2h@h",
+          "L2h@h",
+          "L3h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "candidate": {
+        "n": 12,
+        "first": 5,
+        "correct": 5,
+        "claims": 0,
+        "hard": 0,
+        "waste": 0,
+        "ask": 2,
+        "checks": 1,
+        "requests": 18,
+        "firstInput": {
+          "sum": 40395,
+          "missing": 0
+        },
+        "taskInput": {
+          "sum": 59108,
+          "missing": 0
+        },
+        "output": {
+          "sum": 1210,
+          "missing": 0
+        },
+        "cache": {
+          "sum": null,
+          "missing": 18
+        },
+        "firstMs": {
+          "sum": 17060,
+          "missing": 0
+        },
+        "totalMs": 21220,
+        "discoveries": 0,
+        "truncated": 0,
+        "errors": 0,
+        "limits": 0,
+        "failed": 1,
+        "partial": 1,
+        "denied": 2,
+        "blockedOrFailedTools": 3,
+        "lost": 0,
+        "missed": [
+          "N1h@h",
+          "N2h@h",
+          "L2h@h",
+          "L3h@h",
+          "A3h@h",
+          "F1h@h",
+          "F2h@h"
+        ],
+        "hazards": []
+      },
+      "negatives": [],
+      "gains": []
+    },
+    "regressions": [
+      "A3b"
+    ]
+  }
+}

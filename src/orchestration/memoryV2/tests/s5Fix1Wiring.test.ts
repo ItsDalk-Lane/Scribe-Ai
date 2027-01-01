@@ -86,7 +86,7 @@ void test('S5-FIX1-W02 真实服务装配：落盘事件自动驱动后台，启
 		async () => {}, {} as never, async () => {}, async () => {});
 	t.after(() => { void services.memoryV2?.dispose(); });
 	assert.ok(services.memoryV2);
-	assert.equal(services.longTermMemory, undefined);
+	assert.equal('longTermMemory' in services, false);
 	await services.memoryV2.updateLibrarySettings({ actor: TEST_DEVICE }, { masterEnabled: true,   });
 	const jobsBefore = await services.memoryV2.backgroundListJobs({ actor: TEST_DEVICE });
 	assert.equal(jobsBefore.length, 0, '启动扫描了旧会话');
@@ -139,10 +139,10 @@ void test('S5-FIX1-W03 从 V2 回退：不得隐式恢复旧写入与旧模型�
 	assert.equal((normalized as unknown as { rolledBackFromV2?: boolean }).rolledBackFromV2, true, '未区分原本使用旧管线与从 V2 回退');
 	const reloaded = createServices(f.app, saved, manifest, createConversationStore(join(f.cwd, 'conversations-w03-reload')), localStateFixture(), join(f.cwd, 'cache-w03-reload'),
 		async () => {}, {} as never, async () => {}, async () => {});
-	t.after(() => { reloaded.longTermMemory?.clearTemporary(); void reloaded.memoryV2?.dispose(); });
-	assert.equal(reloaded.memoryRetrospective, undefined, '回退后重新构造了旧复盘模型授权');
-	assert.equal(reloaded.memoryConsolidation, undefined, '回退后重新构造了旧整理写入');
-	assert.equal(reloaded.memoryConsolidationTrigger, undefined, '回退后重新构造了旧调度器');
+	t.after(() => { void reloaded.memoryV2?.dispose(); });
+	assert.equal('memoryRetrospective' in reloaded, false, '回退后重新构造了旧复盘模型授权');
+	assert.equal('memoryConsolidation' in reloaded, false, '回退后重新构造了旧整理写入');
+	assert.equal('memoryConsolidationTrigger' in reloaded, false, '回退后重新构造了旧调度器');
 	// V2 数据仍在。
 	const reopened = makeService(t, f.cwd, { conversations: undefined, ownerContext: TEST_DEVICE, deviceBinding: TEST_DEVICE });
 	const records = await reopened.listRecords(ctx, {});
@@ -158,8 +158,8 @@ void test('S5-FIX1-W04 只有旧版偏好时不再装配旧管线，V2 默认不
 	const services = createServices(f.app, settings, manifest, createConversationStore(join(f.cwd, 'conversations-w04')), localStateFixture(), join(f.cwd, 'cache-w04'),
 		async () => {}, {} as never, async () => {}, async () => {});
 	t.after(() => services.memoryRuntime?.stop('unload'));
-	assert.equal(services.longTermMemory, undefined);
-	assert.equal(services.memoryRetrospective, undefined);
+	assert.equal('longTermMemory' in services, false);
+	assert.equal('memoryRetrospective' in services, false);
 	assert.ok(services.memoryV2);
 	assert.equal((await services.memoryV2.getSettings({ actor: TEST_DEVICE })).library.masterEnabled, false);
 });
@@ -212,10 +212,10 @@ void test('S5-FIX1-W06 会话控制器备用构造入口：V2 选择下不得回
 	settings.memory = { enabled: true };
 	const store = createConversationStore(join(f.cwd, 'conversations-w06'));
 	const sessions = createSessionController(f.app, settings, undefined as never, store, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => sessions.dispose());
 	// 备用构造入口在 V2 选择下不得冻结旧记忆授权，也不得创建旧可写服务。
-	await store.enqueue('conv-w06', { id: 'q1', request: { conversationId: 'conv-w06', instruction: '排队消息', refs: [] } });
+	await sessions.enqueue('conv-w06', { id: 'q1', request: { conversationId: 'conv-w06', instruction: '排队消息', refs: [] } });
 	const queued = (await store.getQueued('conv-w06'))[0];
 	assert.equal(queued?.request.memoryGrant, undefined, 'V2 选择下备用入口仍冻结旧记忆授权');
 	// 旧版偏好不能在缺少新服务时触发备用写入。
@@ -223,9 +223,9 @@ void test('S5-FIX1-W06 会话控制器备用构造入口：V2 选择下不得回
 	legacySettings.memory = { enabled: true };
 	const legacyStore = createConversationStore(join(f.cwd, 'conversations-w06-legacy'));
 	const legacySessions = createSessionController(f.app, legacySettings, undefined as never, legacyStore, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined);
 	t.after(() => legacySessions.dispose());
-	await legacyStore.enqueue('conv-legacy', { id: 'q1', request: { conversationId: 'conv-legacy', instruction: '排队消息', refs: [] } });
+	await legacySessions.enqueue('conv-legacy', { id: 'q1', request: { conversationId: 'conv-legacy', instruction: '排队消息', refs: [] } });
 	const legacyQueued = (await legacyStore.getQueued('conv-legacy'))[0];
 	assert.equal(legacyQueued?.request.memoryGrant, undefined);
 	assert.equal(legacyQueued?.request.memoryV2Disabled, true);
@@ -285,7 +285,9 @@ void test('S7 A4 两轮回退与重新启用只收窄授权，旧文件和新增
 		try{
 			const active=n%2===0;
 			assert.equal(!!services.memoryV2,active);
-			assert.ok(!services.longTermMemory && !services.memoryRetrospective && !services.memoryConsolidation && !services.memoryConsolidationTrigger);
+			for (const key of ['longTermMemory', 'memoryRetrospective', 'memoryConsolidation', 'memoryConsolidationTrigger']) {
+				assert.equal(key in services, false);
+			}
 			if(services.memoryV2){
 				const v=services.memoryV2;
 				assert.equal((await v.getSettings(ctx)).library.masterEnabled,false);

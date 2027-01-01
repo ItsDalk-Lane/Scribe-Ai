@@ -14,7 +14,7 @@ import { isProviderEnabled, reconcileDefaultModel } from './modelAvailability';
 import { normalizeEmbeddingLimits } from '../../communication/embeddingLimits';
 import { DEFAULT_KNOWLEDGE_RETRIEVAL_SETTINGS, normalizeKnowledgeRetrievalSettings } from '../knowledgeSettings';
 import { embeddingOptions } from '../../communication/embeddingProfiles';
-import { DEFAULT_MEMORY_SETTINGS, normalizeMemorySettings } from '../memory/settings';
+import { DEFAULT_MEMORY_SETTINGS, normalizeMemorySettings } from './legacyMemory';
 import { DEFAULT_MEMORY_V2_SETTINGS, normalizeMemoryV2Settings } from '../memoryV2/settings';
 import { mediaFields, mediaOptions } from '../../communication/mediaApi';
 import { modelMediaAdapters } from '../../communication/mediaRegistry';

@@ -6,7 +6,7 @@ Chat with your notes, organize research, and run AI tasks inside Obsidian with a
 
 [Install in Obsidian](https://community.obsidian.md/plugins/scribe-ai) · [Development guide](https://itsdalk-lane.github.io/Scribe-Ai/en/) · [Quick start](#quick-start) · [Walkthrough](#walkthrough) · [Watch the demos](#review-a-plan-then-run-it)
 
-> **Build scope**　This page tracks the development branch. Its manifest and the [published release](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5) both say 1.2.5. The knowledge base, scanned PDF transcription, memory, Novel studio and background browser described below are available in the development build. Check the [version comparison](docs/guide/en/start/install.md) before installing.
+> **Build scope**　This page tracks the development branch. Its manifest and the [published release](https://github.com/ItsDalk-Lane/Scribe-Ai/releases/tag/1.2.5) both say 1.2.5. The knowledge base, scanned PDF transcription, dual-database memory, Novel studio and background browser described below are available in the development build. Check the [version comparison](docs/guide/en/start/install.md) before installing.
 
 ![Regular chat in Obsidian answers a question about the attached Book Club Notes with three action items](docs/readme/en/regular-chat.png)
 
@@ -15,7 +15,7 @@ Open a note and click the chat bubble in its header. The note is attached automa
 ## Quick start
 
 1. Install and enable **Scribe Ai** in **Settings → Community plugins**. Requires Obsidian desktop 1.11.4 or later.
-2. Open **Settings → Scribe Ai → Models**. Connect a provider and add a text model.
+2. Open **Settings → Scribe Ai → Models**. [Connect a provider and add a text model](docs/guide/en/start/models.md).
 3. Open a Markdown note, click the chat bubble in its header, and ask: “Turn this note into three action items.”
 
 ## Walkthrough
@@ -61,7 +61,7 @@ Your selected model can receive prompts, relevant notes, attachments, and propos
 | --- | --- |
 | [Search the local knowledge base](docs/guide/en/workflows/projects.md) | Off in a new vault. Choose document scope, extraction and embedding models under **Services → Local knowledge base**. Review the local pre-scan and authorize. Use `/knowledge question` or `/knowledge deep question` in regular or main Agent chat. Check the source in the tool card. |
 | [Transcribe scanned PDFs](docs/guide/en/workflows/projects.md) | For files without a text layer, choose **Transcribe to note** in file details. Check cost and recipient before starting. The vision model receives individual page images. Verify the resulting note. |
-| [Save memory](docs/guide/en/workflows/memory-v2.md) | Open the memory center from Personalization. Choose **Settings → Memory · entire vault → Enable memory** and confirm. Memory starts off in a new vault and uses two fresh databases. Learning and maintenance share one model. Preference comparisons favor disabling extra reasoning when supported. Short tasks can use lower reasoning effort depending on the evidence. For some official endpoints that list only model names, **Fetch models** can use a public catalog to locate official documentation. It reads tables with exact model IDs, supported levels and defaults, then caches the results locally. |
+| [Save memory](docs/guide/en/workflows/memory-v2.md) | Memory is off in a new vault. Open the memory center from Personalization, choose **Settings → Memory · entire vault → Enable memory** and confirm. Manual entries need no model. Automatic learning and maintenance share one model. Selecting it can send excerpts from queued tasks. |
 | [Review topic pages](docs/guide/en/workflows/memory-v2.md) | Use **Topics and archives** to check evidence, continue through long lists and preview structural edits. General is the default layout. Compare selected lines locally. Approve a one-time model review, retention and local embeddings separately. Back up both memory databases together before upgrading. |
 | [Find original messages](docs/guide/en/workflows/memory-v2.md) | After enabling memory, turn on **Chat originals** search and allow excerpts for the chat model. Archived messages and deep model excerpts require separate choices. Ask by name in a new task and check the delivery record. |
 | [Write a novel](docs/guide/en/workflows/novel.md) | Choose **Open novel studio** in the command palette. Manual writing needs no model. Adopt AI drafts before they enter the manuscript. Check indexing scope first. Back up the book folder and `.scribe-ai/novels/` separately from manuscript exports. |

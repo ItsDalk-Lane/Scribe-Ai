@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { MemoryV2Error } from '../types';
-import { autoLearnEligibility, entryPolicy } from '../grants';
+import { autoLearnEligibility, entryPolicy, historyRunEligibility } from '../grants';
 import type { MemoryV2RecipientInput } from '../types';
 import { targetVersionOf } from '../scope';
 import { conversationStore, finishEntry, makeService, messagesEntry, ordinaryMessages, ownerContext, startEntry, tempVault } from './fixtures';
@@ -287,6 +287,9 @@ void test('自动学习准入：仅主 Agent 已授权完成任务；普通对�
 	assert.equal(autoLearnEligibility(agentRun('done') as never, grant).eligible, true);
 	assert.equal(autoLearnEligibility(agentRun('file-changes-done') as never, grant).eligible, true);
 	assert.equal(autoLearnEligibility(agentRun('failed') as never, grant).eligible, false);
+	const unverified = agentRun('partial', { memoryV2Grant: grant });
+	assert.equal(autoLearnEligibility(unverified, grant).reason, 'not-completed');
+	assert.equal(historyRunEligibility(unverified).reason, 'not-completed');
 	const dialogRun = (status: string) => ({
 		state: { taskId: 'task-dialog', status, messages: [] }, request: { instruction: '聊天', conversationKind: 'dialog' },
 	});

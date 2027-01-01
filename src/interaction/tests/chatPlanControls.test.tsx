@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test from 'node:test';
 import type { App } from 'obsidian';
-import type { ChatPlan } from '../chatPlan';
+import type { ChatPlan } from '../../orchestration/chatPlan';
 
 void test('the plan editor keeps its multiline draft and original revision through saving', async t => {
 	const mock = registerHooks({

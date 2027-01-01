@@ -7,8 +7,9 @@ import { useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { App } from 'obsidian';
 import type { LocalState } from '../../orchestration/storage/localState';
+import { createChatGoalScheduler } from '../../orchestration/chatGoalScheduler';
 import type { ConversationStore } from '../../types';
-import type { ChatGoal } from '../chatGoal';
+import type { ChatGoal } from '../../orchestration/chatGoal';
 import type { SlashUi } from '../slashUi';
 import { mockModalHost } from './modalHost';
 
@@ -38,10 +39,11 @@ void test('goal editing keeps host controls and preserves native and slash form 
 	const onDefinitionChange = t.mock.fn();
 	let edit = async (_ui?: SlashUi) => false;
 	let reload = () => {};
+	const makeGoals = () => createChatGoalScheduler({ store, localState: readState() });
 	function Editor() {
-		const [localState, setLocalState] = useState(readState);
-		reload = () => setLocalState(readState());
-		const goal = useChatGoal({ app, store, localState, conversationId: 'fixture',
+		const [goals, setGoals] = useState(makeGoals);
+		reload = () => setGoals(makeGoals());
+		const goal = useChatGoal({ app, goals, conversationId: 'fixture',
 			isOpen: true, canContinue: false, start, stopRunning, onDefinitionChange });
 		edit = (ui) => goal.command('edit', ui);
 		return <><ChatGoalStatus goal={goal} /><div data-testid="slash-panel" /></>;
@@ -142,6 +144,16 @@ void test('goal editing keeps host controls and preserves native and slash form 
 	write = undefined;
 	assert.equal(stored?.objective, 'Review again');
 	assert.match((await view.findByRole('alert')).textContent ?? '', /The goal could not be saved/u);
+
+	// 切换后的目标可能与旧目标同名，编辑框仍只属于打开它的那次挂载。
+	const sameTitle = openSlash();
+	flushSync(reload);
+	await view.findByRole('button', { name: /Paused Review again/u });
+	objective(slash).value = 'Wrong conversation';
+	button(slash, 'Save').click();
+	await assert.rejects(sameTitle, /The goal changed. Open the editor again./u);
+	assert.equal(stored?.objective, 'Review again');
+	assert.equal(saveGoal.mock.callCount(), 3);
 
 	const stale = openSlash();
 	assert.equal(objective(slash).value, 'Review again');

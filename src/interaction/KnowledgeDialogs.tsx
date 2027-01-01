@@ -4,7 +4,7 @@ import type ScribeAiPlugin from '../main';
 import type { KnowledgeConfigPatch } from '../orchestration/knowledge';
 import { knowledgeChangeRequiresReview, type KnowledgeChangeReview } from '../orchestration/knowledgeHost';
 import { SCRIBE_DATA_DIRECTORY } from '../orchestration/storage/paths';
-import { memoryRoots } from '../orchestration/memory/settings';
+import { memoryRoots } from '../orchestration/settings/legacyMemory';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Checkbox } from '../ui/Checkbox';

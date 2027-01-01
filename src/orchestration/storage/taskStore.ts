@@ -9,10 +9,11 @@ import { isSavedCacheWarmingEvent, type SavedCacheWarmingEvent } from '../../com
 import { isContextBreakdown } from '../../contextMetrics';
 import { Buffer } from 'node:buffer';
 import { MAX_REVIEW_MATERIAL_BYTES } from '../../constants';
-import type { ConversationEntry, ConversationSnapshot, MainConversationEntry, Message, ModelRequestSnapshot, QueuedMessage, RecordVisibility, SavedRun, SavedSubagentEntry, SessionHeader, TaskRequest } from '../../types';
+import type { ConversationEntry, ConversationSnapshot, MainConversationEntry, ModelRequestSnapshot, QueuedMessage, RecordVisibility, SavedRun, SavedSubagentEntry, SessionHeader, TaskRequest } from '../../types';
 import { SAVED_SHELL_JOB_LIMIT } from '../../tools/external/shellJobs';
 import type { SavedShellJob } from '../../tools/external/shellJobs';
 import { assistantMessageId } from '../../runtime/runState';
+import { advanceToolBatch, unresolvedCalls } from '../../runtime/toolResultPairing';
 import { isThinkingLevel } from '../settings/thinking';
 import { createSubagentRecordIndex } from './subagentRecords';
 import { validNoteChange } from '../../tools/support/noteChange';
@@ -183,6 +184,7 @@ function message(value: unknown): boolean {
 		&& (value.generatedVideoJobId === undefined || (value.role === 'tool' && value.skipped === undefined
 			&& isGeneratedVideoJobId(value.generatedVideoJobId)))
 		&& (value.skipped === undefined || (value.role === 'tool' && value.skipped === true))
+		&& (value.skipReason === undefined || (value.role === 'tool' && value.skipped === true && text(value.skipReason)))
 		&& (value.truncated === undefined || (value.role === 'assistant' && value.truncated === true))
 		&& (value.metrics === undefined || (value.role === 'assistant' && modelMetrics(value.metrics)))
 		&& (value.usage === undefined || (value.role === 'assistant' && record(value.usage)))
@@ -961,11 +963,9 @@ function cutRunMessages(run: SavedRun, messageId: string) {
 	if (at < 0) throw new ConversationRecordError('找不到要改写的消息。');
 	state.messages.length = at;
 	if (run.fileChanges) run.fileChanges = changesForMessages(run.fileChanges, state.messages);
-	// 未完成的工具请求以截断后最后一条完整回复为准。
-	let last: Message | undefined;
-	for (const message of state.messages) if (message.role === 'assistant' && !message.incomplete && !message.local) last = message;
-	const resolved = new Set(state.messages.flatMap((message) => message.role === 'tool' ? [message.toolCallId] : []));
-	state.pendingCalls = (last?.toolCalls ?? []).filter(({ id }) => !resolved.has(id));
+	state.pendingCalls = unresolvedCalls(state.messages);
+	// 裁掉的审批决定不能带到保留分支。
+	run.lastApproval = undefined;
 	if (run.retries) run.retries = run.retries.filter(({ beforeMessage }) => beforeMessage <= at);
 	if (run.promptCheckpoints) run.promptCheckpoints = run.promptCheckpoints.filter(({ after }) => after <= at);
 	// 改写点之后才提交的工具声明窗口属于已删去的未来状态，一并丢弃。
@@ -1168,12 +1168,10 @@ export function createConversationReplay(id: string) {
 					const previous = state.messages.at(-1);
 					if (message.id && previous?.id === message.id && previous.incomplete) state.messages[state.messages.length - 1] = message;
 					else state.messages.push(message);
+					state.pendingCalls = advanceToolBatch(state.pendingCalls, message).pending;
 					if (message.role === 'assistant' && !message.incomplete && !message.local) {
-						state.pendingCalls = message.toolCalls ?? [];
+						run.lastApproval = undefined;
 						if (!prefixBaseline) hasPriorMainRequest = true;
-					}
-					if (message.role === 'tool') {
-						state.pendingCalls = state.pendingCalls.filter((tool) => tool.id !== message.toolCallId);
 					}
 				}
 				if (draft) state.messages.push(draft);

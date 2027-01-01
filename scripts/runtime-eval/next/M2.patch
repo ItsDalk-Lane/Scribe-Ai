@@ -1,0 +1,214 @@
+--- a/src/orchestration/context/contextBuilder.ts
++++ b/src/orchestration/context/contextBuilder.ts
+@@ -938,48 +938,38 @@
+ 			const text = routingText(raw);
+ 			const selectedData = original.refs.some(ref => !ref.lines && !ref.addedExternal
+ 				&& (ref.kind === 'folder' || /\.(?:csv|tsv|jsonl?|ndjson|txt|log)\b$/iu.test(ref.path)));
+-			const aggregate = !excludesProgram(raw) && aggregateFiles(text, selectedData) && canOffer('Glob') && canOffer('Read');
+-			const dataFocus = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !ctx.subagents?.hasChildren?.()
+-				&& aggregate && /只读|仅(?:可|允许)?读取|\bread[- ]only\b/iu.test(purpose)
++			const readableProgram = !excludesProgram(raw) && canOffer('Glob') && canOffer('Read');
++			// 数据预览及直接交付仍按原有条件核验。声明计算能力只看明确范围、点名与权限。
++			const aggregate = readableProgram && aggregateFiles(text, selectedData);
++			const readScope = focused && !generic && !dialog && !ctx.sideChat && !ctx.delegatedRun && !ctx.subagents?.hasChildren?.()
++				&& readableProgram && /只读|仅(?:可|允许)?读取|\bread[- ]only\b/iu.test(purpose)
+ 				&& !/(?:联网|网页|子助手|分工|外部服务|记录对话|聊天记录|任务清单|待办清单|\b(?:MCP|Bash|PowerShell|web|browser)\b|(?:调用|启用|创建|分派|委托|交给)\s*agents?\b|\b(?:spawn|invoke|delegate|ask|use)\s+(?:(?:an?|the)\s+)?agents?\b)/iu.test(purpose)
+ 				&& canOffer(deferredSearchName) && canOffer('run_code');
+-			// 计算失败后的首次修正沿用同一套输入和数据接口。读取失败或用户改变范围时不要锁定该入口。
+-			// 列举和读取不改变计算接口。以实际脚本回执计次，避免模型读过文件后切换到手动解析。
++			const folderPath = readScope && raw === instructionText ? selectedFolder(original) : undefined;
++			const dataFocus = readScope && aggregate;
+ 			const attempts = current.filter(m => m.role === 'tool' && !m.skipped && m.toolName === 'run_code');
+-			const failed = attempts.length === 1 && attempts[0]?.isError && current.at(-1) === attempts[0]
+-				? attempts[0] : undefined;
+-			const retryCalculation = Boolean(failed?.toolCallId
+-				&& /reversed file order|execution limit|Compilation failed|Programmatic collection:|Use \{path,pattern\?/u.test(failed.content)
+-				&& current.some(m => m.role === 'assistant' && m.toolCalls?.some(call => call.id === failed.toolCallId
+-					&& call.name === 'run_code' && call.input && typeof call.input === 'object' && 'source' in call.input)));
+ 			const structured = dataFocus && !explicitProgram && !attachedOnly
+ 				&& (selectedData || /数据文件|数据集|表格|\b(?:csv|tsv|jsonl?|ndjson|datasets?|tables?|data files?)\b/iu.test(purpose))
+ 				&& !/原文|行号|引用|出处|自定义|逐字|\b(?:citations?|quotes?|raw|verbatim)\b/iu.test(purpose);
+-			const calculation = structured && (!attempts.length || retryCalculation);
+ 			const objective = aggregate ? calculationPurpose(raw) : '';
+ 			const guide = aggregate ? calculationGuide(routingText(objective)) : undefined;
+ 			const checking = aggregate && independentCheck(objective);
+-			const contract = calculation && !attempts.length && !current.some(m => m.role === 'tool')
++			const contract = structured && !current.some(m => m.role === 'tool')
+ 				&& !ctx.promptResuming && !ctx.submission && !original.approvedPlanTaskId && !ctx.hookToolBudget
+ 				&& !original.refs.some(ref => ref.addedExternal || ref.lines || ref.pastedImage)
+ 				&& calculationContract(instructionText);
+ 			const calculationDelivery = Boolean(contract);
+-			const folderPath = structured && raw === instructionText ? selectedFolder(original) : undefined;
+-			const folderTask = Boolean(folderPath);
+-			const wholeFolder = folderTask && calculation;
+-			// 收尾仍保留重算和工具发现。失败、插入指令、手动读取或范围不明确时维持原工具集。
+ 			const latest = attempts.at(-1);
+-			const calculationCall = folderTask && latest?.toolCallId && !latest.isError && latest === current.at(-1)
++			const calculationCall = structured && folderPath && latest?.toolCallId && !latest.isError && latest === current.at(-1)
+ 				? current.flatMap(m => m.role === 'assistant' ? m.toolCalls ?? [] : []).find(call => call.id === latest.toolCallId
+ 					&& call.name === 'run_code' && call.input && typeof call.input === 'object' && 'source' in call.input) : undefined;
+-			const summarizing = Boolean(calculationCall);
+ 			const primaryTools = explicitProgram ? undefined : attachedOnly ? ['Read', deferredSearchName]
+ 				: webFollowUp ? [webSearchToolName, webFetchToolName]
+ 				: search && describe(search) && ctx.permissions.canCallTool(search) ? [obsidianSearchToolName, 'Read', deferredSearchName]
+ 				: explicitWrite ? ['Read', 'Write', 'Edit', 'Glob', 'Grep', deferredSearchName]
+ 				: focusBrowser ? browserTaskTools(instructionText)
+-				: summarizing || wholeFolder ? ['run_code', deferredSearchName]
+-				: dataFocus ? ['run_code', 'Read', 'ReadFiles', 'Grep', 'Glob', obsidianSearchToolName, deferredSearchName] : undefined;
++				: folderPath ? ['run_code', 'Read', deferredSearchName]
++				: readScope && selectedData ? ['run_code', 'Read', 'ReadFiles', 'Glob', deferredSearchName] : undefined;
+ 			const used = new Set([...current].reverse().flatMap(m => m.role === 'tool' && !m.skipped && !m.isError && m.toolName ? [m.toolName] : []));
+ 			// 已实际执行的命令即使以非零状态退出，下一步仍可检查参数。审批拒绝没有退出码。
+ 			const last = current.at(-1);
+@@ -1164,7 +1154,7 @@
+ 			const selected = new Set<string>(localTools ? names.filter((name) => localTools.includes(name))
+ 				: answering ? names
+ 				: taskToolNames(names, {
+-					text, analyzeData: aggregate, browser: Boolean(browser), discovered: suggested,
++					text, analyzeData: explicitProgram || (readableProgram && selectedData), browser: Boolean(browser), discovered: suggested,
+ 					used,
+ 					searchedWeb: current.some(m => m.role === 'tool' && m.toolName === webSearchToolName && !m.isError && !m.skipped),
+ 					conversations: conversations && conversations.size ? conversations : undefined,
+@@ -1859,28 +1849,17 @@
+ 			const firstAnalysis = aggregate && tools.some(tool => tool.name === 'run_code')
+ 				&& !current.some(m => m.role === 'tool' && !m.skipped);
+ 			if (firstAnalysis) {
+-				tail.push({ tag: 'system-reminder', text: calculation
+-					? (checking ? 'Follow the requested verification procedure with run_code. If separate calls are required, use separate calls.' : 'Compute once in run_code.')
+-						+ ' Write short exact JS using parsed fields directly. No probes or samples. Use loaded sizes, never assert preview counts. Minimize work after filtering/grouping. Reuse the same state for related outputs. Sort only for ordered state/output. Check essentials inline. Return only requested answers. No diagnostics, speculative fallbacks or Intl.'
+-						+ (wholeFolder ? ' Supply source.path only for the directory. No listing needed.' : '')
+-						+ (contract ? ' Use source.path and deliver=true. Return only these requested keys ' + JSON.stringify([...contract.fields.keys()]) : '')
+-					: 'Prefer a specialized query when sufficient. Otherwise use a single run_code to read, validate and compute the answer. Use source with data for structured inputs, or omit source for manual I/O. Resolve dependencies before processing rows. Avoid exploratory calls.' });
+-			}
+-			if ((calculationDelivery || wholeFolder || summarizing) && tools.some(t => t.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: 'The host records files, coverage and validation separately. Use the computed results to answer in the requested format. Return only the exact JSON answer the user requested. Never invent missing inputs or silently guess ambiguous results.' });
+-			}
+-			if (calculation && guide?.guidance && tools.some(t => t.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: guide.guidance });
+-			}
+-			if (aggregate && guide?.examples && !attempts.length && tools.some(t => t.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: 'Suggested run_code patterns: ' + guide.examples });
++				const guidance = [
++					folderPath && 'For a whole folder run_code accepts {"code":"const rows = data.values; ...; return result;","source":{"path":"folder"}}. Use parsed rows directly. No tools.* or verify with source. Check missing fields, rejected rows in data.issues and order.',
++					checking && 'Honor the requested verification procedure. Reversing file order is not an independent method.',
++					contract && 'Direct JSON requires source.path plus deliver=true. Return only these keys ' + JSON.stringify([...contract.fields.keys()]),
++					guide?.examples,
++				].filter(Boolean).join(' ');
++				if (guidance) tail.push({ tag: 'system-reminder', text: guidance });
+ 			}
+ 			if (!explicitProgram && tools.some(t => t.name === 'run_code')
+ 				&& current.some(m => m.role === 'tool' && m.toolName === 'run_code' && !m.isError && !m.skipped && /"evidence":"PTC-\d+"/u.test(m.content))) {
+ 				tail.push({ tag: 'system-reminder', text: 'To re-verify cited lines from an earlier receipt, call run_code with verify set to its evidence ID and omit code. Otherwise run code normally.' });
+-			}
+-			if (calculation && retryCalculation && tools.some(tool => tool.name === 'run_code')) {
+-				tail.push({ tag: 'system-reminder', text: 'No valid answer yet. Correct the script directly using run_code with source and data. The inputs are already parsed. Resolve dependencies and any required ordering BEFORE consuming records. Do not guess results from a failed run or switch to manual file APIs for a calculation error.' });
+ 			}
+ 			if (aggregate && last?.role === 'tool' && last.toolName === 'run_code' && !last.isError && !last.skipped) {
+ 				tail.push({ tag: 'system-reminder', text: folderPath && calculationCall
+--- a/src/tools/toolDiscovery.ts
++++ b/src/tools/toolDiscovery.ts
+@@ -105,7 +105,7 @@
+ 		if (task.conversations.has('ArchiveConversations') || task.conversations.has('DeleteConversation')) offer('ListConversations');
+ 	}
+ 	if (task.searchedWeb) { offer('web_search'); offer('web_fetch'); }
+-	for (const name of visible) if (requestedTool(name, task.text)) offer(name);
++	for (const name of visible) if (name !== 'run_code' && requestedTool(name, task.text)) offer(name);
+ 	offer('Read');
+ 	if (task.hasChildren) offer('manage_subagents');
+ 	if (task.hasTasks) { offer('TaskUpdate'); offer('TaskList'); }
+--- a/src/tools/support/ptcSandbox.ts
++++ b/src/tools/support/ptcSandbox.ts
+@@ -88,7 +88,7 @@
+ 		replay.reverse = true;
+ 		const second = await evaluate(code, names, invoke, timeout.signal, concurrency, budget, replay);
+ 		if (assertions !== second.assertions || first.priorities !== second.priorities || !isDeepStrictEqual(output, second.output)) {
+-			throw new UnstableCalculationError('Results differ with reversed file order. No answer accepted. Keep source. Build all prerequisites and sort merged inputs before processing them. Sort output lists explicitly. Retry the calculation directly.');
++			throw new UnstableCalculationError('Results differ with reversed file order. No answer accepted. The returned values, assertion counts or ranking priorities were inconsistent.');
+ 		}
+ 		return { output, calls, calculation: { passes: 2, ...checks, ...(second.keyTypeConflict && { keyTypeConflict: true }), orderStable: true } };
+ 	} catch (error) {
+--- a/src/tools/programmaticRead.ts
++++ b/src/tools/programmaticRead.ts
+@@ -29,7 +29,10 @@
+ 	}, []),
+ 	description: 'For a whole directory supply only {path:"folder"}. For a list of files supply only {paths:["file.csv",...]}.',
+ } as const;
+-const manualDescription = 'Read-only JS. await tools.Dataset({path:"folder",pattern:"*"}) or ({paths:[...]}) lists, pages, reads and parses short files. Returns {byFormat,rows:[{value,path,format,source,line?}],issues:[{path,line,reason}],files:[{path,rowCount,issueCount}]}. value is a header-keyed object of strings for CSV/TSV/Markdown pipe tables, parsed value for JSONL or JSON (top-level array expands, nested fields preserved), string per TXT/log line. byFormat[extension] groups rows (whole index serializes to rowCounts only). tools.items(rows,"data","entries") flattens values at row.value.data.entries. tools.field(value,...aliases) matches a unique top-level key ignoring case/spaces/_/-, undefined if absent. For raw text: for await(const f of tools.TextFiles({path,pattern})){ /* f.text, f.path, f.lines, f.source */ }. await tools.ReadMany(paths) returns ordered {ok,path,text,source,lines,partial?,nextOffset?}[] (128 max). Check partial, page with nextOffset. Use (await tools.MatchLines({pattern})).lines, for await over tools.SearchPages({query}) or tools.ConversationPages({archived:true}) for chat metadata, (await tools.TaskList({})).tasks. Return a compact object (5 KB). ' + manualCalculationUsage + ' Only to cite lines, return {result:summary,citations:[{source,line}]} (max 32).';
++const manualDescription = 'Manual mode ONLY without source: await tools.Dataset({path,pattern}) or tools.Dataset({paths}) for {byFormat,rows:[{value,path,format,source,line?}],issues:[{path,line,reason}],files:[{path,rowCount,issueCount}]}. byFormat[extension] groups rows. tools.items(rows,...path) flattens row.value. tools.field(value,...aliases) finds a unique field. '
++	+ 'Raw files: for await(const f of tools.TextFiles({path,pattern})) use f.text/path/lines/source. await tools.ReadMany(paths) → ordered {ok,path,text,source,lines,partial?,nextOffset?}[] (≤128, page partials). '
++	+ '(await tools.MatchLines({pattern})).lines, (await tools.TaskList({})).tasks. Async iterators: tools.SearchPages({query}), tools.ConversationPages({archived:true}). ' + manualCalculationUsage
++	+ ' Only for line citations return {result:summary,citations:[{source,line}]} (≤32).';
+ const programmaticReadInputSchema = {
+ 	type: 'object',
+ 	properties: {
+@@ -247,7 +250,7 @@
+ export function programmaticReadTools(find: ToolRegistry['find'], executor: () => ToolExecutor): ToolModule {
+ 	const tool = defineTool({
+ 		name: programmaticReadName,
+-		description: 'Read-only JS. With source, use preloaded data.values, data.tables[extension], data.rows and data.issues, without I/O. ' + calculationUsage + ' Reversing file order must not change the returned JSON answer. Without source use the following API. ' + manualDescription,
++		description: 'Read-only JS. Required: code (return ≤5 KB), except when rechecking an evidence ID. With source: preloaded data.values (records), data.tables[extension], data.rows (metadata wrappers, use row.value for fields), data.issues (rejects). No I/O. CSV/TSV/Markdown tables have string fields, JSON/JSONL parsed values (top-level arrays expand), TXT/log lines are strings. JSON answer must be independent of file order. ' + calculationUsage + ' ' + manualDescription,
+ 		inputSchema: programmaticReadInputSchema,
+ 		outputSchema: programmaticReadOutputSchema,
+ 		adaptLegacyInput(input, fields) {
+@@ -463,7 +466,7 @@
+ 					await checkCalculation();
+ 					if (!ctx.permissions.canSendOutbound()) throw error;
+ 					throw new Error(error.message + ' Parsed values (keys/types): ' + [...shapes].join(' ').slice(0, 600)
+-						+ ' Use data.tables[format][i] directly (no wrapper). Fix the computation, not a sample.');
++						+ ' data.tables[format][i] is the unwrapped value. Shape information alone is not an answer.');
+ 				});
+ 				if (source) await checkCalculation();
+ 				const value = completed.output;
+--- a/src/tools/support/calculationCapabilities.ts
++++ b/src/tools/support/calculationCapabilities.ts
+@@ -5,19 +5,19 @@
+ const capabilities = {
+ 	index: {
+ 		match: /关联|连接|对照|查表|联结|映射|匹配|唯一键|\b(?:joins?|lookup|match|link|unique key)\b/iu,
+-		usage: 'data.index(rows,key) → Map of unique rows (duplicates fail)',
++		usage: 'data.index(rows,key) → unique Map',
+ 		example: 'const byId=data.index(rows,"id"); byId.has(id) → boolean, byId.get(id) → row or undefined',
+ 		rule: 'Build unique lookups with data.index before joining. Match key types. For required matches use data.assert(byId.has(id),"missing key"). For optional matches handle misses as requested. Never pass a record to assert.',
+ 	},
+ 	field: {
+ 		match: /别名|同义|大小写|字段名|列名|表头|\b(?:aliases|alias|headers?|case.insensitive|column names?)\b/iu,
+-		usage: 'Use row.key for known fields. Only for aliases data.field(row,...aliases) ignores case/spaces/_/-, ambiguous fails',
++		usage: 'data.field(row,...aliases) ignores case/spaces/_/-, ambiguous fails',
+ 		example: 'data.field(x,"a","b")',
+ 		rule: 'Use data.field for variant headers only.',
+ 	},
+ 	items: {
+ 		match: /嵌套|子项|展开|数组|\b(?:nested|flatten|arrays?)\b/iu,
+-		usage: 'data.items(rowsArray,...path) flattens required fields across an array of parents',
++		usage: 'data.items(rows,...path) flattens children',
+ 		example: 'data.items(rows,"a","b")',
+ 		rule: 'data.items returns children only. If grouping by a parent key, group parents before flattening inside each group.',
+ 	},
+@@ -29,13 +29,13 @@
+ 	},
+ 	select: {
+ 		match: /并列|择优|同分|优先|其次|次选|最[优佳]|选[取出][^。！\n]{0,48}最[大小多少高低长短先]|\b(?:best|optimi[sz]e|ties?|tied|tie.break\w*|least|lowest|highest|largest|smallest|minimi[sz]e|maximi[sz]e)\b/iu,
+-		usage: 'data.select(rows,...keyFns) → {items,counts} for ONE contest. items = final winners, counts[i] = ties through key i. Minimize each key (negate for max), strings/arrays lexicographic',
++		usage: 'data.select(rows,...keyFns) minimizes lexicographically → {items:winners,counts:ties through each key}',
+ 		example: 'const {items,counts}=data.select(xs,x=>-x.a,x=>x.b,x=>x.c); counts[i] counts ties after keys 0..i',
+ 		rule: 'Pass ALL eligible competitors directly to data.select, one key per priority. Read each tie count from counts and winners from items. No separate optimum scan. Use sort for full ordering.',
+ 	},
+ 	selector: {
+ 		match: /组合|候选|搜索|路径|枚举|分配|方案|排列|\b(?:combinations?|candidates?|paths?|search|enumerate|assignments?)\b/iu,
+-		usage: 'data.selector(...keyFns) for streams, add(row) then finish()',
++		usage: 'data.selector(...keyFns) uses add(row), finish()',
+ 		example: 'const pick=data.selector(x=>x.a,x=>-x.b); /* in the loop: pick.add(candidate) */ const {items,counts}=pick.finish();',
+ 		rule: 'For small bounded search use a direct loop with one data.selector instead of storing, sorting or hand-comparing candidates. For large work group by typed lookup keys, preserve multiplicity and rank only necessary contenders. Array keys compare lexicographically. Return only requested counts.',
+ 	},
+@@ -49,9 +49,9 @@
+ 
+ export type CalculationMethod = keyof typeof capabilities;
+ export const calculationMethods = Object.keys(capabilities) as CalculationMethod[];
+-export const calculationUsage = calculationMethods.map(name => capabilities[name].usage).join('. ') + '. For group/index, key is a field name or a scalar function. Use identical types for keys and lookups. Convert arithmetic keys to numbers BEFORE grouping. Preserve identifier strings.';
++export const calculationUsage = calculationMethods.map(name => capabilities[name].usage).join('. ') + '. Keys: field name or scalar function. Match types, preserve identifiers.';
+ 
+-export const manualCalculationUsage = 'For exactly one integer field per text file, await tools.IntegerStats({path,pattern,field}) returns sum/min/max, tied file paths and exceptions. Check complete.';
++export const manualCalculationUsage = 'await tools.IntegerStats({path,pattern,field}) needs one integer per file. Check complete, exceptions, sum/min/max.';
+ 
+ export function calculationGuide(instruction: string) {
+ 	// 按状态递推时，逐条记录择优会丢失后续仍需要的候选。只推荐可安全组合的操作。

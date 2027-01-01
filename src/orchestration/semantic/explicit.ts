@@ -1,4 +1,4 @@
-import { normalizeWorkspacePath } from '../memory/paths';
+import { normalizeWorkspacePath } from '../settings/memoryPaths';
 import type { PermissionPolicy } from '../../types';
 import type { SearchReport } from './sourceIndex';
 import type { Evidence } from './sources';

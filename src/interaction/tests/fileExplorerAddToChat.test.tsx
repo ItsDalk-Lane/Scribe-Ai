@@ -1,3 +1,4 @@
+import { createChatGoalScheduler } from '../../orchestration/chatGoalScheduler';
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
@@ -102,11 +103,11 @@ async function chatFixture(t: TestContext, configureServices?: (services: Scribe
 			saveExecutionMode: async () => {},
 			timelineExpanded: () => new Set<string>(),
 			saveTimelineExpanded: async () => {},
-			restoreGoal: async () => ({ goal: undefined, migrated: false }),
 		},
 		orchestration: {
 			sessions: {
 				activity,
+				goals: createChatGoalScheduler({ store: { loadGoal: async () => undefined, saveGoal: async () => {} } }),
 				canSteer: () => false,
 				listConversations: async () => [],
 				openConversation: async () => undefined,

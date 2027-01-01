@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { Input } from '../../ui/Input';
 import { Textarea } from '../../ui/Textarea';
-import { normalizeWorkspacePath } from '../../orchestration/memory/paths';
+import { normalizeWorkspacePath } from '../../orchestration/settings/memoryPaths';
 import { publicServiceAddress } from '../../communication/serviceAddress';
 import { MemoryV2Error, type MemoryV2HistoryPreview, type MemoryV2RecipientBinding } from '../../orchestration/memoryV2/types';
 import { tr } from '../locales/translate';

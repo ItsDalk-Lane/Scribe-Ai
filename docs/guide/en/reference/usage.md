@@ -23,11 +23,13 @@ Open **Usage** from the Scribe Ai ribbon menu. Filter usage by date and model. U
 
 Requests without a usable token total appear as unreported and still count toward the request count. Check the provider’s billing records for actual charges.
 
-Hover over the token total for a breakdown by source, including chats, knowledge base, memory, quick actions and annotations, and inline completion. Extraction and deep retrieval count under the knowledge base. Embeddings are metered separately in knowledge base usage and the embedding budget. Legacy reviews remain for reference. Check memory settings for current output limits.
+Hover over the token total for a breakdown by source, including chats, knowledge base, memory, quick actions and annotations, and inline completion. Extraction and deep retrieval count under the knowledge base. Embeddings are metered separately in knowledge base usage and the embedding budget. Legacy reviews remain for reference. Check the provider’s bill for actual charges.
 
 ## Read the memory breakdown
 
-Expand **Memory requests** to see the current period grouped by purpose, provider, and model. The total already includes these calls. The figures distinguish legacy review, extraction, update decisions, consolidation, topic rebuilds, and deep recall. The memory organization model has no separate quota. Deep recall has its own limits. A missing token count or cost stays unknown. A partial sum covers only the reported values.
+Expand **Memory requests** to group calls by purpose, provider and model for the selected period. The total already includes them. **Memory update review** includes preference rephrasing, screening and comparison. **Memory topic rebuild** includes one-time document reviews.
+
+Background organization has no separate quota. Deep recall has its own limits. A one-time document review has a request limit of 24,576 bytes and an output limit of 1,024 tokens. Totals include only reported tokens and costs.
 
 Personal rules and directory entries, automatic recall, and tool results sent to the chat model count as chat input. A retry may generate another billable request. Cache warming replays a request during idle time to extend the life of cached context. These requests and reported costs appear under **Cache warming** and do not add memory deliveries. Use the provider’s billing records to confirm amounts. See [memory](../workflows/memory-v2.md).
 

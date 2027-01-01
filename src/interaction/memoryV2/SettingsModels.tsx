@@ -63,9 +63,10 @@ function Consent({ panel, kind }: { panel: SettingsPanel; kind: ConsentKind }) {
 		: unavailableReason(panel, purpose);
 	const save = () => apply(async ({ options }) => {
 		const confirm = () => { if (!active) assertRoute(expected, route()); };
-		if (kind === 'chat') await options({ ...plugin, originalTextAuthorized: !active }, confirm);
-		else if (kind === 'deep') await options({ ...plugin, deep: { model: null, ...plugin.deep, originalTextAuthorized: !active } }, confirm);
-		await options({ ...plugin, background: { model:null, ...plugin.background, skillsEnabled: !active } }, confirm);
+		const change = kind === 'chat' ? { originalTextAuthorized: !active }
+			: kind === 'deep' ? { deep: { model: null, ...plugin.deep, originalTextAuthorized: !active } }
+				: { background: { model: null, ...plugin.background, skillsEnabled: !active } };
+		await options({ ...plugin, ...change }, confirm);
 	});
 	return <SettingRow title={title} note={<>
 		{explanation}

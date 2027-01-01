@@ -159,8 +159,8 @@ for (const mode of ['off','unavailable'] as const) void test('S5-FIX3-B M23 同�
 		create.click();
 		assert.equal(container.querySelector('.mvc-editor'), null);
 	} else assert.equal(create, undefined);
-	assert.equal(s.longTermMemory,undefined);
-	assert.equal(s.memoryRetrospective,undefined);
+	assert.equal('longTermMemory' in s, false);
+	assert.equal('memoryRetrospective' in s, false);
 	await assert.rejects(v.createRecord({ ...ctx,workspace },{ summary:'不应写入的规则。',scopeType:'workspace' }),
 		mode === 'off' ? /总开关未开启/u : /缺少配对/u);
 	const saved = await submit('history-one','青柠项目下周验收。',true);
@@ -248,7 +248,7 @@ for(const via of ['submit','queue'] as const) for(const type of ['legacy','missi
 	if(via==='queue') {
 		const destination=queuedModelDestination(primary,s.communication.models.modelConnection);
 		assert.ok(destination);
-		await s.orchestration.conversations.enqueue(conversationId,{id:'q-denial',request,destination});
+		await s.orchestration.sessions.enqueue(conversationId,{id:'q-denial',request,destination});
 		const [first]=(await store.load(conversationId)).queue??[];
 		assert.equal(first?.request.memoryV2Disabled,true);
 		const result=await s.orchestration.sessions.submitQueued(first,{},()=>{}, {executionMode:'full-access'}).result;

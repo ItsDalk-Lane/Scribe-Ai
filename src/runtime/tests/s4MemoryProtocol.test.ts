@@ -110,7 +110,7 @@ void test('S4-PROTOCOL 1：真实 OpenAI 协议主请求携带工具回执 JSON 
 	const tools = createToolCoordinator(f.app, createToolExecutor(registry));
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	const id = await sessions.createConversation();
 	const result = await sessions.submit({ conversationId: id, instruction: '查询周报规则', refs: [] }, { approve: async () => true }, undefined, { executionMode: 'full-access' }).result;

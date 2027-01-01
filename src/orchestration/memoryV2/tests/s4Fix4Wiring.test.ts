@@ -214,7 +214,7 @@ function openAnthropicSession(t: TestContext, app: App, cwd: string, memory: Mem
 	const tools = createToolCoordinator(app, createToolExecutor(registry));
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { sessions.dispose(); models.dispose?.(); });
 	return { bodies, models, sessions, settings, registry };
 }
@@ -512,7 +512,7 @@ void test('S4-FIX4-3b：真实会话取得常驻写入预览后取消任务，�
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const models = { ...coordinator, modelConnection: (providerId: string, model: string) => ({ api: 'openai-completions', baseUrl: 'https://model.test/v1', providerId, model, source: 'configured' as const }) } as never;
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { releaseSecondTurn?.(); sessions.dispose(); });
 
 	const convId = await sessions.createConversation();
@@ -560,7 +560,7 @@ void test('S4-FIX4-3b：真实会话取得常驻写入预览后取消任务，�
 	const normalCoordinator = createModelCoordinator({ stream: normalStream, tracksDispatch: true as const, contextLimits: () => ({ contextWindow: 128_000, maxTokens: 8_192 }) }, createContextBuilder(registry, f.app));
 	const normalRuntime: RuntimeLayer = { newState: createRunState, tools, models: normalCoordinator, createAgent: bindAgent(createAgentLoop(normalCoordinator, tools)) };
 	const normalSessions = createSessionController(f.app, settings, normalRuntime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => normalSessions.dispose());
 	const normalConv = await normalSessions.createConversation();
 	const normalState = await normalSessions.submit({ conversationId: normalConv, instruction: normalInstruction, refs: [] }, {
@@ -673,7 +673,7 @@ void test('S4-FIX4-8a：真实会话“列出最近对话”未声明 call_tool 
 	const runtime: RuntimeLayer = { newState: createRunState, tools, models: coordinator, createAgent: bindAgent(createAgentLoop(coordinator, tools)) };
 	const models = { ...coordinator, modelConnection: (providerId: string, model: string) => ({ api: 'openai-completions', baseUrl: 'https://model.test/v1', providerId, model, source: 'configured' as const }) } as never;
 	const sessions = createSessionController(disabledBrowserApp, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 
 	const seedId = await sessions.createConversation();
@@ -867,7 +867,7 @@ void test('S4-FIX4-MATRIX：真实协议适配下入口矩阵、专用清单、�
 	const capToolsCoord = createToolCoordinator(f.app, createToolExecutor(capRegistry));
 	const capRuntime: RuntimeLayer = { newState: createRunState, tools: capToolsCoord, models: capCoordinator, createAgent: bindAgent(createAgentLoop(capCoordinator, capToolsCoord)) };
 	const capSessions = createSessionController(f.app, capSettings, capRuntime, store, undefined, capModels, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => { capSessions.dispose(); capModels.dispose?.(); });
 	const capConv = await capSessions.createConversation();
 	assert.equal((await capSessions.submit({ conversationId: capConv, instruction: '检查超量工具声明', refs: [] }, {}, undefined, { executionMode: 'full-access' }).result).status, 'done');

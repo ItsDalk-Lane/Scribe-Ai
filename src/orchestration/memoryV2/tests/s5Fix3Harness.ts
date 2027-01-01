@@ -1,6 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { ConversationStore, Message, ModelRequest, ModelResponse } from '../../../types';
 import type { MemoryV2Context, MemoryV2RecipientBinding } from '../types';
@@ -9,10 +7,8 @@ import { withBackgroundCommitObserver } from '../backgroundOps';
 import { captureTaskGrant } from '../capture';
 import { makeService, ownerContext, tempVault, conversationStore, startEntry, messagesEntry, ordinaryMessages, TEST_OWNER } from './fixtures';
 import { R, CHAT, ADDRESS, USER_PREFIX, BELIEF, response, payloadOf, waitFor, openDb, quotaCounts, fictionalEmbedder } from './s5Fix2Harness';
-import { serializeMemoryMarkdown, type MemoryEntryContent } from '../../memory/markdown';
-import { DEFAULT_MEMORY_ROOT, memoryEntryPath, workspaceScopeId } from '../../memory/paths';
 
-/** S5-FIX3 共享夹具：沿用 S5-FIX2 的真实会话存储与产品落盘观察器，另补独立子进程、可控发送前复核与旧库材料构造。
+/** S5-FIX3 共享夹具：沿用 S5-FIX2 的真实会话存储与产品落盘观察器，另补独立子进程与可控发送前复核。
  *  只使用虚构资料与本机模拟接收方；不触碰真实用户数据。 */
 
 export { R, CHAT, ADDRESS, USER_PREFIX, BELIEF, response, payloadOf, waitFor, openDb, quotaCounts, fictionalEmbedder };
@@ -144,48 +140,6 @@ export function runChildProcess(bundleFile: string, mode: string, payload: Recor
 
 export function childPayload(): Record<string, unknown> {
 	try { return JSON.parse(process.env.SCRIBE_FIX3_PAYLOAD ?? '{}') as Record<string, unknown>; } catch { return {}; }
-}
-
-/** 旧三类 Markdown 材料构造（虚构）。 */
-export function oldEntry3(id: string, summary: string, scope: MemoryEntryContent['scope'], overrides: Partial<MemoryEntryContent> = {}): MemoryEntryContent {
-	return {
-		version: 1, status: 'active', title: id, summary, tags: [], conditions: [],
-		experience: { success: '', steps: [] }, failures: [], result: '', verification: '', evidence: [], supersedes: [],
-		notes: '', createdAt: 1, updatedAt: 1, category: 'decision', scope, id, ...overrides,
-	};
-}
-
-export async function writeOldEntry(vault: string, entry: MemoryEntryContent, root = DEFAULT_MEMORY_ROOT): Promise<string> {
-	const path = memoryEntryPath(root, entry.scope, entry.category, entry.id);
-	const absolute = join(vault, path);
-	await mkdir(join(absolute, '..'), { recursive: true });
-	await writeFile(absolute, serializeMemoryMarkdown(entry), 'utf8');
-	return absolute;
-}
-
-export async function writeOldTopic(vault: string, topic: string, body: string, identity = TEST_OWNER, summary?: string): Promise<string> {
-	const dir = join(vault, '.scribe-ai', 'memory', identity);
-	await mkdir(dir, { recursive: true });
-	const absolute = join(dir, topic + '.txt');
-	const header = JSON.stringify({ topic, summary: summary ?? '摘要 ' + topic, updatedAt: '2026-06-03T00:00:00.000Z' });
-	await writeFile(absolute, header + '\n' + body, 'utf8');
-	return absolute;
-}
-
-export async function writeOldJournal(vault: string, state: Record<string, unknown>, root = DEFAULT_MEMORY_ROOT): Promise<void> {
-	const dir = join(vault, '.scribe-ai', 'long-term-memory');
-	await mkdir(dir, { recursive: true });
-	const { sha256 } = await import('../scope');
-	const file = root === DEFAULT_MEMORY_ROOT ? 'state.json' : `state-${sha256(root).slice(0, 16)}.json`;
-	await writeFile(join(dir, file), JSON.stringify({ version: 1, revision: 1, entries: {}, tombstones: {}, exclusions: {}, undo: [], ...state }), 'utf8');
-}
-
-export const PENDING_TRANSACTION = {
-	pending: { id: 'op', at: 5, label: '未完成', kind: 'create', entryIds: [], files: [], locationsBefore: {}, tombstonesBefore: {}, exclusionsBefore: {}, locationsAfter: {}, tombstonesAfter: {}, exclusionsAfter: {} },
-};
-
-export function fictionalWorkspaceId(path = '/tmp/fictional-workspace'): string {
-	return workspaceScopeId(path);
 }
 
 /** 读取后台待办的进度与结果原文字段，用于核对彻底清除后是否残留可恢复副本。 */

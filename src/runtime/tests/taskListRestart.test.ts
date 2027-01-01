@@ -502,12 +502,14 @@ void test('共享待办：主聊天里未发出的组装不改变真正发出那
 	assert.ok(delivered.kind === 'tasks' && delivered.update && !delivered.reset);
 	assert.match(delivered.update.section.text, /"subject":"复查表格"/u);
 
-	// 四、没有记录宿主的独立组装沿用原有语义：组装即记，不需要提交。
+	// 四、没有持久化宿主的独立组装也只在派发后推进内存增量链。
 	const standalone = make('bare', []);
 	const bare = { ...standalone.ctx, delivered: undefined } as RunContext;
-	await builder.build(bare, [taskMessage(bare.task.request)], 100_000);
+	await sent(bare, [taskMessage(bare.task.request)], 100_000);
 	standalone.rows.push({ ...task });
-	await builder.build(bare, batch(bare, 'call-1'), 100_000);
+	const barePreview = await builder.build(bare, batch(bare, 'call-1'), 100_000);
+	const bareSent = await sent(bare, batch(bare, 'call-1'), 100_000);
+	assert.equal(body(barePreview), body(bareSent));
 	standalone.rows.push({ ...extra });
 	const continued = await builder.build(bare, batch(bare, 'call-1'), 100_000);
 	assert.equal(appended(continued).length, 2, '独立组装里上一拍的增量已被记下，这一拍只追加新的变化');

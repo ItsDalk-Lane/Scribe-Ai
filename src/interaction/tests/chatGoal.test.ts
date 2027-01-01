@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { TOOL_NOT_APPROVED } from '../../types';
 import type { Message, RunState } from '../../types';
 import { activeMode, chatSystemPrompt } from '../../orchestration/context/systemPrompt';
-import { finishGoalRound, goalCompletionEvidence, goalRoundInstruction, parseChatGoal, reportGoalToolName, restoreChatGoal, setGoalWorkClock, stripGoalReport } from '../chatGoal';
-import type { ChatGoal } from '../chatGoal';
+import { finishGoalRound, goalCompletionEvidence, goalRoundInstruction, parseChatGoal, reportGoalToolName, restoreChatGoal, setGoalWorkClock, stripGoalReport } from '../../orchestration/chatGoal';
+import type { ChatGoal } from '../../orchestration/chatGoal';
 
 const started: ChatGoal = { objective: '检查复习计划', status: 'active', usedRounds: 1, totalRounds: 2 };
 

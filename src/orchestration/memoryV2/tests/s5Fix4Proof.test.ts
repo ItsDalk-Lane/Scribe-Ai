@@ -52,7 +52,7 @@ for (const mode of ['off','unproven','withdraw','decline','accept','parse-draft'
 	h.service = makeService(t,h.vault,{conversations:h.raw,authorizeSource:()=>({allowed:true}),background:{
 		resolveReceiver:()=>R,skillsEnabled:()=>enabled,idleDelayMs:60000,
 		resolveSkillPort:()=>({
-			list:async()=>[],read:async()=>undefined,destinations:()=>[],validateDestination:async()=>{},
+			validateDestination:async()=>{},
 			reviewAndSave:async request=>{
 				reviews++;
 				if (mode==='decline') return {saved:false};

@@ -26,7 +26,7 @@ void test('修复10a：真实服务启动只装配 V2 或停用，不再创建�
 	assert.equal(legacySettings.memoryV2?.runtime, 'legacy');
 	const legacy = createServices(app, legacySettings, manifest, conversations, localStateFixture(), join(cwd, 'cache-legacy'),
 		async () => {}, {} as never, async () => {}, async () => {});
-	assert.equal(legacy.longTermMemory, undefined);
+	assert.equal('longTermMemory' in legacy, false);
 	assert.equal(legacy.memoryV2, undefined);
 	await legacy.memoryRuntime?.stop('unload');
 
@@ -36,15 +36,15 @@ void test('修复10a：真实服务启动只装配 V2 或停用，不再创建�
 	const v2 = createServices(app, v2Settings, manifest, createConversationStore(join(cwd, 'conversations-v2')), localStateFixture(), join(cwd, 'cache-v2'),
 		async () => {}, {} as never, async () => {}, async () => {});
 	assert.ok(v2.memoryV2, '选择 V2 时启动真实 V2 服务');
-	assert.equal(v2.longTermMemory, undefined, 'V2 模式下不创建旧记忆服务');
-	assert.equal(v2.memoryRetrospective, undefined);
-	assert.equal(v2.memoryConsolidation, undefined);
+	assert.equal('longTermMemory' in v2, false, 'V2 模式下不创建旧记忆服务');
+	assert.equal('memoryRetrospective' in v2, false);
+	assert.equal('memoryConsolidation' in v2, false);
 	const status = await v2.memoryV2.status();
 	assert.equal(status.available, true);
 	assert.equal(status.exists, false, '启动不提前创建数据库');
 	// 运行中把选择改回旧版也不会立刻创建第二套写管线；旧入口与旧开关由选择状态禁用。
 	v2Settings.memoryV2 = { runtime: 'legacy' };
-	assert.equal(v2.longTermMemory, undefined);
+	assert.equal('longTermMemory' in v2, false);
 	assert.ok(v2.memoryV2);
 	await v2.memoryV2.dispose();
 });

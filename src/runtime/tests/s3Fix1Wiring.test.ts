@@ -107,7 +107,7 @@ function openFakeHost(t: TestContext, app: App, cwd: string, memory: MemoryV2Ser
 	});
 	const models = { ...coordinator, modelConnection: connection } as never;
 	const sessions = createSessionController(app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { settings, requests, sessions, coordinator, registry, get attempts() { return attempts; } };
 }
@@ -161,7 +161,7 @@ async function createProtocolVault(t: TestContext, suffix: string, fetchImpl: ty
 		createAgent: bindAgent(createAgentLoop(coordinator, tools)),
 	};
 	const sessions = createSessionController(f.app, settings, runtime, store, undefined, models, undefined, undefined,
-		undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
+		undefined, undefined, undefined, undefined, undefined, undefined, undefined, memory);
 	t.after(() => sessions.dispose());
 	return { app: f.app, cwd: f.cwd, transcripts, store, memory, settings, sessions, models };
 }
@@ -331,4 +331,36 @@ void test('S3-FIX1-WIRING 4：真实发送失败重试分别记录派发尝试�
 	assert.ok(attempts.every(item => item.group && selectionGroups.has(item.group)), '尝试必须与可复用选择关联');
 	const rawLog = await allTranscriptText(env.transcripts, id);
 	assert.equal(rawLog.includes('S3-FIX1-ATTEMPT'), false, '派发尝试记录不保存正文');
+});
+
+void test('协议已实际派发后写入传输审计失败，仍然保存材料与派发凭据，不重发请求', async t => {
+	let sends = 0;
+	const env = await createProtocolVault(t, 'dispatch-audit', async () => {
+		sends++;
+		return pairedOpenAiCompletionsSse('完成。');
+	});
+	await env.memory.createRecord(memoryContext(env.cwd), {
+		summary: '发布前检查 E2-AUDIT-PRIVATE，无需回显。', conditions: '', scopeType: 'workspace',
+		pinned: true, confirmations: { pin: true }, kind: 'cognition',
+	});
+	const append = env.store.append.bind(env.store);
+	let failures = 0;
+	env.store.append = async (id, entries, options) => {
+		if (entries.some(item => item.type === 'audit' && item.audit.kind === 'transmission' && item.audit.phase === 'dispatched')) {
+			failures++;
+			throw new Error('模拟实际派发后审计写入失败');
+		}
+		return append(id, entries, options);
+	};
+	const id = await env.sessions.createConversation();
+	const run = await env.sessions.submit({ conversationId: id, instruction: '核对发布清单。', refs: [{ path: 'note.md' }] },
+		{}, undefined, { executionMode: 'full-access' }).result;
+	assert.equal(run.status, 'failed');
+	assert.equal(failures, 1, '实际拒绝一次传输审计写入');
+	assert.equal(sends, 1, '只允许派发一次');
+	const entries = (await createConversationStore(env.transcripts).load(id)).runs.flatMap(entry => entry.deliveries ?? []);
+	assert.equal(entries.filter(item => item.kind === 'memory-v2-attempt').length, 1, '已发出的这次请求仍应有派发记录');
+	assert.ok(entries.some(item => item.kind === 'memory-v2' && item.header.residentCount === 1));
+	assert.equal(entries.filter(item => item.kind === 'materials').length, 1);
+	assert.ok(!(await allTranscriptText(env.transcripts, id)).includes('E2-AUDIT-PRIVATE'));
 });

@@ -1,4 +1,5 @@
 import type { DataAdapter } from 'obsidian';
+import { maskMarkdownLiterals } from '../orchestration/markdownLiterals';
 import { isCachedImagePath } from '../orchestration/storage/paths';
 import type { NoteRef } from '../types';
 
@@ -31,23 +32,11 @@ export function pastedImagePreview(adapter: Pick<DataAdapter, 'getResourcePath'>
 	return undefined;
 }
 
-const literalMarkdown = [
-	// Fenced blocks, including fenced examples inside quotes.
-	/^ {0,3}(?:>[ \t]? {0,3})*(?<fence>`{3,}|~{3,})[^\r\n]*(?:\r\n?|\n)[\s\S]*?(?:^ {0,3}(?:>[ \t]? {0,3})*\k<fence>(?:`*|~*)[ \t]*(?=\r?$)|$(?![\s\S]))/,
-	/^(?: {4}|\t)[^\r\n]*/,
-	/<!--[\s\S]*?(?:-->|$(?![\s\S]))|%%[\s\S]*?(?:%%|$(?![\s\S]))/,
-	/(?<!`)(?<ticks>`+)(?!`)[\s\S]*?(?<!`)\k<ticks>(?!`)|\\[\\!]/,
-];
-const verbatim = new RegExp(literalMarkdown.map(({ source }) => source).join('|'), 'gmu');
 const imageEmbed = /!\[(?!\[)(?<label>(?:\\.|[^\]\\\r\n])*)\](?:\(\s*(?:<(?<angle>[^>\r\n]*)>|(?<url>(?:\\.|[^()\s\\]|\([^()\r\n]*\))+))(?:\s+(?:"[^"\r\n]*"|'[^'\r\n]*'|\([^()\r\n]*\)))?\s*\)|\[(?<reference>[^\]\r\n]*)\])?(?!\[)/gu;
 const definition = /^ {0,3}\[([^\]\r\n]+)\]:[ \t]*(?:<([^>\r\n]*)>|([^\s]+))/gmu;
 
 function referenceLabel(value: string) {
 	return value.trim().replace(/\s+/gu, ' ').toLowerCase();
-}
-
-export function maskMarkdownLiterals(markdown: string): string {
-	return markdown.replace(verbatim, (part) => part.replace(/[^\r\n]/gu, (character) => ' '.repeat(character.length)));
 }
 
 // 在交给宿主渲染器前转成链接，避免渲染模型内容时自动访问媒体源站。

@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { createHash, randomUUID } from 'node:crypto';
 import { clearTimeout, setTimeout } from 'node:timers';
-import { approvedPlanContent } from '../interaction/chatPlan';
+import { approvedPlanContent } from './chatPlan';
 import { isTestConversationTitle, missingDirectAuthorization } from '../tools/conversationTools';
 import { nonEmptyText } from '../tools/support/toolInput';
 import type { ConversationArguments, ConversationCommit, ConversationOperation, ConversationToolAccess } from '../tools/conversationTools';

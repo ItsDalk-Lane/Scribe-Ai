@@ -1,9 +1,10 @@
 import { fitResident } from '../memoryV2/resident';
 import { pageMarker } from '../memoryV2/residentPages';
 import { createHash } from 'node:crypto';
-import { approvedPlanContent } from '../../interaction/chatPlan';
-import { goalCommandCallPrefix } from '../../interaction/chatGoal';
-import { chatAcknowledgement, wantsOnlyTable } from '../../runtime/explicitReply';
+import { approvedPlanContent } from '../chatPlan';
+import { goalCommandCallPrefix } from '../chatGoal';
+import { wantsOnlyTable } from '../../runtime/explicitReply';
+import { chatAcknowledgement } from '../sessionEntry';
 import { nextToolAdvice } from '../../runtime/toolEfficiency';
 import { deliveryProgress } from '../../runtime/deliveryCheck';
 import { Buffer } from 'node:buffer';
@@ -21,8 +22,9 @@ import { subagentActionWhileAnswering, subagentRequestTool } from '../../tools/s
 import { nextResponseSchema } from '../../tools/structuredOutputTool';
 import { chatTaskReadTools } from '../../tools/chatTaskTools';
 import { boundedTaskList, fullTaskList, placeTaskList } from './taskListContext';
-import { boundedReadableReports, commitDeliveries, contextDeliveryKey, latestDelivery, recordDeliveryAttempt, savedTaskChain, savedTaskState,
-	type SavedContextDelivery, type SavedDirectoryRulesDelivery, type SavedImageCredential, type SavedImagesDelivery, type SavedKnowledgeDelivery, type SavedMaterial, type SavedMaterialsDelivery, type SavedMcpDelivery, type SavedRecallDelivery, type SavedRecallLine, type SavedReceiptFoldDelivery, type SavedSkillsDelivery, type TaskDelivery } from './contextDelivery';
+import { RequestDelivery, TaskDeliveries } from './requestDelivery';
+import { boundedReadableReports, contextDeliveryKey, latestDelivery,
+	type SavedDirectoryRulesDelivery, type SavedImageCredential, type SavedImagesDelivery, type SavedKnowledgeDelivery, type SavedMaterial, type SavedMcpDelivery, type SavedRecallDelivery, type SavedRecallLine, type SavedReceiptFoldDelivery } from './contextDelivery';
 import { attachmentVersion, materialReplayPreserved, replayableMaterials, restoreReadableReports, type MaterialReplay } from './deliveredMaterials';
 import { mcpAnchor, mcpEntryValid, mcpItems as currentMcp, mcpKey, mcpSaved, mcpSection, mcpUpdate, replayMcp, type McpItem, type OwnedMcpDelivery } from './deliveredMcp';
 import { dialogAttachmentLabel, dialogAttachmentList } from './dialogAttachments';
@@ -72,6 +74,7 @@ import { browserRequest, browserTaskTools, defaultToolLimit, excludesProgram, fo
 import { conversationSearch } from '../../tools/conversationTools';
 import { browserAvailable } from '../../tools/external/browserHeadless';
 import { sceneTools } from '../../tools/toolVisibility';
+import { attachRequestToolScope, createRequestToolScope, declaredToolNames } from '../../tools/toolScope';
 import { skillToolNames } from '../../tools/skillTools';
 import { webFetchToolName, webSearchToolName } from '../../tools/external/webTools';
 import { maxSelectedNoteBytes, selectedDataShapes, selectedFolder, selectedNotes, type SelectedNote } from './selectedNotes';
@@ -753,15 +756,6 @@ async function fitMessages(ctx: RunContext, rawCurrent: Message[], budget: numbe
 	return { messages, compacted, compactionId: id, windowKey, windowSwitched, ...(receiptsFolded && { receiptsFolded }), ...(foldedGroups && { foldedGroups }) };
 }
 
-/** 续做沿用被续做那一轮自己的完整增量链；普通续聊只接历史里最近一次交付的清单状态，增量从本轮接着算。 */
-function savedTasks(ctx: RunContext): TaskDelivery | undefined {
-	const own = savedTaskChain(ctx.delivered?.saved.get(ctx.task.id));
-	if (own) return own;
-	if (ctx.promptResuming) return undefined;
-	const latest = savedTaskState(ctx.delivered?.saved.values() ?? []);
-	return latest && { updates: [], latest };
-}
-
 interface MemoryV2TaskState {
 	cache: MemoryV2QuickCache;
 	selection?: MemoryV2QuickSelection;
@@ -812,31 +806,16 @@ function memoryV2SelectionWithCards(
 
 export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowserEnabled?: () => boolean): ContextBuilder {
 	const imagesFor = createImageAttachments(app);
-	const taskDeliveries = new WeakMap<RunContext['task'], ReturnType<typeof placeTaskList>>();
-	/** 主聊天本轮真正发出的附带材料：后续步骤只沿用这一份原版本，不重新读取当前内容。 */
-	const taskMaterials = new WeakMap<RunContext['task'], SavedMaterialsDelivery>();
+	const deliveries = new WeakMap<RunContext['task'], TaskDeliveries>();
 	const localWindows = new WeakMap<RunContext, Map<string, ToolWindowState>>();
-	/** 本轮已实际发出过折叠回执的请求：之后的请求保持折叠。 */
-	const foldedRuns = new WeakSet<RunContext['task']>();
-	/** 主聊天本轮真正发出的技能正文记录：后续步骤与续做只沿用这一份版本，文件后来改了也不拿新版顶替。 */
-	const taskSkills = new WeakMap<RunContext['task'], SavedSkillsDelivery>();
-	/** 主聊天本轮真正发出的 MCP 参考块（每条是独立的增量）：之后的步骤据此只追加新内容。 */
-	const taskMcp = new WeakMap<RunContext['task'], SavedMcpDelivery[]>();
-	/** 主聊天本轮真正发出的显式输出路径目录规则：后续步骤沿用同一版本，文件后来存在或规则变化不拿新版顶替。 */
-	const taskDirectoryRules = new WeakMap<RunContext['task'], SavedDirectoryRulesDelivery>();
-	/** 主聊天本轮真正发出的本地自动检索与 SearchLocal 回执引用：后续步骤与续做沿用，不为旧问题重新检索。 */
-	const taskRecall = new WeakMap<RunContext['task'], SavedRecallDelivery>();
-	/** 本轮实际展开并交付的知识库回执范围：后续步骤与续做只在同一接收方/工作区内按原范围复核。 */
-	const taskKnowledge = new WeakMap<RunContext['task'], SavedKnowledgeDelivery>();
-	/** 本轮请求期间已确认的回执折叠组集合：同步内存状态，避免同一任务后续步骤重复写入。 */
-	const taskFoldGroups = new WeakMap<RunContext['task'], string[]>();
-	/** 主聊天本轮实际交付的本地图片引用与指纹：跨轮只按指纹复核本地图片，不保存字节、不重抓远程。 */
-	const taskImages = new WeakMap<RunContext['task'], SavedImagesDelivery>();
 	/** V2 双块快照与查询向量缓存：同任务工具往返、重试与局部刷新共用。 */
 	const taskMemoryV2 = new WeakMap<RunContext['task'], MemoryV2TaskState>();
 	return {
 		build: async (ctx, savedCurrent, maxBytes, reason = 'budget') => {
 			if (!ctx.permissions.canSendOutbound()) throw new Error('本次任务未授权使用模型服务。');
+			let sent = deliveries.get(ctx.task);
+			if (!sent) deliveries.set(ctx.task, sent = new TaskDeliveries());
+			const dispatch = new RequestDelivery(sent, ctx.delivered);
 			const resumed = ctx.resumeEvidence;
 			const versions = await resumed?.versions();
 			const rawCurrent = resumed && versions ? savedCurrent.map((message) => resumed.project(message, versions)) : savedCurrent;
@@ -853,7 +832,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			// 模型接收方与工作区的指纹：技能正文只回放给当初交付的同一个接收方。
 			const recipientRoute = toolWindowRoute({ providerId: ctx.model.providerId, model: ctx.model.model }, ctx.modelDestination, ctx.cwd, undefined);
 			// 本任务此前真正发出过的那份记录（后续步骤与续做）：换了接收方时其中已交付的旧位置安全失效，新指令照常交付。
-			const earlierSkills = taskSkills.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'skills');
+			const earlierSkills = sent.latest(ctx, 'skills');
 			const skills = await ctx.skillRun?.project(current, autoAllowed, earlierSkills, recipientRoute);
 			const responseSchema = nextResponseSchema(current);
 			const { intent, reviewMaterial } = ctx.task.request;
@@ -904,8 +883,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					queryGuide = memoryQueryGuide(evaluation?.historyAvailable === true, memoryV2Access.deep, evaluation?.deepOriginal === true);
 				}
 			}
-			ctx.memoryV2Access = memoryV2Access;
-			ctx.memoryAuthorized = false;
+			// 发送前重新读取工作区和权限，记忆工具仍受本次请求取得的授权上限约束。
+			const toolScene = () => ({ ...ctx, memoryAuthorized: false, memoryV2Access });
+			const sceneCtx = toolScene();
 			const writingRules = ctx.writingRules && (!ctx.writingRulesCurrent || await ctx.writingRulesCurrent())
 				? ctx.writingRules : undefined;
 			const describe = (tool: Parameters<RunContext['permissions']['canCallTool']>[0]) =>
@@ -947,7 +927,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const webFollowUp = gotWebResults && focused && !original.refs.length && !ctx.dialogAttachments?.entries.size;
 			const canOffer = (name: string) => {
 				const tool = registry.find(name);
-				return Boolean(tool && describe(tool) && ctx.permissions.canCallTool(tool) && (tool.isVisible?.(ctx) ?? true));
+				return Boolean(tool && describe(tool) && ctx.permissions.canCallTool(tool) && (tool.isVisible?.(sceneCtx) ?? true));
 			};
 			const browser = !generic && !dialog && !intent && !ctx.sideChat && !ctx.subagentId && !original.target && app
 				&& (isBrowserEnabled ? isBrowserEnabled() : browserAvailable(app))
@@ -1010,8 +990,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const eventTransport = toolMode === 'native-changes' || toolMode === 'native-additions';
 			const baseSurface = `${dialog ? 'dialog:' : ''}${noTools ? 'none' : ctx.goalCommand ? 'command' : responseSchema ? 'schema'
 				: ctx.subagents?.inspecting ? 'inspect' : answering ? 'answering' : 'default'}`;
-			const memoryV2FixedAccess = ctx.memoryV2Access
-				? [...(ctx.memoryV2Access.query ? ['SearchMemory'] : []), ...(ctx.memoryV2Access.write ? ['WriteMemory'] : [])]
+			const memoryV2FixedAccess = memoryV2Access
+				? [...(memoryV2Access.query ? ['SearchMemory'] : []), ...(memoryV2Access.write ? ['WriteMemory'] : [])]
 				: [];
 			// 权限或契约变化使工具窗口重建；固定工具不因命中、窗口已满或重启被降级为待发现。
 			const memoryV2Surface = memoryV2FixedAccess.length
@@ -1156,16 +1136,14 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				for (const name of unique) discoveredDirectNames.add(name);
 			}
 			const freshDiscoveredNames = discoveryBatches.flatMap((batch) => batch.names);
-			const scene = responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), ctx);
+			const scene = responseSchema || ctx.goalCommand || noTools ? [] : sceneTools(registry.all(), sceneCtx);
 			// 同一批调用里进入计划模式后立即提交计划时，SubmitPlan 需随 EnterPlanMode 一并声明。
 			if (/(?:规划|计划|\bplan\b)/iu.test(text) && scene.some(tool => tool.name === 'EnterPlanMode') && !scene.some(tool => tool.name === 'SubmitPlan')) {
 				const submitPlan = registry.find('SubmitPlan');
 				if (submitPlan && describe(submitPlan) && ctx.permissions.canCallTool(submitPlan)) scene.push(submitPlan);
 			}
 			// 固定声明：允许入口的两项记忆工具从首轮就进入推荐、首配与保留集合，不受聚焦清单或延迟搜索影响。
-			const memoryV2FixedCandidates = new Set<string>(ctx.memoryV2Access
-				? [...(ctx.memoryV2Access.query ? ['SearchMemory'] : []), ...(ctx.memoryV2Access.write ? ['WriteMemory'] : [])]
-				: []);
+			const memoryV2FixedCandidates = new Set(memoryV2FixedAccess);
 			const fixedVisibleNames = scene
 				.filter(tool => memoryV2FixedCandidates.has(tool.name)
 					&& (!answering || canUseToolWhileAnswering(tool.name))
@@ -1349,8 +1327,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			});
 			let tools: ToolSpec[] = toolPlan.active;
 			let finalPlan = toolPlan;
-			let toolsUnavailable = toolPlan.unavailable === true;
-			const blockedToolNames = new Set<string>(toolPlan.trimmed ?? []);
 			const replayToolSearch = (message: Message): Message => {
 				if (message.role !== 'tool' || message.isError) return message;
 				let content = message.content;
@@ -1366,12 +1342,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const journal = ctx.promptContext;
 			// 本轮请求实际依据的消息数：不含临时提醒和尚未落盘的插话；工具声明窗口与已交付上下文的保存点沿用它，改写时丢弃其后的记录。
 			const after = Math.min(current.length, ctx.promptMessageCount ?? current.length);
-			// 这次请求交付的上下文：主聊天带记录宿主时，会话记录和本轮内存里的交付状态（待办增量链、记忆锚点）
-			// 都等请求真正发出才推进，试组装或发送前失败不会改变之后真正发出那次的内容与锚点。
-			// 没有宿主的独立组装（侧聊、子助手、直接调用）沿用组装即记的原有语义。
-			const pending: SavedContextDelivery[] = [];
-			const dispatchEffects: (() => void)[] = [];
-			let commitImageDelivery: (() => void) | undefined;
 			// 本次请求实际选入的历史图片：只在真正派发前按当下权限与来源重新复核，重试/重建各用各的登记表。
 			const imageReplaySelections: ImageReplaySelections = { entries: [] };
 			let revalidateImages: (() => Promise<boolean>) | undefined;
@@ -1383,10 +1353,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				? { kind: 'skills' as const, after, scope: skillTexts.scope, paths: skillTexts.paths,
 						selected: skillTexts.selected, receipts: skillTexts.receipts.filter(({ index }) => index < after),
 						listings: skillTexts.listings.filter(({ index }) => index < after) } : undefined;
-			if (skillDelivery) {
-				pending.push(skillDelivery);
-				dispatchEffects.push(() => taskSkills.set(ctx.task, skillDelivery));
-			}
+			if (skillDelivery) dispatch.stage(skillDelivery);
 			const now = new Date();
 			const modeAtAssembly = ctx.permissions.executionMode;
 			const mcpChanges = ctx.mcpRun?.changes() ?? [];
@@ -1420,7 +1387,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			for (const [taskId, records] of ctx.delivered?.saved ?? []) for (const delivery of records) {
 				if (delivery.kind === 'mcp') mcpDelivered.push({ task: taskId, delivery });
 			}
-			for (const delivery of taskMcp.get(ctx.task) ?? []) mcpDelivered.push({ task: ctx.task.id, delivery });
+			for (const delivery of sent.mcp) mcpDelivered.push({ task: ctx.task.id, delivery });
 			const mcpRecheck = (reference: NonNullable<typeof mcpReference>) => replayMcp(mcpDelivered, reference, (entry) => ctx.mcpRun!.authorized(entry));
 			const mcpState = hosted && !detached && mcpReference ? mcpRecheck(mcpReference) : undefined;
 			// 这条检查点对应的记录逐项复核后仍有效的内容：没有记录（旧会话）为 undefined，整条失效为 null。
@@ -1629,10 +1596,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			}
 			// 随请求发出的检查点里记下这次的新增量；放置时用 mcpCurrent，不经日志去重。
 			if (mcpUpdateValue) values.push(mcpUpdateValue);
-			if (mcpDelivery) {
-				pending.push(mcpDelivery);
-				dispatchEffects.push(() => taskMcp.set(ctx.task, [...(taskMcp.get(ctx.task) ?? []), mcpDelivery!]));
-			}
+			if (mcpDelivery) dispatch.stage(mcpDelivery);
 			if (initial) values.push({ key: 'session', after: 0, section: { tag: 'session-snapshot', text: environmentSnapshot(now, mainVault ? app : undefined, ctx) } });
 			if (generic) {
 				for (const rule of freshWorkspaceRules) values.push({ key: rule.key, after, section: rule.section });
@@ -1719,7 +1683,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 				// 同一任务后续步骤与重启续做：沿用已交付的那份规则与当时核验说明；全部失效时才按当前规则重新交付。
 				const earlier = hosted && !detached && explicit.size
-					? taskDirectoryRules.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'directory-rules') : undefined;
+					? sent.latest(ctx, 'directory-rules') : undefined;
 				const replayed = earlier ? await replayDirectoryRules(ctx, earlier) : undefined;
 				if (replayed) {
 					outputRuleAdditions = replayed.additions;
@@ -1763,11 +1727,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						source: { kind: 'file', path, fingerprint: createHash('sha256').update(rule.text).digest('hex'), ...(rule.mtimeMs !== undefined && { mtimeMs: rule.mtimeMs }) } } });
 				}
 			}
-			if (outputRuleDelivery) {
-				const delivery = outputRuleDelivery;
-				pending.push(delivery);
-				dispatchEffects.push(() => taskDirectoryRules.set(ctx.task, delivery));
-			}
+			if (outputRuleDelivery) dispatch.stage(outputRuleDelivery);
 			let residentMemoryNote: Message | undefined;
 			const updates = detached ? [] : journal.updates(values);
 			const latestCollaboration = new Map([...prior, ...saved, ...updates].filter(({ key }) => key.startsWith('collaboration:'))
@@ -1858,10 +1818,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			const workspaceSystem = generic ? buildWorkspaceSystemPrompt(statusLanguage) : undefined;
 			let recall: Awaited<ReturnType<NonNullable<RunContext['recall']>['project']>> | undefined;
 			let knowledgeProjection: ReturnType<NonNullable<RunContext['knowledge']>['project']> | undefined;
-			if (!taskList) {
-				if (hosted) dispatchEffects.push(() => taskDeliveries.delete(ctx.task));
-				else taskDeliveries.delete(ctx.task);
-			}
 			// 手动压缩摘要独立固定在开场之后、保留历史之前：前后多轮与重启只呈现一份，不随每轮提问移动。
 			const openingPrefix = start.length ? [promptMessage(...start)] : [];
 			const summarySections: PromptSection[] = [];
@@ -2027,7 +1983,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				return memoryV2.service.residentPage(live,{marker,instruction:ctx.task.request.instruction,steeringTexts:memoryV2Steering,
 					grant:ctx.task.request.memoryV2Grant}).catch(()=>undefined);
 			};
-			const v2ReceiptProjections = new Map<string, { content: string; descriptor?: SavedMemoryV2Receipt; tool: 'SearchMemory' | 'WriteMemory'; saved?: SavedMemoryV2Receipt; callId?: string }>();
+			const v2ReceiptProjections = new Map<string, { content: string; beforeTrim?: string; descriptor?: SavedMemoryV2Receipt; tool: 'SearchMemory' | 'WriteMemory'; saved?: SavedMemoryV2Receipt; callId?: string }>();
 			const newV2Receipts: SavedMemoryV2Receipt[] = [];
 			if (memoryV2) {
 				const liveContext = memoryV2LiveContext();
@@ -2431,9 +2387,14 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 							instruction: ctx.task.request.instruction, steeringTexts: memoryV2Steering,
 							...(entry.callId ? { callId: entry.callId } : {}),
 						}).catch(() => undefined);
-						if (!currentProjection || currentProjection.content !== entry.content) {
-							throw new SkillAccessChangedError('发送前记忆工具回执的授权、版本或来源已变化。');
+						if (currentProjection?.content === entry.content) continue;
+						// 首次派发前服务仍保留完整回执。来源须逐字一致，再以同一预算算法复现实际保留的证据组。
+						if (entry.beforeTrim !== undefined && currentProjection?.content === entry.beforeTrim
+							&& !currentProjection.stale && entry.descriptor?.tool === 'SearchMemory') {
+							const preview = toolResultPreview({ role: 'tool', toolName: 'SearchMemory', content: currentProjection.content });
+							if (preview.render(entry.descriptor.items.length) === entry.content) continue;
 						}
+						throw new SkillAccessChangedError('发送前记忆工具回执的授权、版本或来源已变化。');
 					}
 				}
 			};
@@ -2454,7 +2415,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (taskList && listTool && !allowed(listTool)) throw new SkillAccessChangedError('发送前任务清单的读取权限已变化。');
 				if (autoAllowed && read && !ctx.permissions.canCallTool(read)) throw new SkillAccessChangedError('发送前技能工具已停用。');
 				if (tools.length) {
-					const liveTools = new Map(sceneTools(registry.all(), ctx).map((tool) => [tool.name, tool]));
+					const liveTools = new Map(sceneTools(registry.all(), toolScene()).map((tool) => [tool.name, tool]));
 					if (/(?:规划|计划|\bplan\b)/iu.test(ctx.task.request.instruction) && liveTools.has('EnterPlanMode') && !liveTools.has('SubmitPlan')) {
 						const submitPlan = registry.find('SubmitPlan');
 						if (submitPlan && allowed(submitPlan)) liveTools.set('SubmitPlan', submitPlan);
@@ -2584,11 +2545,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						v2Prepared = { result: quick, residentCards: [...quick.residentCards], recallCards: [...quick.recallCards] };
 						v2ResidentCards = [...quick.residentCards];
 						v2RecallCards = [...quick.recallCards];
-						if (quick.selection) {
-							state.selection = quick.selection;
-							state.steeringTexts = [...memoryV2Steering];
-							state.targetVersion = context.targetVersion;
-						}
 					}
 				} catch { v2Prepared = undefined; }
 				if (v2Prepared?.result.allowed && context) {
@@ -2653,15 +2609,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					approvedWire = undefined;
 					await verifyAccess(address, destinationFingerprint, routeFingerprint, search);
 					approvedWire = address && address + (search ?? '');
-					await journal?.record(updates);
-					if (mcpUpdateValue) await journal?.repeat(mcpUpdateValue);
-					if (journal && changedDirectories.length) {
-						const sentRules = new Set(request.messages.flatMap(({ promptSections }) => promptSections ?? [])
-							.filter(({ tag }) => tag === 'project-rules').map(({ text }) => text));
-						for (const { path, text } of changedDirectories) {
-							if (sentRules.has(`${path}\n${text}`)) journal.deliveredRules.set(path, text);
-						}
-					}
 				},
 			};
 			const rules = new Map<string, string>();
@@ -2736,8 +2683,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 						turnAnchor, discoveries: [], candidates, validAnchors,
 					});
-					toolsUnavailable = finalPlan.unavailable === true;
-					for (const name of finalPlan.trimmed ?? []) blockedToolNames.add(name);
 					tools = finalPlan.active;
 					request.tools = finalPlan.requestTools;
 					eventReserve = eventTransport ? toolEventReserve(finalPlan.state.events) : 0;
@@ -2758,7 +2703,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			// 本轮后续步骤与续做：同一接收方此前真正发出的附带材料只按原样恢复，完全不再走首次注入。
 			// 全部失效、放不进当前余量或换了路由时安全跳过，绝不把变化后的当前内容顶替到旧位置。
 			const deliveredMaterials = hosted && toolContext && !intent && instruction?.role === 'user'
-				? taskMaterials.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'materials') : undefined;
+				? sent.latest(ctx, 'materials') : undefined;
 			let attachmentRoom = Math.min(maxSelectedNoteBytes, Math.floor(available / 4), available - historyBytes([...outgoing, ...directed]));
 			const fresh = !deliveredMaterials;
 			if (deliveredMaterials && toolContext && instruction?.role === 'user' && deliveredMaterials.route === materialsRoute) {
@@ -2861,12 +2806,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					}
 				}
 			}
-			if (materialItems.length) {
-				const delivery: SavedMaterialsDelivery = { kind: 'materials', after, route: materialsRoute, items: materialItems };
-				pending.push(delivery);
-				// 本轮后续步骤沿用这次真正发出的原版本；没有宿主的独立组装保持原有的每次重新组装语义。
-				if (hosted) dispatchEffects.push(() => taskMaterials.set(ctx.task, delivery));
-			}
+			if (materialItems.length) dispatch.stage({ kind: 'materials', after, route: materialsRoute, items: materialItems });
 			// A turn's quoted evidence belongs with its question, including after a subsequent tool result.
 			const canReadSource = ctx.noteSourceMessages && tools.some(tool => tool.name === 'Read');
 			const sourceQuestion = outgoing[0];
@@ -2889,10 +2829,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 			for (const records of ctx.delivered?.saved.values() ?? []) for (const delivery of records) {
 				if (delivery.kind === 'receipt-fold') latestFoldRecord = delivery;
 			}
-			const previousFoldGroups = taskFoldGroups.get(ctx.task) ?? latestFoldRecord?.groups ?? [];
+			const previousFoldGroups = sent.latest(ctx, 'receipt-fold')?.groups ?? latestFoldRecord?.groups ?? [];
 			const sealedGroups = new Set(previousFoldGroups);
 			const fitCurrent = () => fitMessages({ ...ctx, history: replayHistory }, [...outgoing, ...directed], available, maxBytes, reason, current,
-				historySources, foldedRuns.has(ctx.task), sealedGroups,!!v2ResidentCards.length);
+				historySources, sent.folded, sealedGroups,!!v2ResidentCards.length);
 			let fitted;
 			for (;;) {
 				try {
@@ -2911,17 +2851,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 			}
 			// 本轮折叠过就保持折叠：之后的步骤不会在预算回落时又展开，压缩后的前缀保持稳定。随请求发出才记下。
-			if (fitted.receiptsFolded) dispatchEffects.push(() => foldedRuns.add(ctx.task));
+			dispatch.folded = Boolean(fitted.receiptsFolded);
 			const nextFoldGroups = [...(fitted.foldedGroups ?? [])].sort();
-			const foldChanged = JSON.stringify(nextFoldGroups) !== JSON.stringify([...previousFoldGroups].sort());
-			if (foldChanged && (nextFoldGroups.length || previousFoldGroups.length) && (hosted || nextFoldGroups.length)) {
-				if (hosted) {
-					const groups = nextFoldGroups;
-					pending.push({ kind: 'receipt-fold', after, groups });
-					dispatchEffects.push(() => taskFoldGroups.set(ctx.task, groups));
-				}
-			} else if (foldChanged && nextFoldGroups.length && !hosted) {
-				taskFoldGroups.set(ctx.task, nextFoldGroups);
+			if (JSON.stringify(nextFoldGroups) !== JSON.stringify([...previousFoldGroups].sort())) {
+				dispatch.stage({ kind: 'receipt-fold', after, groups: nextFoldGroups });
 			}
 			request.contextCompactionId = fitted.compactionId;
 			// A checkpoint after a tool result goes after the entire result batch, without changing the recorded tool message.
@@ -2978,8 +2911,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 					turnAnchor, discoveries: discoveryBatches, candidates, validAnchors: retainedAnchors,
 				});
-				toolsUnavailable = finalPlan.unavailable === true;
-				for (const name of finalPlan.trimmed ?? []) blockedToolNames.add(name);
 				tools = finalPlan.active;
 				request.tools = finalPlan.requestTools;
 				finalEvents = eventTransport ? visibleToolEvents(finalPlan.state.events) : [];
@@ -2998,8 +2929,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						protectedNames: protectedToolNames, hardLimit: toolDeclarationHardLimit,
 						turnAnchor, discoveries: [], candidates, validAnchors: retainedAnchors,
 					});
-					toolsUnavailable = finalPlan.unavailable === true;
-					for (const name of finalPlan.trimmed ?? []) blockedToolNames.add(name);
 					tools = finalPlan.active;
 					request.tools = finalPlan.requestTools;
 					finalEvents = [];
@@ -3013,11 +2942,10 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (at < 0) at = tailNote && request.messages.at(-1) === tailNote ? request.messages.length - 1 : request.messages.length;
 				request.messages = [...request.messages.slice(0, at), residentMemoryNote, ...request.messages.slice(at)];
 			}
-			let toolsCommitted = false;
-			let windowRecord: Promise<void> | undefined;
-			// 内存窗口同步更新；会话记录随提交返回给派发路径等待，内容不变或没有记录入口时没有写入。
-			const commitTools = (): void | Promise<void> => {
-				if (toolsCommitted) return;
+			const advanceWindowKey = fitted.windowKey ?? (manualWindowKey !== undefined ? nextManualWindowKey : undefined);
+			if (advanceWindowKey && ctx.mcpRun) dispatch.advanceWindow = () => ctx.mcpRun?.advanceWindow(advanceWindowKey);
+			dispatch.bind(request, async () => {
+				let windowRecord: Promise<void> | undefined;
 				const room = ctx.mcpRun?.catalogRoom?.();
 				if (room === undefined) delete finalPlan.state.mcpCatalogRoom;
 				else finalPlan.state.mcpCatalogRoom = room;
@@ -3033,28 +2961,28 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					states.set(surface, finalPlan.state);
 				}
 				ctx.mcpRun?.commitDiscovery?.();
-				commitImageDelivery?.();
-				toolsCommitted = true;
-				for (const effect of dispatchEffects) effect();
-				const delivered = commitDeliveries(ctx.delivered, pending);
-				return delivered && windowRecord ? Promise.all([windowRecord, delivered]).then(() => undefined) : windowRecord ?? delivered;
-			};
-			request.commitTools = commitTools;
-			const advanceWindowKey = fitted.windowKey ?? (manualWindowKey !== undefined ? nextManualWindowKey : undefined);
-			request.onDispatch = async () => {
-				if (advanceWindowKey && ctx.mcpRun) ctx.mcpRun.advanceWindow(advanceWindowKey);
-				await commitTools();
-			};
+				if (journal) {
+					await journal.record(updates);
+					if (mcpUpdateValue) await journal.repeat(mcpUpdateValue);
+					if (changedDirectories.length) {
+						const sentRules = new Set(request.messages.flatMap(({ promptSections }) => promptSections ?? [])
+							.filter(({ tag }) => tag === 'project-rules').map(({ text }) => text));
+						for (const { path, text } of changedDirectories) {
+							if (sentRules.has(`${path}\n${text}`)) journal.deliveredRules.set(path, text);
+						}
+					}
+				}
+				await windowRecord;
+			});
 			if (taskList && outgoing[0]?.role === 'user') {
 				// 仅缩短回执不算换窗：本轮的增量链照旧，只看锚点是否仍在请求里、余量是否放得下。
 				// 真实压缩换窗或溢出重建优先于同一轮内存里的旧状态：一律按当前有界清单重新开始，不带入可能已不在上下文里的旧清单。
-				const previous = fitted.windowSwitched || reason === 'overflow' ? undefined : taskDeliveries.get(ctx.task) ?? savedTasks(ctx);
+				const previous = fitted.windowSwitched || reason === 'overflow' ? undefined : sent.previousTasks(ctx);
 				const delivery = placeTaskList(previous, taskList, outgoing, request.messages, after,
 					() => maxBytes - inputBytes(request), messageBytes);
-				if (hosted) dispatchEffects.push(() => taskDeliveries.set(ctx.task, delivery));
-				else taskDeliveries.set(ctx.task, delivery);
+				dispatch.tasks = delivery;
 				if (delivery.appended || delivery.restarted) {
-					pending.push({ kind: 'tasks', after, latest: delivery.latest,
+					dispatch.stage({ kind: 'tasks', after, latest: delivery.latest,
 						...(delivery.restarted && { reset: true as const, ...(delivery.base && { base: delivery.base }) }),
 						...(delivery.appended && { update: delivery.appended }) });
 				}
@@ -3160,7 +3088,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				const available = Math.max(0, maxBytes - inputBytes(request));
 				const plain = request.messages;
 				const earlierRecall = hosted && !detached
-					? taskRecall.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'recall') : undefined;
+					? sent.latest(ctx, 'recall') : undefined;
 				const earlierBinding = earlierRecall
 					? { reading: earlierRecall.reading, recipient: earlierRecall.recipient, workspace: earlierRecall.workspace } : undefined;
 				const skipAnchors = new Set<string>();
@@ -3212,13 +3140,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				const hasReplayed = earlierSections.size > 0 || replayedRecall.size > 0
 					|| (recall.retrieval?.anchors.length ?? 0) > 0 || (recall.replayedTools?.length ?? 0) > 0;
 				if (recall.hasEvidence || hasReplayed) request.containsLocalEvidence = true;
-				if (recall.hasEvidence) {
-					const dispatch = request.onDispatch;
-					request.onDispatch = async (address, send) => {
-						await dispatch?.(address, send);
-						recall?.dispatched();
-					};
-				}
+				if (recall.hasEvidence) dispatch.onSent.push(() => recall?.dispatched());
 				// 本轮自动检索与 SearchLocal 回执的引用记录：请求实际发出后才写入会话记录。
 				if (hosted && !detached && ctx.task.request.reading && (recall.retrieval?.anchors.length || recall.retrieval?.tools.length || earlierRecall)) {
 					const binding = ctx.recall.binding();
@@ -3240,8 +3162,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 							const delivery: SavedRecallDelivery = { kind: 'recall', after, recipient: binding.recipient, workspace: binding.workspace,
 								reading, anchors, ...(tools.length && { tools }) };
 							if (!earlierRecall || contextDeliveryKey(delivery) !== contextDeliveryKey(earlierRecall)) {
-								pending.push(delivery);
-								dispatchEffects.push(() => taskRecall.set(ctx.task, delivery));
+								dispatch.stage(delivery);
 							}
 						}
 					}
@@ -3269,7 +3190,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						}
 					}
 				}
-				const earlierKnowledge = taskKnowledge.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'knowledge');
+				const earlierKnowledge = sent.latest(ctx, 'knowledge');
 				if (earlierKnowledge) {
 					for (const item of earlierKnowledge.items) {
 						knowledgeSaved.set(`${ctx.task.id}:${item.messageIndex}`, {
@@ -3309,8 +3230,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 						const delivery: SavedKnowledgeDelivery = { kind: 'knowledge', after, route: materialsRoute, workspace: ctx.cwd,
 							items: [...merged.values()].slice(-64) };
 						if (!earlierKnowledge || contextDeliveryKey(delivery) !== contextDeliveryKey(earlierKnowledge)) {
-							pending.push(delivery);
-							dispatchEffects.push(() => taskKnowledge.set(ctx.task, delivery));
+							dispatch.stage(delivery);
 						}
 					}
 				}
@@ -3371,9 +3291,8 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				return imagesFor.revalidateSelected(ctx, imageReplaySelections.entries, toolAllowed);
 			};
 			const trackImages = hosted && !detached && ctx.permissions.canSendOutbound();
-			let imageDispatched = false;
 			let imageWrittenKey: string | undefined;
-			const earlierImages = taskImages.get(ctx.task) ?? latestDelivery(ctx.delivered?.saved.get(ctx.task.id), 'images');
+			const earlierImages = sent.latest(ctx, 'images');
 			const previousImages = earlierImages?.route === materialsRoute ? earlierImages : undefined;
 			imageWrittenKey = previousImages ? contextDeliveryKey(previousImages) : undefined;
 			const imageCredentials = new Map<string, SavedImageCredential>();
@@ -3388,14 +3307,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				if (key === imageWrittenKey) return undefined;
 				imageWrittenKey = key;
 				return delivery;
-			};
-			commitImageDelivery = () => {
-				imageDispatched = true;
-				if (!trackImages) return;
-				const delivery = changedImageDelivery();
-				if (!delivery) return;
-				pending.push(delivery);
-				dispatchEffects.push(() => taskImages.set(ctx.task, delivery));
 			};
 			const images = imagesFor(ctx, nativeMessages, outgoing, {
 				bindings: currentImageBindings, toolAllowed, replaySelections: imageReplaySelections,
@@ -3414,17 +3325,9 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					imageCredentials.set(imageCredentialKey(credential), credential);
 				} : undefined,
 				onLoadFinished: async () => {
-					if (!imageDispatched || !trackImages || !ctx.delivered) return;
+					if (!trackImages) return;
 					const delivery = changedImageDelivery();
-					if (!delivery) return;
-					taskImages.set(ctx.task, delivery);
-					try {
-						await ctx.delivered.record([delivery]);
-						ctx.delivered.committed ??= {};
-						ctx.delivered.committed.images = contextDeliveryKey(delivery);
-					} catch {
-						ctx.delivered.unsaved = [...(ctx.delivered.unsaved ?? []), delivery];
-					}
+					if (delivery) await dispatch.images(delivery);
 				},
 			});
 			if (images) request.images = images;
@@ -3488,15 +3391,19 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				// 任务选择只保存普通快速召回；并行深度卡片只在本次实际发出后一次性确认，不随下一普通往返继承。
 				const persistentRecall = recallCards.filter(card => !parallelCardKeys.has(parallelCardKey(card)));
 				const persistentSelection = memoryV2SelectionWithCards(v2Prepared.result.selection, residentCards, persistentRecall);
-				if (state) state.selection = persistentSelection;
+				if (state) dispatch.onSent.push(() => {
+					state.selection = persistentSelection;
+					state.steeringTexts = [...memoryV2Steering];
+					state.targetVersion = persistentSelection.binding.targetVersion;
+				});
 				const deliverableParallel: string[] = [];
 				for (const job of parallelJobs) {
 					if (job.keys.every(key => recallCards.some(card => parallelCardKey(card) === key))) deliverableParallel.push(job.id);
 				}
 				const sentParallelCards = recallCards.filter(card => parallelCardKeys.has(parallelCardKey(card)));
 				if (deliverableParallel.length && state && deliveryContext) {
-					dispatchEffects.push(() => {
-						void memoryV2.service.markDeepDelivered(deliveryContext, deliverableParallel).catch(() => undefined);
+					dispatch.onSent.push(async () => {
+						await memoryV2.service.markDeepDelivered(deliveryContext, deliverableParallel).catch(() => undefined);
 						if (sentParallelCards.length) {
 							const texts = sentParallelCards.map(card => card.text);
 							state.deliveredParallelTexts = [...new Set([...(state.deliveredParallelTexts ?? []), ...texts])];
@@ -3504,9 +3411,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					});
 				}
 				const dispatchSheet=v2Prepared.result.residentSheet;
-				const priorDispatch=request.onDispatch;
-				request.onDispatch=async (address,send,meta)=>{
-					await priorDispatch?.(address,send,meta);
+				dispatch.onSent.push(async () => {
 					const ids=request.messages.flatMap(message=>{
 						if(message.role!=='tool'||message.toolName!=='SearchMemory'||!message.memoryV2Receipt) return [];
 						const entry=v2ReceiptProjections.get(message.memoryV2Receipt.token);
@@ -3515,7 +3420,7 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 							receipt.topicId?[receipt.topicId]:receipt.items.map(item=>item.recordId):[];
 					});
 					await memoryV2.service.dispatched(finalSelection,dispatchSheet,ids,Array.from(pages.values(),page=>page.marker)).catch(()=>undefined);
-				};
+				});
 				const included = residentCards.length > 0 || recallCards.length > 0;
 				if (included) {
 					request.containsLocalEvidence = true;
@@ -3546,21 +3451,13 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 				try {
 					const parts = serializeMemoryV2DeliveryParts(finalSelection, after);
-					pending.push(...parts);
+					dispatch.stageMemory(parts);
 					const group = parts[0]?.group;
 					if (group && ctx.delivered) {
 						const readAllowed = v2Prepared.result.allowed;
 						const parallelOrders = recallCards.flatMap((card,index) => parallelCardKeys.has(parallelCardKey(card)) ? [index] : []);
-						const previousDispatch = request.onDispatch;
-						let localAttempt = 0;
-						request.onDispatch = async (address, send, meta) => {
-							await previousDispatch?.(address, send, meta);
-							const attempt: SavedMemoryV2Attempt = {
-								kind: 'memory-v2-attempt', after, group,
-								requestId: meta?.requestId || `local:${ctx.task.id}:${after}`,
-								attempt: meta?.attempt ?? localAttempt,
-								send: Number.isSafeInteger(send) ? send : localAttempt,
-							};
+						dispatch.describeAttempt = identity => {
+							const attempt: SavedMemoryV2Attempt = { kind: 'memory-v2-attempt', after, group, ...identity };
 							// 使用这一份最终请求的回执和裁减结果，绝不从别的轮次或试组装补齐。
 							try {
 								attempt.audit = describeDispatch(finalSelection, readAllowed, memoryV2Steering.length, parallelOrders, request.messages, token => {
@@ -3568,21 +3465,21 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 									return newV2Receipts.find(item => item.token === token) ?? projection?.descriptor ?? projection?.saved;
 								});
 							} catch { /* 附加计数失败仍记录实际发送尝试。 */ }
-							localAttempt += 1;
-							// 写盘失败只标记无法确认，不抛错也不补发模型请求。
-							await recordDeliveryAttempt(ctx.delivered, attempt);
+							return attempt;
 						};
 					}
 				} catch { /* 交付缓存写入失败不阻断派发 */ }
 			}
 			if (memoryV2) {
 				// 最终请求里的记忆工具回执必须是合法 JSON；按实际发出的卡片保存引用，不保存被裁掉的条目。
+				const includedTokens = new Set<string>();
 				const updatedReceipts = new Map<string, SavedMemoryV2Receipt>();
 				const savedReceiptUpdates: SavedMemoryV2Receipt[] = [];
 				for (const message of request.messages) {
 					if (message.role !== 'tool' || (message.toolName !== 'SearchMemory' && message.toolName !== 'WriteMemory')) continue;
 					const token = message.memoryV2Receipt?.token;
 					if (!token) continue;
+					includedTokens.add(token);
 					const projection = v2ReceiptProjections.get(token);
 					let parsed: unknown;
 					try { parsed = JSON.parse(message.content); } catch { parsed = undefined; }
@@ -3598,7 +3495,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 									? { ...old, status: 'stale', items: [] } : old;
 								newV2Receipts[index] = descriptor;
 								updatedReceipts.set(token, descriptor);
-								memoryV2.service.recordDeliveredReceipt(token, descriptor, safe);
 							}
 							continue;
 						}
@@ -3619,11 +3515,11 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 								if (index >= 0) newV2Receipts[index] = next;
 								else savedReceiptUpdates.push(next);
 								if (projection) {
+									projection.beforeTrim = projection.content;
 									projection.content = message.content;
 									projection.descriptor = next;
 									projection.saved = next;
 								}
-								memoryV2.service.recordDeliveredReceipt(token, next, message.content);
 							}
 						}
 					} else if (!validateWriteResultShape(parsed)) {
@@ -3635,7 +3531,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 							const descriptor: SavedMemoryV2Receipt = { ...old, status: 'stale', id: null, v: null, undo: null, reason: 'stale' };
 							newV2Receipts[index] = descriptor;
 							updatedReceipts.set(token, descriptor);
-							memoryV2.service.recordDeliveredReceipt(token, descriptor, message.content);
 						}
 					} else {
 						// 预览经本地确认后下一次请求实际发送 applied：把投影后的真实状态写回新的交付记录，原预览记录保持不动。
@@ -3656,7 +3551,6 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 								projection.descriptor = next;
 								projection.saved = next;
 							}
-							memoryV2.service.recordDeliveredReceipt(token, next, message.content);
 						} else if (projection?.saved && !projection.descriptor) {
 							// 保持首次投影内容与快照一致。
 							projection.descriptor = projection.saved;
@@ -3665,11 +3559,15 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 				}
 				for (const [token, descriptor] of updatedReceipts) {
 					const projection = v2ReceiptProjections.get(token);
-					if (projection) v2ReceiptProjections.set(token, { ...projection, descriptor });
+					if (projection) {
+						const { content } = projection;
+						v2ReceiptProjections.set(token, { ...projection, descriptor });
+						dispatch.onSent.push(() => memoryV2.service.recordDeliveredReceipt(token, descriptor, content));
+					}
 				}
-				const deliveredReceipts = [...newV2Receipts, ...savedReceiptUpdates.filter(item => !newV2Receipts.some(existing => existing.token === item.token))];
+				const deliveredReceipts = [...newV2Receipts.filter(item => includedTokens.has(item.token)), ...savedReceiptUpdates];
 				if (deliveredReceipts.length && hosted && !detached) {
-					try { pending.push(...serializeMemoryV2ReceiptParts(deliveredReceipts, after)); }
+					try { dispatch.stageMemory(serializeMemoryV2ReceiptParts(deliveredReceipts, after)); }
 					catch { /* 引用记录失败按无缓存处理 */ }
 				}
 			}
@@ -3693,29 +3591,46 @@ export function createContextBuilder(registry: ToolRegistry, app?: App, isBrowse
 					}
 				};
 			}
-			// 只执行实际清单及按顺序生效的原生增删事件中仍然声明的工具。
-			const offered = new Set(request.tools.map(tool => tool.name));
-			for (const message of request.messages) {
-				for (const name of message.toolsRemoved ?? []) offered.delete(name);
-				for (const tool of message.toolsAdded ?? []) offered.add(tool.name);
+			// 只执行实际清单及按顺序生效的原生增删事件中仍然声明的工具；被硬上限或预算裁减的能力单独记录。
+			const offered = declaredToolNames(request);
+			const toolsUnavailable = finalPlan.unavailable === true;
+			const trimmedToolNames = new Set(finalPlan.trimmed);
+			if (retainedDiscoveredNames.length < freshDiscoveredNames.length) {
+				for (const name of freshDiscoveredNames.slice(retainedDiscoveredNames.length)) {
+					if (!offered.has(name)) trimmedToolNames.add(name);
+				}
 			}
-			const executionAllowList = toolsUnavailable ? [] : [...offered].filter(name => !blockedToolNames.has(name));
+			const executionAllowList = toolsUnavailable ? [] : [...offered].filter(name => !trimmedToolNames.has(name));
 			// 必须使用压缩、裁减和权限过滤后的回执。旧定义即使和新工具同名也不能沿用发现资格。
+			// 直接入口与可经 call_tool 间接调用的目标保持分离；仅已合法发现的远端工具保留旧转发兼容。
 			const channelTargetAllowList = new Set<string>();
 			if (executionAllowList.includes(deferredInvokeName)) {
 				const discoveries = parseToolSearchMessages(request.messages, 0, messageAnchorKeys(request.messages));
 				for (const { entries } of discoveries) {
 					for (const entry of entries) {
 						const name = entry.name as string;
-						if (entry.direct === true || blockedToolNames.has(name)) continue;
+						if (trimmedToolNames.has(name)) continue;
+						const isMcp = 'tool' in entry || name.startsWith('mcp__') || remotes().has(name);
+						if (entry.direct === true && !isMcp) continue;
 						const page = JSON.stringify({ tools: [entry] });
 						if (replayDeferredSearch(page, scene, ctx.mcpRun, allowed) === page) channelTargetAllowList.add(name);
 					}
 				}
+				for (const name of executionAllowList) {
+					if (remotes().has(name) && !trimmedToolNames.has(name)) channelTargetAllowList.add(name);
+				}
 			}
-			request.toolExecutionAllowList = executionAllowList;
-			ctx.toolAllowList = new Set(executionAllowList);
-			ctx.channelTargetAllowList = channelTargetAllowList;
+			const toolScope = createRequestToolScope({
+				direct: executionAllowList,
+				channelTargets: channelTargetAllowList,
+				trimmed: trimmedToolNames,
+				unavailable: toolsUnavailable,
+				memoryAuthorized: false,
+				memoryV2Access,
+			});
+			attachRequestToolScope(request, toolScope);
+			request.toolExecutionAllowList = [...toolScope.direct];
+			ctx.memoryAuthorized = toolScope.memoryAuthorized;
 			if (toolsUnavailable) {
 				request.tools = [];
 				request.messages = request.messages.map(message => {

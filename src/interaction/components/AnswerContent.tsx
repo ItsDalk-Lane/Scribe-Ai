@@ -1,6 +1,6 @@
 import type { App } from 'obsidian';
-import { stripGoalReport } from '../chatGoal';
-import { stripPlanMarkers } from '../chatPlan';
+import { stripGoalReport } from '../../orchestration/chatGoal';
+import { stripPlanMarkers } from '../../orchestration/chatPlan';
 import ChatMarkdown, { type InteractiveViewMode } from './ChatMarkdown';
 
 export default function AnswerContent({ app, content, media = true, views = false }: {

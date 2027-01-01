@@ -28,7 +28,7 @@ import { createMediaVideoJobs } from './orchestration/mediaVideoJobs';
 import { createAnnotations } from './orchestration/annotations/service';
 import { createLocalMemoryEmbedder } from './orchestration/semantic/localMemoryEmbedder';
 import { builtinIdentity } from './orchestration/semantic/builtin';
-import { createMemorySkillPort } from './orchestration/memory/skillPort';
+import { createMemorySkillPort } from './orchestration/memoryV2/skillPort';
 import { knowledgeReader } from './orchestration/memoryV2/wikiDocuments';
 import { createMemoryV2Service, type MemoryV2Service } from './orchestration/memoryV2/service';
 import { withBackgroundCommitObserver } from './orchestration/memoryV2/backgroundOps';
@@ -37,7 +37,7 @@ import { memoryLifecycle } from './orchestration/memoryV2/lifecycle';
 import { recipientFromDestination } from './orchestration/memoryV2/capture';
 import { normalizeRecipientBinding, recipientMatches } from './orchestration/memoryV2/grants';
 import { checkWorkspace, hasWorkspaceSignature } from './orchestration/workspace';
-import { memoryRoots } from './orchestration/memory/settings';
+import { memoryRoots } from './orchestration/settings/legacyMemory';
 import { queuedModelDestination } from './orchestration/settings/modelConnection';
 import { mediaConnection } from './orchestration/settings/mediaConnection';
 import type { LocalState } from './orchestration/storage/localState';
@@ -203,7 +203,7 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	});
 	let memoryV2: MemoryV2Service | undefined;
 	// 技能建议必须经既有人工审核；技能库在记忆服务之后装配，这里延迟解析。
-	let memorySkillPort: import('./orchestration/memory/skillPort').MemorySkillPort | undefined;
+	let memorySkillPort: import('./orchestration/memoryV2/skillPort').MemorySkillPort | undefined;
 	if (memoryRuntimeMode === 'v2') {
 		const sendExtract = lifetime.sender('extract', modelService);
 		const sendConsolidate = lifetime.sender('consolidate', modelService);
@@ -361,16 +361,14 @@ export function createServices(app: App, settings: ScribeSettings, manifest: Plu
 	});
 	const interactiveViews = createInteractiveViewHost(cwd, skills);
 	const annotations = createAnnotations(app, settings, paths.annotations);
-	// 会话控制器在其生命周期内安装和移除入队授权处理。对外入口必须读取当前方法，不能提前复制旧函数。
 	const mergedConversations: ConversationStore = {
 		...conversations,
-		enqueue: (id, message) => conversations.enqueue(id, message),
 		modelTraces: mergeModelTraces(conversations.modelTraces, standaloneTraces.traces),
 	};
 	const orchestration: OrchestrationLayer = {
 		sessions: createSessionController(
 			app, settings, runtime, conversations, communication.models.thinkingOptions, communication.models, tools.shellJobs, skills, onConversationDeleted, localState, mediaVideos,
-			annotations, uiLanguage, undefined, knowledge, mcp, memoryV2, memoryRuntime,
+			annotations, uiLanguage, knowledge, mcp, memoryV2, memoryRuntime,
 		),
 		context,
 		skills,

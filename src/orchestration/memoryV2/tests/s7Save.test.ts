@@ -24,14 +24,15 @@ async function bounded(job: Promise<void>) {
 	} finally { cancel(timer); }
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, withOrganizer = true) {
 	mockModalHost(t);
 	const { routeFor } = await import('../../../interaction/memoryV2/SettingsData');
 	const { default: Plugin } = await import('../../../main');
 	const vaultRoot = await tempVault(t);
 	let address = 'a';
+	let writes = 0;
 	let disk = normalizeSettings({ providerModels: { fictional: ['local'] }, memoryV2: {
-		runtime: 'v2', deep: { model: choice }, background: { model: choice },
+		runtime: 'v2', deep: { model: choice }, background: { model: withOrganizer ? choice : null },
 	} });
 	function mount() {
 		const settings = structuredClone(disk);
@@ -40,13 +41,14 @@ async function setup(t: TestContext) {
 			modelType: () => 'text', thinkingOptions: () => ({ levels: [] }), cancelCacheWarming() {} };
 		const host = Object.create(Plugin.prototype) as SettingsHost & { saveSettings(): Promise<void> };
 		const receiver = () => routeFor(host, choice);
+		const organizer = () => withOrganizer ? receiver() : undefined;
 		const service = makeService(t, vaultRoot, { lifetime: lifetime.scope, deep: { resolveReceiver: receiver },
-			background: { idleDelayMs: 60000, resolveReceiver: receiver } });
+			background: { idleDelayMs: 60000, resolveReceiver: organizer } });
 		Object.assign(host, { settingsSave: Promise.resolve(), settingsListeners: new Set(),
-			writeSettings: async (value: ScribeSettings) => { disk = structuredClone(value); },
+			writeSettings: async (value: ScribeSettings) => { disk = structuredClone(value); writes++; },
 			services: { settings, memoryV2: service, communication: { models } } });
 		const runtime = memoryLifecycle({ settings, lifetime, memoryV2: service, vaultRoot, ownerContext: TEST_OWNER,
-			destinations: () => ({ deep: receiver(), consolidate: receiver(), extract: undefined }),
+			destinations: () => ({ deep: receiver(), consolidate: organizer(), extract: undefined }),
 			cancelWarming() {}, detach() {}, persistRevocations: () => host.saveSettings() });
 		Object.assign(host.services, { memoryRuntime: runtime });
 		assert.ok(receiver());
@@ -54,7 +56,57 @@ async function setup(t: TestContext) {
 	}
 	const first = mount();
 	await first.service.updateLibrarySettings(context, policy);
-	return { first, mount, move: (name: string) => { address = name; }, saved: () => disk.memoryV2! };
+	return { first, mount, move: (name: string) => { address = name; }, saved: () => disk.memoryV2!, writeCount: () => writes };
+}
+
+for (const withOrganizer of [true, false]) {
+	void test('原文与技能建议各自确认、单次保存和撤回，' + (withOrganizer ? '已选' : '未选') + '整理模型', async t => {
+		const { first, saved, writeCount } = await setup(t, withOrganizer);
+		t.after(() => first.runtime.stop('unload'));
+		const { createElement } = await import('react');
+		const { within, waitFor } = await import('@testing-library/react/pure');
+		const { renderInDom, dispatchInDom, fireEvent } = await import('../../../ui/tests/renderInDom');
+		const { MemoryV2SettingsPane } = await import('../../../interaction/memoryV2/MemoryV2SettingsPane');
+		const { PortalProvider } = await import('../../../ui/host/PortalProvider');
+		const portal = document.body.createDiv();
+		t.after(() => portal.remove());
+		const pane = createElement(MemoryV2SettingsPane, { ...first, context: { ...context, recipient: first.receiver() } });
+		const view = renderInDom(t, createElement(PortalProvider, { root: portal, children: pane }));
+		const chat = 'Source excerpts for the chat model';
+		const deep = 'Source excerpts for deep recall';
+		const skills = 'Skill suggestions';
+		const enabled = new Set<string>();
+		const controls = async (title: string) => {
+			const row = (await view.findByText(title)).closest<HTMLElement>('.setting-item');
+			assert.ok(row);
+			return within(row);
+		};
+		async function toggle(title: string) {
+			const row = await controls(title);
+			const action = enabled.has(title) ? 'Revoke' : 'Authorize';
+			const before = writeCount();
+			dispatchInDom(() => fireEvent.click(row.getByText(action)));
+			assert.equal(writeCount(), before);
+			dispatchInDom(() => fireEvent.click(row.getByText('Confirm · ' + action)));
+			await waitFor(() => assert.ok(view.container.querySelector('.smv2-settings[aria-busy="false"]')));
+			assert.equal(view.container.querySelector('.smv2-topline [role]')?.textContent, 'Settings saved.');
+			assert.equal(writeCount(), before + 1);
+			if (!enabled.delete(title)) enabled.add(title);
+			const options = saved();
+			assert.equal(Boolean(options.originalTextAuthorized), enabled.has(chat));
+			assert.equal(options.deep?.originalTextAuthorized, enabled.has(deep));
+			assert.equal(options.background?.skillsEnabled, enabled.has(skills));
+			assert.equal(options.deep?.originalTextRecipient, enabled.has(deep) ? routeDigest(first.receiver()) : undefined);
+			assert.equal(options.background?.skillsRecipient, enabled.has(skills) ? routeDigest(first.receiver()) : undefined);
+		}
+		if (!withOrganizer) assert.ok((await controls(skills)).getByText('Authorize').closest('button')?.disabled);
+		await toggle(chat);
+		await toggle(deep);
+		if (withOrganizer) await toggle(skills);
+		await toggle(chat);
+		await toggle(deep);
+		if (withOrganizer) await toggle(skills);
+	});
 }
 
 for (const mode of ['save', 'catalog', 'restart', 'both']) void test('S7 M05 设置队列与接收方撤权 ' + mode, async t => {

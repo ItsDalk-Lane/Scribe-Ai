@@ -57,23 +57,18 @@ const sharedSections = {
 	].join('\n'),
 };
 
-function deliverySection(statusLanguage?: UiLanguage, compact?: boolean): string {
+function deliverySection(statusLanguage?: UiLanguage): string {
 	const target = statusLanguage ? statusLanguageName(statusLanguage) : 'the current UI language';
-	const lines = [
+	return [
 		`Set each tool's intent parameter to a concise user-visible action description (also shown in approvals). Write both <scribe-intent> and every tool's intent in ${target} (the current UI language), keeping filenames, paths, URLs, code, and proper nouns verbatim, while keeping the response body in the user's language.`,
 		`On the first line of a direct reply, emit a short task-specific status (<=48 chars) in ${target}, e.g. <scribe-intent>Review this week's journal</scribe-intent>, then start the body on the next line.`,
 		'Reference vault notes as [[Folder/Note.md]] in chat, and follow vault link format when writing.',
-	];
-	if (!compact) {
-		lines.push(
-			'Only when a planning reminder requests text submission, wrap the Markdown plan (level-1 heading + acceptance criteria) between standalone <!-- scribe-plan --> and <!-- /scribe-plan --> lines.',
-			'Only when an automatic-goal reminder requests a text receipt, put <!-- scribe-goal-report: {"checks":[{"criterion":1,"evidence":"Verified dates","notePaths":["Folder/Note.md"]}],"remaining":["Recheck index"]} --> on the final line (add blocked only if genuinely blocked).',
-		);
-	}
-	return lines.join('\n');
+		'Only when a planning reminder requests text submission, wrap the Markdown plan (level-1 heading + acceptance criteria) between standalone <!-- scribe-plan --> and <!-- /scribe-plan --> lines.',
+		'Only when an automatic-goal reminder requests a text receipt, put <!-- scribe-goal-report: {"checks":[{"criterion":1,"evidence":"Verified dates","notePaths":["Folder/Note.md"]}],"remaining":["Recheck index"]} --> on the final line (add blocked only if genuinely blocked).',
+	].join('\n');
 }
 
-export type SystemPromptKind = 'chat' | 'focused' | 'calculation' | 'analysis' | 'dialog' | 'child';
+export type SystemPromptKind = 'chat' | 'dialog' | 'child';
 
 export function buildSystemPrompt(kind: SystemPromptKind, statusLanguage?: UiLanguage): string {
 	if (kind === 'dialog') {
@@ -93,27 +88,6 @@ export function buildSystemPrompt(kind: SystemPromptKind, statusLanguage?: UiLan
 			delivery: `Reply in Markdown. Reference vault notes as [[Folder/Note.md]]. Include source links for web citations. Write every tool's intent parameter (and any leading <scribe-intent> status line, at most 48 characters) in ${target} (the current UI language), preserving filenames, paths, URLs, code, and proper nouns verbatim, while keeping the response body in the user's language.`,
 		}, 'delivery');
 	}
-	if (kind === 'calculation' || kind === 'analysis') {
-		return systemXml({
-			role: 'You are Scribe Ai in Obsidian. Solve the requested read-only calculation from the specified vault inputs. ' + userLanguageRule,
-			authority: sharedSections.authority,
-			permissions: sharedSections.permissions,
-			continuity: sharedSections.continuity,
-			delivery: 'The host records files, coverage and validation separately. '
-				+ (kind === 'analysis' ? 'Use the computed results to answer in the requested format. ' : 'Return only the exact JSON answer the user requested. ')
-				+ 'Never invent missing inputs or silently guess ambiguous results. Write tool intent in '
-				+ (statusLanguage ? statusLanguageName(statusLanguage) : 'the current UI language') + '.',
-		}, 'delivery');
-	}
-	if (kind === 'focused') {
-		return systemXml({
-			role: sharedSections.role,
-			authority: sharedSections.authority,
-			permissions: sharedSections.permissions,
-			continuity: sharedSections.continuity,
-			delivery: deliverySection(statusLanguage, true),
-		}, 'delivery');
-	}
 	if (kind === 'child') {
 		return systemXml({
 			...sharedSections,
@@ -129,8 +103,6 @@ export function buildSystemPrompt(kind: SystemPromptKind, statusLanguage?: UiLan
 }
 
 export const chatSystemPrompt = buildSystemPrompt('chat');
-export const focusedChatSystemPrompt = buildSystemPrompt('focused');
-export const dialogSystemPrompt = buildSystemPrompt('dialog');
 export const childSystemPrompt = buildSystemPrompt('child');
 
 export function activeMode(intent: TaskRequest['intent'], mode: ExecutionMode | undefined, sideChat?: boolean, goalRound?: true,
